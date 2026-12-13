@@ -487,6 +487,12 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
 @property (nonatomic, strong) UITableView *shaderTableView;
 @property (nonatomic, strong) UIActivityIndicatorView *loadingIndicator;
 @property (nonatomic, strong) UILabel *emptyLabel;
+@property (nonatomic, strong) UIStackView *catalogStatusView;
+@property (nonatomic, strong) UIButton *catalogRetryButton;
+- (void)showCatalogLoading;
+- (void)hideCatalogStatus;
+- (void)showCatalogMessage:(NSString *)message retry:(BOOL)retry;
+- (void)configureCatalogFooterCell:(UITableViewCell *)cell failure:(NSString *)failure loading:(BOOL)loading;
 
 @property (nonatomic, assign) BOOL isLoadingVersionManifest;
 @property (nonatomic, assign) BOOL didAutoApplyProfileFilters;
@@ -1504,37 +1510,95 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
 }
 
 - (void)setupLoadingIndicator {
-    self.loadingIndicator = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleLarge];
-    self.loadingIndicator.translatesAutoresizingMaskIntoConstraints = NO;
+    self.loadingIndicator = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
     self.loadingIndicator.hidesWhenStopped = YES;
-    self.loadingIndicator.color = [UIColor labelColor];
-    [self.view addSubview:self.loadingIndicator];
-    
-    [NSLayoutConstraint activateConstraints:@[
-        [self.loadingIndicator.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
-        [self.loadingIndicator.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor]
-    ]];
+    self.loadingIndicator.color = UIColor.secondaryLabelColor;
+    self.loadingIndicator.hidden = YES;
+    // The loading label is the VoiceOver status; avoid announcing a second element.
+    self.loadingIndicator.isAccessibilityElement = NO;
 }
 
 - (void)setupEmptyLabel {
     self.emptyLabel = [[UILabel alloc] init];
-    self.emptyLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    self.emptyLabel.text = localize(@"i18n_str_164", nil);
-    self.emptyLabel.textAlignment = NSTextAlignmentCenter;
-    self.emptyLabel.textColor = [UIColor secondaryLabelColor];
+    self.emptyLabel.textAlignment = NSTextAlignmentNatural;
+    self.emptyLabel.textColor = UIColor.labelColor;
     self.emptyLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    self.emptyLabel.adjustsFontForContentSizeCategory = YES;
     self.emptyLabel.numberOfLines = 0;
-    self.emptyLabel.hidden = YES;
-    self.emptyLabel.userInteractionEnabled = YES;
-    [self.emptyLabel addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(retryVisibleCatalog)]];
-    [self.view addSubview:self.emptyLabel];
-    
-    [NSLayoutConstraint activateConstraints:@[
-        [self.emptyLabel.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
-        [self.emptyLabel.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor],
-        [self.emptyLabel.leadingAnchor constraintGreaterThanOrEqualToAnchor:self.view.leadingAnchor constant:16],
-        [self.emptyLabel.trailingAnchor constraintLessThanOrEqualToAnchor:self.view.trailingAnchor constant:-16]
+
+    self.catalogRetryButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [self.catalogRetryButton setTitle:localize(@"i18n_str_21", nil) forState:UIControlStateNormal];
+    self.catalogRetryButton.titleLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
+    self.catalogRetryButton.titleLabel.adjustsFontForContentSizeCategory = YES;
+    self.catalogRetryButton.tintColor = UIColor.systemBlueColor;
+    self.catalogRetryButton.backgroundColor = UIColor.secondarySystemFillColor;
+    self.catalogRetryButton.layer.cornerRadius = 10;
+    self.catalogRetryButton.layer.cornerCurve = kCACornerCurveContinuous;
+    self.catalogRetryButton.contentEdgeInsets = UIEdgeInsetsMake(8, 18, 8, 18);
+    self.catalogRetryButton.titleLabel.numberOfLines = 0;
+    self.catalogRetryButton.titleLabel.textAlignment = NSTextAlignmentCenter;
+    [self.catalogRetryButton addTarget:self action:@selector(retryVisibleCatalog) forControlEvents:UIControlEventTouchUpInside];
+    self.catalogRetryButton.hidden = YES;
+
+    self.catalogStatusView = [[UIStackView alloc] initWithArrangedSubviews:@[
+        self.loadingIndicator, self.emptyLabel, self.catalogRetryButton
     ]];
+    self.catalogStatusView.axis = UILayoutConstraintAxisVertical;
+    self.catalogStatusView.alignment = UIStackViewAlignmentLeading;
+    self.catalogStatusView.spacing = 12;
+    self.catalogStatusView.translatesAutoresizingMaskIntoConstraints = NO;
+    self.catalogStatusView.hidden = YES;
+    [self.view addSubview:self.catalogStatusView];
+
+    // Follow the shared search/list geometry as the filter sidebar changes width.
+    UILayoutGuide *results = [[UILayoutGuide alloc] init];
+    [self.view addLayoutGuide:results];
+    NSLayoutConstraint *preferredWidth = [self.catalogStatusView.widthAnchor constraintEqualToAnchor:results.widthAnchor constant:-32];
+    preferredWidth.priority = UILayoutPriorityDefaultHigh;
+    NSLayoutConstraint *centerY = [self.catalogStatusView.centerYAnchor constraintEqualToAnchor:results.centerYAnchor];
+    centerY.priority = UILayoutPriorityDefaultHigh;
+    // A hidden arranged subview is constrained to zero height by UIStackView.
+    // Keep the minimum touch target below required priority to avoid conflicts.
+    NSLayoutConstraint *retryMinHeight = [self.catalogRetryButton.heightAnchor constraintGreaterThanOrEqualToConstant:44];
+    retryMinHeight.priority = UILayoutPriorityRequired - 1;
+    [NSLayoutConstraint activateConstraints:@[
+        [results.leadingAnchor constraintEqualToAnchor:self.filterSidebarContainer.trailingAnchor constant:8],
+        [results.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [results.topAnchor constraintEqualToAnchor:self.searchBar.bottomAnchor constant:4],
+        [results.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor],
+        [self.catalogStatusView.centerXAnchor constraintEqualToAnchor:results.centerXAnchor],
+        centerY, preferredWidth,
+        [self.catalogStatusView.widthAnchor constraintLessThanOrEqualToConstant:380],
+        [self.catalogStatusView.leadingAnchor constraintGreaterThanOrEqualToAnchor:results.leadingAnchor constant:16],
+        [self.catalogStatusView.trailingAnchor constraintLessThanOrEqualToAnchor:results.trailingAnchor constant:-16],
+        [self.catalogStatusView.topAnchor constraintGreaterThanOrEqualToAnchor:results.topAnchor constant:8],
+        [self.catalogStatusView.bottomAnchor constraintLessThanOrEqualToAnchor:results.bottomAnchor constant:-8],
+        [self.emptyLabel.widthAnchor constraintEqualToAnchor:self.catalogStatusView.widthAnchor],
+        [self.catalogRetryButton.widthAnchor constraintLessThanOrEqualToAnchor:self.catalogStatusView.widthAnchor],
+        retryMinHeight
+    ]];
+}
+
+- (void)hideCatalogStatus {
+    self.catalogStatusView.hidden = YES;
+    [self.loadingIndicator stopAnimating];
+    self.catalogRetryButton.hidden = YES;
+}
+
+- (void)showCatalogLoading {
+    self.catalogStatusView.hidden = NO;
+    self.emptyLabel.text = localize(@"i18n_str_40", nil);
+    self.emptyLabel.textColor = UIColor.secondaryLabelColor;
+    self.catalogRetryButton.hidden = YES;
+    [self.loadingIndicator startAnimating];
+}
+
+- (void)showCatalogMessage:(NSString *)message retry:(BOOL)retry {
+    [self.loadingIndicator stopAnimating];
+    self.emptyLabel.text = message;
+    self.emptyLabel.textColor = retry ? UIColor.labelColor : UIColor.secondaryLabelColor;
+    self.catalogRetryButton.hidden = !retry;
+    self.catalogStatusView.hidden = NO;
 }
 
 - (void)retryVisibleCatalog {
@@ -1566,9 +1630,9 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
 //   与其它四个标签页(无进场动效)保持一致。原实现 viewDidLoad 也走这里 ⇒ 整页 cross-dissolve
 //   进场,用户报「打开下载页面时的动效与其他四个页面不一致」。
 - (void)switchToTab:(NSInteger)index animated:(BOOL)animated {
-    // The spinner and empty label are shared; never leave the previous tab's state visible.
-    [self.loadingIndicator stopAnimating];
-    self.emptyLabel.hidden = YES;
+    animated = animated && !UIAccessibilityIsReduceMotionEnabled();
+    // The status group belongs to the selected tab only.
+    [self hideCatalogStatus];
     void (^applyVisibility)(void) = ^{
         self.versionFilterSegment.hidden = (index != 0);
         self.versionCollectionView.hidden = (index != 0);
@@ -1685,13 +1749,13 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
 
     // Restore only the selected tab's activity and search text.
     switch (index) {
-        case 0: self.searchBar.text = self.versionSearchQuery; if (self.isLoadingVersionManifest) [self.loadingIndicator startAnimating]; else if (self.versionList) [self applyVersionFilter]; else [self loadVersionList]; break;
-        case 1: self.searchBar.text = self.modSearchQuery; if (self.isLoadingMoreMods && self.currentModOffset == 0) [self.loadingIndicator startAnimating]; break;
-        case 2: self.searchBar.text = self.shaderSearchQuery; if (self.isLoadingMoreShaders && self.currentShaderOffset == 0) [self.loadingIndicator startAnimating]; break;
-        case 3: self.searchBar.text = self.resourcepackSearchQuery; if (self.isLoadingResourcepacks && self.currentResourcepackOffset == 0) [self.loadingIndicator startAnimating]; break;
-        case 4: self.searchBar.text = self.datapackSearchQuery; if (self.isLoadingDatapacks && self.currentDatapackOffset == 0) [self.loadingIndicator startAnimating]; break;
-        case 5: self.searchBar.text = self.modpackSearchQuery; if (self.isLoadingModpacks && self.currentModpackOffset == 0) [self.loadingIndicator startAnimating]; break;
-        case 6: self.searchBar.text = self.worldSearchQuery; if (self.isLoadingWorlds && self.currentWorldOffset == 0) [self.loadingIndicator startAnimating]; break;
+        case 0: self.searchBar.text = self.versionSearchQuery; if (self.isLoadingVersionManifest) [self showCatalogLoading]; else if (self.versionList) [self applyVersionFilter]; else [self loadVersionList]; break;
+        case 1: self.searchBar.text = self.modSearchQuery; break;
+        case 2: self.searchBar.text = self.shaderSearchQuery; break;
+        case 3: self.searchBar.text = self.resourcepackSearchQuery; break;
+        case 4: self.searchBar.text = self.datapackSearchQuery; break;
+        case 5: self.searchBar.text = self.modpackSearchQuery; break;
+        case 6: self.searchBar.text = self.worldSearchQuery; break;
     }
     if (index != 0) [self restoreCatalogStatusForTab:index];
     // 更新侧边栏各筛选项的当前值显示
@@ -1715,20 +1779,17 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
         case 6: count = self.worldList.count; offset = self.currentWorldOffset; loading = self.isLoadingWorlds; emptyKey = @"i18n_str_186"; break;
         default: return;
     }
-    self.emptyLabel.hidden = YES;
     if (loading && offset == 0) {
-        [self.loadingIndicator startAnimating];
+        [self showCatalogLoading];
         return;
     }
-    [self.loadingIndicator stopAnimating];
+    [self hideCatalogStatus];
     if (count > 0) return;
     NSString *failure = self.catalogErrors[@(index)];
     if (failure.length) {
-        self.emptyLabel.text = failure;
-        self.emptyLabel.hidden = NO;
+        [self showCatalogMessage:failure retry:YES];
     } else if (offset > 0) {
-        self.emptyLabel.text = localize([self hasActiveListFilter] ? @"resman.download.filter_empty" : emptyKey, nil);
-        self.emptyLabel.hidden = NO;
+        [self showCatalogMessage:localize([self hasActiveListFilter] ? @"resman.download.filter_empty" : emptyKey, nil) retry:NO];
     }
 }
 
@@ -1984,8 +2045,7 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
     if (self.isLoadingVersionManifest) return;
     self.isLoadingVersionManifest = YES;
     if (self.tabSegment.selectedSegmentIndex == 0) {
-        self.emptyLabel.hidden = YES;
-        [self.loadingIndicator startAnimating];
+        [self showCatalogLoading];
     }
     __weak typeof(self) weakSelf = self;
     [PLVersionManifest fetchWithCompletion:^(NSDictionary *manifest, NSError *error) {
@@ -1993,13 +2053,12 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
         if (!strongSelf) return;
         strongSelf.isLoadingVersionManifest = NO;
         BOOL visible = strongSelf.tabSegment.selectedSegmentIndex == 0;
-        if (visible) [strongSelf.loadingIndicator stopAnimating];
+        if (visible) [strongSelf hideCatalogStatus];
         if (manifest) {
             strongSelf.versionList = manifest[@"versions"];
             [strongSelf applyVersionFilter];
-        } else if (visible) {
-            strongSelf.emptyLabel.text = [NSString stringWithFormat:@"%@\n%@", localize(@"i18n_str_177", nil), localize(@"i18n_str_21", nil)];
-            strongSelf.emptyLabel.hidden = strongSelf.versionList.count > 0;
+        } else if (visible && strongSelf.versionList.count == 0) {
+            [strongSelf showCatalogMessage:localize(@"i18n_str_177", nil) retry:YES];
         }
     }];
 }
@@ -2048,12 +2107,10 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
     [self.versionCollectionView reloadData];
     
     if (self.tabSegment.selectedSegmentIndex != 0) return;
-    self.emptyLabel.hidden = (self.filteredVersions.count > 0);
     if (self.filteredVersions.count == 0) {
-        self.emptyLabel.text = hasQuery ? localize(@"i18n_str_2034", nil) : localize(@"i18n_str_179", nil);
-        self.emptyLabel.hidden = NO;
+        [self showCatalogMessage:localize(hasQuery ? @"i18n_str_2034" : @"i18n_str_179", nil) retry:NO];
     } else {
-        self.emptyLabel.hidden = YES;
+        [self hideCatalogStatus];
     }
 }
 
@@ -2075,11 +2132,17 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
     self.isLoadingMoreMods = YES;
     self.modRequestGeneration += 1;
     const NSUInteger requestGeneration = self.modRequestGeneration;
+    if (self.currentModOffset > 0 && self.modList.count > 0 && self.hasMoreMods) {
+        NSIndexPath *footer = [NSIndexPath indexPathForRow:self.modList.count inSection:0];
+        UITableViewCell *cell = [self.modTableView cellForRowAtIndexPath:footer];
+        if ([cell.reuseIdentifier isEqualToString:@"PLCatalogStatusFooter"]) {
+            [self configureCatalogFooterCell:cell failure:nil loading:YES];
+        }
+    }
 
     
     if (self.currentModOffset == 0 && self.tabSegment.selectedSegmentIndex == 1) {
-        self.emptyLabel.hidden = YES;
-        [self.loadingIndicator startAnimating];
+        [self showCatalogLoading];
     }
     
     NSMutableDictionary *filters = [NSMutableDictionary dictionary];
@@ -2107,7 +2170,7 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
             if (!strongSelf || strongSelf.modRequestGeneration != requestGeneration) return;
             BOOL visible = (strongSelf.tabSegment.selectedSegmentIndex == 1);
 
-            if (visible) [strongSelf.loadingIndicator stopAnimating];
+            if (visible) [strongSelf hideCatalogStatus];
             [strongSelf.modTableView.refreshControl endRefreshing];
             strongSelf.isLoadingMoreMods = NO;
             
@@ -2125,12 +2188,7 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
                 strongSelf.currentModOffset += 30;
                 
                 [strongSelf.modTableView reloadData];
-                if (visible) strongSelf.emptyLabel.hidden = (strongSelf.modList.count > 0);
-                if (visible && strongSelf.modList.count == 0) {
-                    // ★ [MODSRC-GAMEVER] 有激活筛选时显示「筛选无结果」，否则「暂无」
-                    strongSelf.emptyLabel.text = localize([strongSelf hasActiveListFilter] ? @"resman.download.filter_empty" : @"i18n_str_180", nil);
-                    strongSelf.emptyLabel.hidden = NO;
-                }
+                if (visible) [strongSelf restoreCatalogStatusForTab:1];
             } else {
                 NSString *message = error.localizedDescription ?: localize(@"i18n_str_42", nil);
                 strongSelf.catalogErrors[@(1)] = message;
@@ -2138,7 +2196,6 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
                 [strongSelf.modTableView reloadData];
                 if (visible) {
                     [strongSelf restoreCatalogStatusForTab:1];
-                    [strongSelf showError:message];
                 }
             }
         });
@@ -2168,11 +2225,17 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
     self.isLoadingMoreShaders = YES;
     self.shaderRequestGeneration += 1;
     const NSUInteger requestGeneration = self.shaderRequestGeneration;
+    if (self.currentShaderOffset > 0 && self.shaderList.count > 0 && self.hasMoreShaders) {
+        NSIndexPath *footer = [NSIndexPath indexPathForRow:self.shaderList.count inSection:0];
+        UITableViewCell *cell = [self.shaderTableView cellForRowAtIndexPath:footer];
+        if ([cell.reuseIdentifier isEqualToString:@"PLCatalogStatusFooter"]) {
+            [self configureCatalogFooterCell:cell failure:nil loading:YES];
+        }
+    }
 
     
     if (self.currentShaderOffset == 0 && self.tabSegment.selectedSegmentIndex == 2) {
-        self.emptyLabel.hidden = YES;
-        [self.loadingIndicator startAnimating];
+        [self showCatalogLoading];
     }
     
     NSMutableDictionary *filters = [NSMutableDictionary dictionary];
@@ -2199,7 +2262,7 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
             if (!strongSelf || strongSelf.shaderRequestGeneration != requestGeneration) return;
             BOOL visible = (strongSelf.tabSegment.selectedSegmentIndex == 2);
 
-            if (visible) [strongSelf.loadingIndicator stopAnimating];
+            if (visible) [strongSelf hideCatalogStatus];
             [strongSelf.shaderTableView.refreshControl endRefreshing];
             strongSelf.isLoadingMoreShaders = NO;
             
@@ -2217,12 +2280,7 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
                 strongSelf.currentShaderOffset += 30;
                 
                 [strongSelf.shaderTableView reloadData];
-                if (visible) strongSelf.emptyLabel.hidden = (strongSelf.shaderList.count > 0);
-                if (visible && strongSelf.shaderList.count == 0) {
-                    // ★ [MODSRC-GAMEVER] 有激活筛选时显示「筛选无结果」，否则「暂无」
-                    strongSelf.emptyLabel.text = localize([strongSelf hasActiveListFilter] ? @"resman.download.filter_empty" : @"i18n_str_181", nil);
-                    strongSelf.emptyLabel.hidden = NO;
-                }
+                if (visible) [strongSelf restoreCatalogStatusForTab:2];
             } else {
                 NSString *message = error.localizedDescription ?: localize(@"i18n_str_42", nil);
                 strongSelf.catalogErrors[@(2)] = message;
@@ -2230,7 +2288,6 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
                 [strongSelf.shaderTableView reloadData];
                 if (visible) {
                     [strongSelf restoreCatalogStatusForTab:2];
-                    [strongSelf showError:message];
                 }
             }
         });
@@ -2260,10 +2317,16 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
     self.isLoadingModpacks = YES;
     self.modpackRequestGeneration += 1;
     const NSUInteger requestGeneration = self.modpackRequestGeneration;
+    if (self.currentModpackOffset > 0 && self.modpackList.count > 0 && self.hasMoreModpacks) {
+        NSIndexPath *footer = [NSIndexPath indexPathForRow:self.modpackList.count inSection:0];
+        UITableViewCell *cell = [self.modpackTableView cellForRowAtIndexPath:footer];
+        if ([cell.reuseIdentifier isEqualToString:@"PLCatalogStatusFooter"]) {
+            [self configureCatalogFooterCell:cell failure:nil loading:YES];
+        }
+    }
     
     if (self.currentModpackOffset == 0 && self.tabSegment.selectedSegmentIndex == 5) {
-        self.emptyLabel.hidden = YES;
-        [self.loadingIndicator startAnimating];
+        [self showCatalogLoading];
     }
     
     NSMutableDictionary *filters = [NSMutableDictionary dictionary];
@@ -2289,7 +2352,7 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
             __strong typeof(weakSelf) strongSelf = weakSelf;
             if (!strongSelf || strongSelf.modpackRequestGeneration != requestGeneration) return;
             BOOL visible = (strongSelf.tabSegment.selectedSegmentIndex == 5);
-            if (visible) [strongSelf.loadingIndicator stopAnimating];
+            if (visible) [strongSelf hideCatalogStatus];
             [strongSelf.modpackTableView.refreshControl endRefreshing];
             strongSelf.isLoadingModpacks = NO;
             
@@ -2307,12 +2370,7 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
                 strongSelf.currentModpackOffset += 30;
                 
                 [strongSelf.modpackTableView reloadData];
-                if (visible) strongSelf.emptyLabel.hidden = (strongSelf.modpackList.count > 0);
-                if (visible && strongSelf.modpackList.count == 0) {
-                    // ★ [MODSRC-GAMEVER] 有激活筛选时显示「筛选无结果」，否则「暂无」
-                    strongSelf.emptyLabel.text = localize([strongSelf hasActiveListFilter] ? @"resman.download.filter_empty" : @"i18n_str_182", nil);
-                    strongSelf.emptyLabel.hidden = NO;
-                }
+                if (visible) [strongSelf restoreCatalogStatusForTab:5];
             } else {
                 NSString *message = error.localizedDescription ?: localize(@"i18n_str_42", nil);
                 strongSelf.catalogErrors[@(5)] = message;
@@ -2320,7 +2378,6 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
                 [strongSelf.modpackTableView reloadData];
                 if (visible) {
                     [strongSelf restoreCatalogStatusForTab:5];
-                    [strongSelf showError:message];
                 }
             }
         });
@@ -2350,10 +2407,16 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
     self.isLoadingResourcepacks = YES;
     self.resourcepackRequestGeneration += 1;
     const NSUInteger requestGeneration = self.resourcepackRequestGeneration;
+    if (self.currentResourcepackOffset > 0 && self.resourcepackList.count > 0 && self.hasMoreResourcepacks) {
+        NSIndexPath *footer = [NSIndexPath indexPathForRow:self.resourcepackList.count inSection:0];
+        UITableViewCell *cell = [self.resourcepackTableView cellForRowAtIndexPath:footer];
+        if ([cell.reuseIdentifier isEqualToString:@"PLCatalogStatusFooter"]) {
+            [self configureCatalogFooterCell:cell failure:nil loading:YES];
+        }
+    }
 
     if (self.currentResourcepackOffset == 0 && self.tabSegment.selectedSegmentIndex == 3) {
-        self.emptyLabel.hidden = YES;
-        [self.loadingIndicator startAnimating];
+        [self showCatalogLoading];
     }
 
     NSMutableDictionary *filters = [NSMutableDictionary dictionary];
@@ -2379,7 +2442,7 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
             __strong typeof(weakSelf) strongSelf = weakSelf;
             if (!strongSelf || strongSelf.resourcepackRequestGeneration != requestGeneration) return;
             BOOL visible = (strongSelf.tabSegment.selectedSegmentIndex == 3);
-            if (visible) [strongSelf.loadingIndicator stopAnimating];
+            if (visible) [strongSelf hideCatalogStatus];
             [strongSelf.resourcepackTableView.refreshControl endRefreshing];
             strongSelf.isLoadingResourcepacks = NO;
 
@@ -2397,12 +2460,7 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
                 strongSelf.currentResourcepackOffset += 30;
 
                 [strongSelf.resourcepackTableView reloadData];
-                if (visible) strongSelf.emptyLabel.hidden = (strongSelf.resourcepackList.count > 0);
-                if (visible && strongSelf.resourcepackList.count == 0) {
-                    // ★ [MODSRC-GAMEVER] 有激活筛选时显示「筛选无结果」，否则「暂无」
-                    strongSelf.emptyLabel.text = localize([strongSelf hasActiveListFilter] ? @"resman.download.filter_empty" : @"i18n_str_183", nil);
-                    strongSelf.emptyLabel.hidden = NO;
-                }
+                if (visible) [strongSelf restoreCatalogStatusForTab:3];
             } else {
                 NSString *message = error.localizedDescription ?: localize(@"i18n_str_42", nil);
                 strongSelf.catalogErrors[@(3)] = message;
@@ -2410,7 +2468,6 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
                 [strongSelf.resourcepackTableView reloadData];
                 if (visible) {
                     [strongSelf restoreCatalogStatusForTab:3];
-                    [strongSelf showError:message];
                 }
             }
         });
@@ -2440,10 +2497,16 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
     self.isLoadingDatapacks = YES;
     self.datapackRequestGeneration += 1;
     const NSUInteger requestGeneration = self.datapackRequestGeneration;
+    if (self.currentDatapackOffset > 0 && self.datapackList.count > 0 && self.hasMoreDatapacks) {
+        NSIndexPath *footer = [NSIndexPath indexPathForRow:self.datapackList.count inSection:0];
+        UITableViewCell *cell = [self.datapackTableView cellForRowAtIndexPath:footer];
+        if ([cell.reuseIdentifier isEqualToString:@"PLCatalogStatusFooter"]) {
+            [self configureCatalogFooterCell:cell failure:nil loading:YES];
+        }
+    }
 
     if (self.currentDatapackOffset == 0 && self.tabSegment.selectedSegmentIndex == 4) {
-        self.emptyLabel.hidden = YES;
-        [self.loadingIndicator startAnimating];
+        [self showCatalogLoading];
     }
 
     NSMutableDictionary *filters = [NSMutableDictionary dictionary];
@@ -2469,7 +2532,7 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
             __strong typeof(weakSelf) strongSelf = weakSelf;
             if (!strongSelf || strongSelf.datapackRequestGeneration != requestGeneration) return;
             BOOL visible = (strongSelf.tabSegment.selectedSegmentIndex == 4);
-            if (visible) [strongSelf.loadingIndicator stopAnimating];
+            if (visible) [strongSelf hideCatalogStatus];
             [strongSelf.datapackTableView.refreshControl endRefreshing];
             strongSelf.isLoadingDatapacks = NO;
 
@@ -2487,12 +2550,7 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
                 strongSelf.currentDatapackOffset += 30;
 
                 [strongSelf.datapackTableView reloadData];
-                if (visible) strongSelf.emptyLabel.hidden = (strongSelf.datapackList.count > 0);
-                if (visible && strongSelf.datapackList.count == 0) {
-                    // ★ [MODSRC-GAMEVER] 有激活筛选时显示「筛选无结果」，否则「暂无」
-                    strongSelf.emptyLabel.text = localize([strongSelf hasActiveListFilter] ? @"resman.download.filter_empty" : @"i18n_str_184", nil);
-                    strongSelf.emptyLabel.hidden = NO;
-                }
+                if (visible) [strongSelf restoreCatalogStatusForTab:4];
             } else {
                 NSString *message = error.localizedDescription ?: localize(@"i18n_str_42", nil);
                 strongSelf.catalogErrors[@(4)] = message;
@@ -2500,7 +2558,6 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
                 [strongSelf.datapackTableView reloadData];
                 if (visible) {
                     [strongSelf restoreCatalogStatusForTab:4];
-                    [strongSelf showError:message];
                 }
             }
         });
@@ -2530,10 +2587,16 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
     self.isLoadingWorlds = YES;
     self.worldRequestGeneration += 1;
     const NSUInteger requestGeneration = self.worldRequestGeneration;
+    if (self.currentWorldOffset > 0 && self.worldList.count > 0 && self.hasMoreWorlds) {
+        NSIndexPath *footer = [NSIndexPath indexPathForRow:self.worldList.count inSection:0];
+        UITableViewCell *cell = [self.worldTableView cellForRowAtIndexPath:footer];
+        if ([cell.reuseIdentifier isEqualToString:@"PLCatalogStatusFooter"]) {
+            [self configureCatalogFooterCell:cell failure:nil loading:YES];
+        }
+    }
 
     if (self.currentWorldOffset == 0 && self.tabSegment.selectedSegmentIndex == 6) {
-        self.emptyLabel.hidden = YES;
-        [self.loadingIndicator startAnimating];
+        [self showCatalogLoading];
     }
 
     // 世界 tab 强制 CurseForge；★ [MODPACK-FIX] 无 key 时由 baseURL 落 MCIM 镜像（免 key 实测 200），
@@ -2570,7 +2633,7 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
             __strong typeof(weakSelf) strongSelf = weakSelf;
             if (!strongSelf || strongSelf.worldRequestGeneration != requestGeneration) return;
             BOOL visible = (strongSelf.tabSegment.selectedSegmentIndex == 6);
-            if (visible) [strongSelf.loadingIndicator stopAnimating];
+            if (visible) [strongSelf hideCatalogStatus];
             [strongSelf.worldTableView.refreshControl endRefreshing];
             strongSelf.isLoadingWorlds = NO;
 
@@ -2588,12 +2651,7 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
                 strongSelf.currentWorldOffset += 30;
 
                 [strongSelf.worldTableView reloadData];
-                if (visible) strongSelf.emptyLabel.hidden = (strongSelf.worldList.count > 0);
-                if (visible && strongSelf.worldList.count == 0) {
-                    // ★ [MODSRC-GAMEVER] 有激活筛选时显示「筛选无结果」，否则「暂无」
-                    strongSelf.emptyLabel.text = localize([strongSelf hasActiveListFilter] ? @"resman.download.filter_empty" : @"i18n_str_186", nil);
-                    strongSelf.emptyLabel.hidden = NO;
-                }
+                if (visible) [strongSelf restoreCatalogStatusForTab:6];
             } else {
                 NSString *message = error.localizedDescription ?: localize(@"i18n_str_42", nil);
                 strongSelf.catalogErrors[@(6)] = message;
@@ -2601,7 +2659,6 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
                 [strongSelf.worldTableView reloadData];
                 if (visible) {
                     [strongSelf restoreCatalogStatusForTab:6];
-                    [strongSelf showError:message];
                 }
             }
         });
@@ -5263,75 +5320,74 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     if (tableView == self.modTableView) {
-        return self.modList.count + (self.hasMoreMods ? 1 : 0);
+        return self.modList.count + (self.modList.count > 0 && self.hasMoreMods ? 1 : 0);
     } else if (tableView == self.shaderTableView) {
-        return self.shaderList.count + (self.hasMoreShaders ? 1 : 0);
+        return self.shaderList.count + (self.shaderList.count > 0 && self.hasMoreShaders ? 1 : 0);
     } else if (tableView == self.modpackTableView) {
-        return self.modpackList.count + (self.hasMoreModpacks ? 1 : 0);
+        return self.modpackList.count + (self.modpackList.count > 0 && self.hasMoreModpacks ? 1 : 0);
     } else if (tableView == self.resourcepackTableView) {
-        return self.resourcepackList.count + (self.hasMoreResourcepacks ? 1 : 0);
+        return self.resourcepackList.count + (self.resourcepackList.count > 0 && self.hasMoreResourcepacks ? 1 : 0);
     } else if (tableView == self.datapackTableView) {
-        return self.datapackList.count + (self.hasMoreDatapacks ? 1 : 0);
+        return self.datapackList.count + (self.datapackList.count > 0 && self.hasMoreDatapacks ? 1 : 0);
     } else if (tableView == self.worldTableView) {
-        return self.worldList.count + (self.hasMoreWorlds ? 1 : 0);
+        return self.worldList.count + (self.worldList.count > 0 && self.hasMoreWorlds ? 1 : 0);
     }
     return 0;
 }
 
+- (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
+    BOOL isFooter =
+        (tableView == self.modTableView && indexPath.row == self.modList.count && self.hasMoreMods) ||
+        (tableView == self.shaderTableView && indexPath.row == self.shaderList.count && self.hasMoreShaders) ||
+        (tableView == self.modpackTableView && indexPath.row == self.modpackList.count && self.hasMoreModpacks) ||
+        (tableView == self.resourcepackTableView && indexPath.row == self.resourcepackList.count && self.hasMoreResourcepacks) ||
+        (tableView == self.datapackTableView && indexPath.row == self.datapackList.count && self.hasMoreDatapacks) ||
+        (tableView == self.worldTableView && indexPath.row == self.worldList.count && self.hasMoreWorlds);
+    return isFooter ? MAX(54.0, [[UIFontMetrics defaultMetrics] scaledValueForValue:54.0]) : tableView.rowHeight;
+}
+
+- (UITableViewCell *)catalogFooterCellForTable:(UITableView *)tableView
+                                      failure:(NSString *)failure
+                                      loading:(BOOL)loading {
+    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"PLCatalogStatusFooter"];
+    if (!cell) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"PLCatalogStatusFooter"];
+    [self configureCatalogFooterCell:cell failure:failure loading:loading];
+    return cell;
+}
+
+- (void)configureCatalogFooterCell:(UITableViewCell *)cell
+                            failure:(NSString *)failure
+                            loading:(BOOL)loading {
+    cell.backgroundColor = UIColor.clearColor;
+    cell.textLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
+    cell.textLabel.adjustsFontForContentSizeCategory = YES;
+    cell.detailTextLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+    cell.detailTextLabel.adjustsFontForContentSizeCategory = YES;
+    cell.detailTextLabel.textColor = UIColor.secondaryLabelColor;
+    cell.detailTextLabel.numberOfLines = 1;
+    cell.selectionStyle = loading ? UITableViewCellSelectionStyleNone : UITableViewCellSelectionStyleDefault;
+    cell.textLabel.text = localize(loading ? @"i18n_str_40" : (failure.length ? @"i18n_str_21" : @"i18n_str_264"), nil);
+    cell.textLabel.textColor = loading ? UIColor.secondaryLabelColor : UIColor.systemBlueColor;
+    cell.detailTextLabel.text = loading ? nil : failure;
+    cell.accessoryType = UITableViewCellAccessoryNone;
+    cell.accessibilityLabel = failure.length && !loading
+        ? [NSString stringWithFormat:@"%@, %@", cell.textLabel.text, failure] : cell.textLabel.text;
+    cell.accessibilityTraits = loading ? UIAccessibilityTraitStaticText : UIAccessibilityTraitButton;
+}
+
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
-    if (tableView == self.modTableView && indexPath.row == self.modList.count && self.hasMoreMods) {
-        UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"LoadingCell"];
-        cell.textLabel.text = localize(self.catalogErrors[@(1)] ? @"i18n_str_21" : @"i18n_str_264", nil);
-        cell.textLabel.textAlignment = NSTextAlignmentCenter;
-        cell.textLabel.textColor = [UIColor secondaryLabelColor];
-        cell.backgroundColor = [UIColor clearColor];
-        return cell;
-    }
-
-    if (tableView == self.shaderTableView && indexPath.row == self.shaderList.count && self.hasMoreShaders) {
-        UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"LoadingCell"];
-        cell.textLabel.text = localize(self.catalogErrors[@(2)] ? @"i18n_str_21" : @"i18n_str_264", nil);
-        cell.textLabel.textAlignment = NSTextAlignmentCenter;
-        cell.textLabel.textColor = [UIColor secondaryLabelColor];
-        cell.backgroundColor = [UIColor clearColor];
-        return cell;
-    }
-
-    if (tableView == self.modpackTableView && indexPath.row == self.modpackList.count && self.hasMoreModpacks) {
-        UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"LoadingCell"];
-        cell.textLabel.text = localize(self.catalogErrors[@(5)] ? @"i18n_str_21" : @"i18n_str_264", nil);
-        cell.textLabel.textAlignment = NSTextAlignmentCenter;
-        cell.textLabel.textColor = [UIColor secondaryLabelColor];
-        cell.backgroundColor = [UIColor clearColor];
-        return cell;
-    }
-
-    if (tableView == self.resourcepackTableView && indexPath.row == self.resourcepackList.count && self.hasMoreResourcepacks) {
-        UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"LoadingCell"];
-        cell.textLabel.text = localize(self.catalogErrors[@(3)] ? @"i18n_str_21" : @"i18n_str_264", nil);
-        cell.textLabel.textAlignment = NSTextAlignmentCenter;
-        cell.textLabel.textColor = [UIColor secondaryLabelColor];
-        cell.backgroundColor = [UIColor clearColor];
-        return cell;
-    }
-
-    if (tableView == self.datapackTableView && indexPath.row == self.datapackList.count && self.hasMoreDatapacks) {
-        UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"LoadingCell"];
-        cell.textLabel.text = localize(self.catalogErrors[@(4)] ? @"i18n_str_21" : @"i18n_str_264", nil);
-        cell.textLabel.textAlignment = NSTextAlignmentCenter;
-        cell.textLabel.textColor = [UIColor secondaryLabelColor];
-        cell.backgroundColor = [UIColor clearColor];
-        return cell;
-    }
-
-    if (tableView == self.worldTableView && indexPath.row == self.worldList.count && self.hasMoreWorlds) {
-        UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"LoadingCell"];
-        cell.textLabel.text = localize(self.catalogErrors[@(6)] ? @"i18n_str_21" : @"i18n_str_264", nil);
-        cell.textLabel.textAlignment = NSTextAlignmentCenter;
-        cell.textLabel.textColor = [UIColor secondaryLabelColor];
-        cell.backgroundColor = [UIColor clearColor];
-        return cell;
-    }
+    if (tableView == self.modTableView && indexPath.row == self.modList.count && self.hasMoreMods)
+        return [self catalogFooterCellForTable:tableView failure:self.catalogErrors[@(1)] loading:self.isLoadingMoreMods];
+    if (tableView == self.shaderTableView && indexPath.row == self.shaderList.count && self.hasMoreShaders)
+        return [self catalogFooterCellForTable:tableView failure:self.catalogErrors[@(2)] loading:self.isLoadingMoreShaders];
+    if (tableView == self.modpackTableView && indexPath.row == self.modpackList.count && self.hasMoreModpacks)
+        return [self catalogFooterCellForTable:tableView failure:self.catalogErrors[@(5)] loading:self.isLoadingModpacks];
+    if (tableView == self.resourcepackTableView && indexPath.row == self.resourcepackList.count && self.hasMoreResourcepacks)
+        return [self catalogFooterCellForTable:tableView failure:self.catalogErrors[@(3)] loading:self.isLoadingResourcepacks];
+    if (tableView == self.datapackTableView && indexPath.row == self.datapackList.count && self.hasMoreDatapacks)
+        return [self catalogFooterCellForTable:tableView failure:self.catalogErrors[@(4)] loading:self.isLoadingDatapacks];
+    if (tableView == self.worldTableView && indexPath.row == self.worldList.count && self.hasMoreWorlds)
+        return [self catalogFooterCellForTable:tableView failure:self.catalogErrors[@(6)] loading:self.isLoadingWorlds];
 
     ModernAssetCell *cell;
     if (tableView == self.modTableView) {

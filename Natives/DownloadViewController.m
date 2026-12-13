@@ -2109,6 +2109,10 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
         filters[@"version"] = self.currentGameVersion;
     }
 
+    if (self.currentSortField.length > 0) {
+        filters[@"sort"] = self.currentSortField;
+    }
+
     __weak typeof(self) weakSelf = self;
     id api = [self currentAPIForTabType:@"shader"];
     [api searchModWithFilters:filters completion:^(NSArray * _Nullable results, NSError * _Nullable error) {
@@ -2189,6 +2193,10 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
         filters[@"version"] = self.currentGameVersion;
     }
     
+    if (self.currentSortField.length > 0) {
+        filters[@"sort"] = self.currentSortField;
+    }
+
     __weak typeof(self) weakSelf = self;
     id api = [self currentAPIForTabType:@"modpack"];
     [api searchModWithFilters:filters completion:^(NSArray * _Nullable results, NSError * _Nullable error) {
@@ -2268,6 +2276,10 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
         filters[@"version"] = self.currentGameVersion;
     }
 
+    if (self.currentSortField.length > 0) {
+        filters[@"sort"] = self.currentSortField;
+    }
+
     __weak typeof(self) weakSelf = self;
     id api = [self currentAPIForTabType:@"resourcepack"];
     [api searchModWithFilters:filters completion:^(NSArray * _Nullable results, NSError * _Nullable error) {
@@ -2345,6 +2357,10 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
     }
     if (self.currentGameVersion.length > 0) {
         filters[@"version"] = self.currentGameVersion;
+    }
+
+    if (self.currentSortField.length > 0) {
+        filters[@"sort"] = self.currentSortField;
     }
 
     __weak typeof(self) weakSelf = self;
@@ -2437,6 +2453,10 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
     }
     if (self.currentGameVersion.length > 0) {
         filters[@"version"] = self.currentGameVersion;
+    }
+
+    if (self.currentSortField.length > 0) {
+        filters[@"sort"] = self.currentSortField;
     }
 
     __weak typeof(self) weakSelf = self;

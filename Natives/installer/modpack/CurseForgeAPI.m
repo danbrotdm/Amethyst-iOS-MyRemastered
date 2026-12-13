@@ -4,6 +4,7 @@
 #import "PLPreferences.h"
 #import "config.h"
 #import "PLMirrorCenter.h"
+#import "PLDownloadAPIContract.h"
 
 // CurseForge 静态常量
 static const NSInteger kCurseForgeGameIDMinecraft = 432;
@@ -57,8 +58,7 @@ static NSString *CFACompiledAPIKey(void) {
 // ★ [MODSRC-FIX] 构造 ModVersion 前补出 null 的 downloadUrl（见实现处注释）
 - (NSDictionary *)cfFileByResolvingNullDownloadURL:(NSDictionary *)file;
 // ★ [MODSRC-LIST] 候选链列表请求（官方 ↔ MCIM 镜像交叉回退，适配 CF 的 headers）
-// ★ [MODSRC-403] 新增 state：omitKey=后续候选是否剥离 x-api-key；authRejected=链中曾收到 401/403；
-//   didKeylessPass=是否已做过「整轮去 key 重试」。401/403 视为该候选失败并继续下一个候选。
+// Track official credential rejection independently from mirror failures.
 - (void)cfaFetchListPathQuery:(NSString *)pathQuery
                    candidates:(NSArray<NSString *> *)candidates
                      arrayKey:(NSString *)arrayKey
@@ -69,6 +69,9 @@ static NSString *CFACompiledAPIKey(void) {
                    completion:(void (^)(NSArray * _Nullable results, NSError * _Nullable error))completion;
 // ★ [MODSRC-LIST] 无 key 时把镜像候选提到最前（官方无 key 恒 403，避免无谓的首跳 403）
 - (NSArray<NSString *> *)cfaKeylessOrderedCandidates:(NSArray<NSString *> *)candidates;
+- (NSDictionary *)headersForURL:(NSURL *)url;
+- (void)cfaFetchFilePages:(NSString *)modID candidates:(NSArray<NSString *> *)candidates sourceIndex:(NSUInteger)sourceIndex offset:(int)offset files:(NSMutableArray *)files seenIDs:(NSMutableSet *)seenIDs completion:(void (^)(NSArray *, NSError *))completion;
+- (void)cfaFetchAllFiles:(NSString *)modID completion:(void (^)(NSArray *, NSError *))completion;
 @end
 
 /// 经 PLMirrorCenter 按资源下载（AssetDownload）策略应用镜像
@@ -85,19 +88,26 @@ static const NSInteger kCFAListAllSourcesFailedCode = 9002;
 
 #pragma mark - modLoaderType 映射（CurseForge 端筛选）
 
-/// 把统一的 loader 名映射到 CurseForge 的 modLoaderType 枚举值。
-///
-/// CF 的取值：1=Fabric / 2=Forge(旧) / 3=Quilt / 4=Forge / 5=NeoForge（官方文档）。
-/// 这里与 ZalithLauncher2 的 ModLoaderType 保持一致：Forge 用 4。
-/// 无法识别时返回 0（不发送该参数），保持旧行为。
+// API enums are defined by CurseForge, not by other launchers.
 static NSInteger CFAModLoaderTypeForLoader(NSString *loader) {
-    if (![loader isKindOfClass:[NSString class]] || loader.length == 0) return 0;
-    NSString *l = loader.lowercaseString;
-    if ([l containsString:@"fabric"])   return 1;
-    if ([l containsString:@"quilt"])    return 3;
-    if ([l containsString:@"neoforge"]) return 5;
-    if ([l containsString:@"forge"])    return 4;
-    return 0;
+    return [loader isKindOfClass:NSString.class] ? PLCFLoaderType(loader.UTF8String) : 0;
+}
+
+static BOOL CFAIsOfficialURL(NSURL *url) {
+    return [url.scheme.lowercaseString isEqualToString:@"https"] &&
+           [url.host.lowercaseString isEqualToString:@"api.curseforge.com"] &&
+           (!url.port || url.port.integerValue == 443);
+}
+
+static int CFAFileNextOffset(NSDictionary *json, int offset, NSUInteger count) {
+    if (count > PLCF_PAGE_SIZE) return -1;
+    NSDictionary *pagination = [json[@"pagination"] isKindOfClass:NSDictionary.class] ? json[@"pagination"] : nil;
+    NSNumber *reportedIndex = [pagination[@"index"] isKindOfClass:NSNumber.class] ? pagination[@"index"] : nil;
+    NSNumber *total = [pagination[@"totalCount"] isKindOfClass:NSNumber.class] ? pagination[@"totalCount"] : nil;
+    if (reportedIndex && reportedIndex.longLongValue != offset) return -1;
+    if (total && total.longLongValue < 0) return -1;
+    int boundedTotal = total ? (int)MIN(total.longLongValue, PLCF_MAX_RESULTS) : 0;
+    return PLCFNextFileOffset(offset, (int)count, boundedTotal, total != nil);
 }
 
 @implementation CurseForgeAPI
@@ -110,7 +120,7 @@ static NSInteger CFAModLoaderTypeForLoader(NSString *loader) {
     //   官方 api.curseforge.com 对无 x-api-key 的请求恒 403；而默认策略
     //   （official_first / auto）会让无 key 设备首选官方 → 「进入 CurseForge 源即报错」。
     //   有 key 的设备保持原镜像策略语义不变。
-    if ([self apiKey].length == 0 && [resolved containsString:@"api.curseforge.com"]) {
+    if ([self apiKey].length == 0 && CFAIsOfficialURL([NSURL URLWithString:resolved])) {
         NSLog(@"[CurseForgeAPI] MODPACK-FIX: no API key -- baseURL forced to MCIM mirror (keyless, field-tested 200)");
         return [PLMirrorCenter mcimCurseForgeAPIBaseURL];
     }
@@ -140,52 +150,29 @@ static NSInteger CFAModLoaderTypeForLoader(NSString *loader) {
     // 1. 运行时偏好（优先级最高）
     NSString *runtimeKey = [PLPreferences curseForgeAPIKey];
     if ([runtimeKey isKindOfClass:NSString.class] && runtimeKey.length > 0) {
-        NSLog(@"[CurseForgeAPI] API Key source: runtime preference (length=%lu, prefix=%@...)",
-              (unsigned long)runtimeKey.length,
-              runtimeKey.length >= 8 ? [runtimeKey substringToIndex:8] : runtimeKey);
         return runtimeKey;
     }
     // 2. 编译时宏（使用字符串化宏方案，避免 @nil 边界问题）
     NSString *compiledKey = CFACompiledAPIKey();
     if (compiledKey.length > 0) {
-        NSLog(@"[CurseForgeAPI] API Key source: compile-time macro (length=%lu, prefix=%@...)",
-              (unsigned long)compiledKey.length,
-              compiledKey.length >= 8 ? [compiledKey substringToIndex:8] : compiledKey);
         return compiledKey;
     }
     // 3. Info.plist
     NSString *infoPlistKey = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CurseForgeAPIKey"];
     if ([infoPlistKey isKindOfClass:NSString.class] && infoPlistKey.length > 0) {
-        NSLog(@"[CurseForgeAPI] API Key source: Info.plist (length=%lu, prefix=%@...)",
-              (unsigned long)infoPlistKey.length,
-              infoPlistKey.length >= 8 ? [infoPlistKey substringToIndex:8] : infoPlistKey);
         return infoPlistKey;
     }
-    NSLog(@"[CurseForgeAPI] Warning: API Key not configured!");
     return @"";
 }
 
+- (NSDictionary *)headersForURL:(NSURL *)url {
+    // Mirrors do not require a CurseForge API key. Never send it there.
+    NSString *key = CFAIsOfficialURL(url) ? [self apiKey] : nil;
+    return key.length ? @{@"Accept": @"application/json", @"x-api-key": key}
+                      : @{@"Accept": @"application/json"};
+}
 - (NSDictionary *)headers {
-    NSString *key = [self apiKey];
-    if (key.length == 0) {
-        // ★ [MODPACK-FIX] keyless 不再返回 nil。旧实现把 headers == nil 当作
-        //   「API key 缺失」的致命门（getEndpoint / postEndpoint / searchModWithFilters
-        //   三处直接 missingAPIKeyError，请求根本不发出）——而 baseURL 在无 key 时
-        //   已强制回落 MCIM 镜像（镜像无 key 实测 200）。两者语义互相打架 ⇒
-        //   无 key 构建（所有 CI/sideload 构建）在 CurseForge 源上一律报
-        //   "CurseForge API key is missing..." 死路。新语义：keyless = 照常发请求
-        //   但不带 x-api-key（走镜像），有 key 照旧。
-        static BOOL s_modpackFixKeylessLogged = NO;
-        if (!s_modpackFixKeylessLogged) {
-            s_modpackFixKeylessLogged = YES;
-            NSLog(@"[CurseForgeAPI] MODPACK-FIX: no API key configured -- requests go keyless to the MCIM mirror");
-        }
-        return @{ @"Accept" : @"application/json" };
-    }
-    return @{
-        @"Accept": @"application/json",
-        @"x-api-key": key
-    };
+    return [self headersForURL:[NSURL URLWithString:self.baseURL]];
 }
 
 + (BOOL)isAPIKeyConfigured {
@@ -310,12 +297,7 @@ static NSInteger CFAModLoaderTypeForLoader(NSString *loader) {
     for (NSString *key in reqHeaders) {
         NSString *value = reqHeaders[key];
         if ([key.lowercaseString containsString:@"api"] || [key.lowercaseString containsString:@"key"]) {
-            // 只显示前 8 位 + 长度
-            if (value.length > 8) {
-                NSLog(@"    %@: %@... (len=%lu)", key, [value substringToIndex:8], (unsigned long)value.length);
-            } else {
-                NSLog(@"    %@: (len=%lu)", key, (unsigned long)value.length);
-            }
+            NSLog(@"    %@: [redacted]", key);
         } else {
             NSLog(@"    %@: %@", key, value);
         }
@@ -354,12 +336,11 @@ static NSInteger CFAModLoaderTypeForLoader(NSString *loader) {
 - (id)getEndpoint:(NSString *)endpoint params:(NSDictionary *)params {
     // ★ [MODPACK-FIX] 不再把 headers==nil 当作致命门：headers 现无 key 也返回
     //   Accept-only 字典（keyless 请求走 MCIM 镜像，实测 200）。
-    NSDictionary *headers = [self headers];
-    
+    NSString *url = [self.baseURL stringByAppendingPathComponent:endpoint];
+    NSDictionary *headers = [self headersForURL:[NSURL URLWithString:url]];
     __block id result;
     dispatch_group_t group = dispatch_group_create();
     dispatch_group_enter(group);
-    NSString *url = [self.baseURL stringByAppendingPathComponent:endpoint];
     AFHTTPSessionManager *manager = [AFHTTPSessionManager manager];
     [manager GET:url parameters:params headers:headers progress:nil
           success:^(NSURLSessionTask *task, id obj) {
@@ -375,12 +356,11 @@ static NSInteger CFAModLoaderTypeForLoader(NSString *loader) {
 
 - (id)postEndpoint:(NSString *)endpoint params:(NSDictionary *)params {
     // ★ [MODPACK-FIX] 同 getEndpoint：headers 恒非 nil，去掉 keyless 致命门。
-    NSDictionary *headers = [self headers];
-    
+    NSString *url = [self.baseURL stringByAppendingPathComponent:endpoint];
+    NSDictionary *headers = [self headersForURL:[NSURL URLWithString:url]];
     __block id result;
     dispatch_group_t group = dispatch_group_create();
     dispatch_group_enter(group);
-    NSString *url = [self.baseURL stringByAppendingPathComponent:endpoint];
     AFHTTPSessionManager *manager = [AFHTTPSessionManager manager];
     manager.requestSerializer = [AFJSONRequestSerializer serializer];
     [manager POST:url parameters:params headers:headers progress:nil
@@ -626,7 +606,12 @@ static NSInteger CFAModLoaderTypeForLoader(NSString *loader) {
     NSString *syncMcVersion = [self normalizeMinecraftVersionForQuery:searchFilters[@"mcVersion"]];
     if (syncMcVersion.length > 0) {
         params[@"gameVersion"] = syncMcVersion;
+        NSInteger loaderType = CFAModLoaderTypeForLoader(searchFilters[@"loader"]);
+        if (loaderType > 0) params[@"modLoaderType"] = @(loaderType);
     }
+    NSString *sort = searchFilters[@"sort"];
+    int sortField = [sort isKindOfClass:NSString.class] ? PLCFSortField(sort.UTF8String) : 0;
+    if (sortField) { params[@"sortField"] = @(sortField); params[@"sortOrder"] = @"desc"; }
     if ([projectType isEqualToString:@"minecraft_java_server"]) {
         params[@"categoryId"] = @(kCurseForgeCategoryIDServerUtility);
     }
@@ -666,23 +651,26 @@ static NSInteger CFAModLoaderTypeForLoader(NSString *loader) {
     NSMutableArray<NSString *> *fileTypes = [NSMutableArray new];
     NSString *projectType = item[@"projectType"] ?: @"mod";
     
-    NSUInteger index = 0;
-    NSUInteger total = NSUIntegerMax;
-    while (index < total) {
+    int index = 0;
+    while (index < PLCF_MAX_RESULTS) {
         NSDictionary *response = [self getEndpoint:[NSString stringWithFormat:@"mods/%@/files", projectId]
-                                            params:@{@"pageSize": @10000, @"index": @(index)}];
+                                            params:@{@"pageSize": @(MIN(PLCF_PAGE_SIZE, PLCF_MAX_RESULTS - index)), @"index": @(index)}];
         if (!response) return;
         
-        NSArray *files = [response[@"data"] isKindOfClass:NSArray.class] ? response[@"data"] : @[];
+        NSArray *files = [response[@"data"] isKindOfClass:NSArray.class] ? response[@"data"] : nil;
+        int next = files ? CFAFileNextOffset(response, index, files.count) : -1;
+        if (next < 0) {
+            self.lastError = [NSError errorWithDomain:@"CurseForgeAPI" code:9002
+                userInfo:@{NSLocalizedDescriptionKey: @"Invalid CurseForge file page"}];
+            return;
+        }
         for (NSDictionary *file in files) {
+            if (![file isKindOfClass:NSDictionary.class]) continue;
             [self addFile:file toNames:names mcNames:mcNames urls:urls hashes:hashes sizes:sizes fileNames:fileNames fileTypes:fileTypes projectType:projectType];
         }
         
-        NSDictionary *pagination = [response[@"pagination"] isKindOfClass:NSDictionary.class] ? response[@"pagination"] : @{};
-        total = [pagination[@"totalCount"] unsignedIntegerValue];
-        NSUInteger resultCount = [pagination[@"resultCount"] unsignedIntegerValue];
-        if (resultCount == 0) break;
-        index += resultCount;
+        if (next == 0) break;
+        index = next;
     }
     
     if (names.count == 0) {
@@ -737,9 +725,15 @@ static NSInteger CFAModLoaderTypeForLoader(NSString *loader) {
     }
     NSString *query = filters[@"query"] ?: filters[@"name"] ?: @"";
     NSNumber *limitNum = filters[@"limit"] ?: @50;
-    int limit = [limitNum intValue];
+    int limit = MAX(1, MIN(PLCF_PAGE_SIZE, [limitNum intValue]));
     NSNumber *offsetNum = filters[@"offset"] ?: @0;
-    int offset = [offsetNum intValue];
+    int offset = MAX(0, [offsetNum intValue]);
+    if (offset >= PLCF_MAX_RESULTS) {
+        self.reachedLastPage = YES;
+        if (completion) completion(@[], nil);
+        return;
+    }
+    limit = MIN(limit, PLCF_MAX_RESULTS - offset);
     // ★ [MODSRC-GAMEVER] CurseForge 的 gameVersion 只认纯 MC 版本号：带 -Fabric/-Forge/-NeoForge/
     //   -Quilt 等加载器后缀会命中「未知版本」→ HTTP 200 + 空数组（界面显示「暂无」）。此处统一
     //   归一化后再拼串，覆盖光影/数据包/模组/资源包/整合包/世界所有走 CF 的搜索。
@@ -752,11 +746,11 @@ static NSInteger CFAModLoaderTypeForLoader(NSString *loader) {
                                   [self classIDForProjectType:projectType],
                                   limit, offset];
     if (query.length > 0) {
-        NSString *encodedQuery = [query stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLQueryAllowedCharacterSet]];
+        NSString *encodedQuery = PLDownloadEncodeQuery(query);
         [pathQuery appendFormat:@"&searchFilter=%@", encodedQuery];
     }
     if (mcVersion.length > 0) {
-        [pathQuery appendFormat:@"&gameVersion=%@", mcVersion];
+        [pathQuery appendFormat:@"&gameVersion=%@", PLDownloadEncodeQuery(mcVersion)];
     }
     // ★ [MODSRC-LOADER] 加载器筛选：此前 CF 端完全不发送 modLoaderType，
     //   界面上的「Fabric/Forge/NeoForge/Quilt」选择对 CF 源等同无效 ——
@@ -764,9 +758,12 @@ static NSInteger CFAModLoaderTypeForLoader(NSString *loader) {
     //   和另一个混在一起，用户装错后启动即崩。
     //   Modrinth 端一直有 loader facet，这里补齐 CF 的对应能力。
     NSInteger loaderType = CFAModLoaderTypeForLoader(filters[@"loader"]);
-    if (loaderType > 0) {
+    if (loaderType > 0 && mcVersion.length > 0) {
         [pathQuery appendFormat:@"&modLoaderType=%ld", (long)loaderType];
     }
+    NSString *sort = filters[@"sort"];
+    int sortField = [sort isKindOfClass:NSString.class] ? PLCFSortField(sort.UTF8String) : 0;
+    if (sortField) [pathQuery appendFormat:@"&sortField=%d&sortOrder=desc", sortField];
     // ★ [MODSRC-CATEGORY] 分类筛选：CF 支持多值，格式为 categoryIds=[1,2,3]。
     //   此前完全没发送，界面上的分类选择对 CF 源无效。
     id categoryIds = filters[@"categoryIds"] ?: filters[@"categoryId"];
@@ -787,15 +784,14 @@ static NSInteger CFAModLoaderTypeForLoader(NSString *loader) {
         }
     }
 
-    // ★ [MODSRC-LIST] 候选链：官方 ↔ MCIM 镜像交叉回退；无 key 时把镜像提到最前
-    //   （官方 api.curseforge.com 无 x-api-key 恒 403），有 key 时按策略顺序。
+    // Try the configured source order; omit the official endpoint when no key is available.
     NSArray<NSString *> *candidates = [PLMirrorCenter curseForgeAPIBaseURLCandidates];
     if ([self apiKey].length == 0) {
         candidates = [self cfaKeylessOrderedCandidates:candidates];
     }
     NSMutableArray<NSString *> *failures = [NSMutableArray array];
-    // ★ [MODSRC-403] 候选链共享状态：omitKey/authRejected/didKeylessPass。
-    NSMutableDictionary *srcState = [@{ @"omitKey": @(NO), @"authRejected": @(NO), @"didKeylessPass": @(NO) } mutableCopy];
+    // Track authentication rejection from the official service.
+    NSMutableDictionary *srcState = [NSMutableDictionary dictionary];
     __weak typeof(self) weakSelf = self;
     [self cfaFetchListPathQuery:pathQuery
                       candidates:candidates
@@ -810,13 +806,8 @@ static NSInteger CFAModLoaderTypeForLoader(NSString *loader) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
         if (!strongSelf) return;
         if (error) {
-            // ★ [MODSRC-LIST] 无 key 且所有候选（含镜像）都失败 ⇒ 明确提示去设置页填 Key，
-            //   不再把「请求失败」笼统显示成「暂无」，也不卡死其它源。
-            if ([strongSelf apiKey].length == 0) {
-                if (completion) completion(nil, [strongSelf missingAPIKeyError]);
-            } else {
-                if (completion) completion(nil, error);
-            }
+            // Preserve the actual network failure rather than replacing it with a missing-key error.
+            if (completion) completion(nil, error);
             return;
         }
         // 分页状态：结果数不足一页即视为末页（候选链已归一化输出结果数组）
@@ -832,6 +823,7 @@ static NSInteger CFAModLoaderTypeForLoader(NSString *loader) {
     NSMutableArray<NSString *> *mirrors = [NSMutableArray array];
     NSMutableArray<NSString *> *others = [NSMutableArray array];
     for (NSString *base in candidates) {
+        if (CFAIsOfficialURL([NSURL URLWithString:base])) continue;
         if ([base containsString:@"mcimirror"]) [mirrors addObject:base];
         else [others addObject:base];
     }
@@ -847,28 +839,19 @@ static NSInteger CFAModLoaderTypeForLoader(NSString *loader) {
                         state:(NSMutableDictionary *)state
                      failures:(NSMutableArray<NSString *> *)failures
                    completion:(void (^)(NSArray * _Nullable results, NSError * _Nullable error))completion {
-    // ★ [MODSRC-403] 全部候选失败：若曾用 key 且被拒（401/403），先整轮「去 key 重试」一次。
-    //   实证：官方带无效 key 恒 403；MCIM 镜像免 key 实测 200，但带 key 会被镜像网关拒（实测 500）。
-    //   去 key 重试是「有 key 但被拒」场景能真正退到镜像的关键；仍然全失败才报错。
     if (index >= candidates.count) {
         BOOL authRejected = [state[@"authRejected"] boolValue];
-        BOOL didKeylessPass = [state[@"didKeylessPass"] boolValue];
-        BOOL haveKey = [self apiKey].length > 0;
-        if (haveKey && authRejected && !didKeylessPass) {
-            NSLog(@"[CurseForgeAPI] ★ [MODSRC-403] all candidates failed with key (authRejected=YES); retrying entire chain keyless: %@", failures);
-            state[@"omitKey"] = @(YES);
-            state[@"didKeylessPass"] = @(YES);
-            [self cfaFetchListPathQuery:pathQuery candidates:candidates arrayKey:arrayKey mapObject:mapObject index:0 state:state failures:failures completion:completion];
+        if (candidates.count == 0 && [self apiKey].length == 0) {
+            if (completion) completion(nil, [self missingAPIKeyError]);
             return;
         }
         NSLog(@"[CurseForgeAPI] MODSRC-LIST: all sources failed: %@", failures);
         NSString *detail;
         if (authRejected) {
-            // ★ [MODSRC-403] 链中曾有候选以 401/403 拒绝该 key ⇒ 面向用户提示去设置检查 Key，
-            //   绝不把原始「HTTP=403」抛给界面（无 key 场景由调用方改用 missingAPIKeyError）。
+            // The official endpoint rejected the configured key.
             detail = localize(@"i18n_str_9103", nil);
         } else {
-            detail = failures.count ? [NSString stringWithFormat:@"CurseForge 列表请求失败: %@", [failures componentsJoinedByString:@" | "]] : @"CurseForge 列表请求失败";
+            detail = failures.count ? [NSString stringWithFormat:@"CurseForge: %@", [failures componentsJoinedByString:@" | "]] : @"CurseForge request failed";
         }
         NSMutableDictionary *userInfo = [NSMutableDictionary dictionary];
         userInfo[NSLocalizedDescriptionKey] = detail;
@@ -886,11 +869,9 @@ static NSInteger CFAModLoaderTypeForLoader(NSString *loader) {
         return;
     }
 
-    // ★ [MODSRC-403] omitKey=YES 时剥离 x-api-key（镜像免 key；无效 key 会被镜像网关拒）。
-    //   无 key 时本就等同 [self headers] 的 Accept-only，行为不变。
-    BOOL omitKey = [state[@"omitKey"] boolValue] || [self apiKey].length == 0;
     NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
-    NSDictionary *headers = omitKey ? @{ @"Accept": @"application/json" } : [self headers];
+    NSDictionary *headers = [self headersForURL:url];
+    BOOL omitKey = headers[@"x-api-key"] == nil;
     for (NSString *key in headers) {
         [request setValue:headers[key] forHTTPHeaderField:key];
     }
@@ -907,12 +888,10 @@ static NSInteger CFAModLoaderTypeForLoader(NSString *loader) {
         if (error) {
             reason = [NSString stringWithFormat:@"%@ HTTP=%ld 网络错误(%@)", base, (long)status, error.localizedDescription ?: @"?"];
         } else if (status == 401 || status == 403) {
-            // ★ [MODSRC-403] 该候选拒绝本 key：视为「此候选失败」，继续下一个候选（镜像），
-            //   并把后续候选切到 keyless（镜像无需 key，带无效 key 反被镜像网关拒，实测 500）。
+            // A mirror authorization failure is not evidence that the official key is invalid.
             reason = [NSString stringWithFormat:@"%@ HTTP=%ld", base, (long)status];
-            state[@"authRejected"] = @(YES);
-            state[@"omitKey"] = @(YES);
-        } else if (status != 0 && (status < 200 || status >= 300)) {
+            if (CFAIsOfficialURL(url) && !omitKey) state[@"authRejected"] = @(YES);
+        } else if (status < 200 || status >= 300) {
             // ★ [MODSRC-LIST] 旧实现不检查 HTTP 状态：403/5xx 的错误体若无 data 数组
             //   会被静默转成空数组 ⇒ 用户只看到「暂无」。现在按失败处理并切下一个源。
             reason = [NSString stringWithFormat:@"%@ HTTP=%ld", base, (long)status];
@@ -983,13 +962,8 @@ static NSInteger CFAModLoaderTypeForLoader(NSString *loader) {
     if (!url) return nil;
     NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
     request.HTTPMethod = @"POST";
-    // ★ [MODPACK-FIX] 空 key 不发空 x-api-key 头（空值头会被 MCIM 镜像网关当成坏请求）
-    {
-        NSString *modpackFixKey = [self apiKey];
-        if (modpackFixKey.length > 0) {
-            [request setValue:modpackFixKey forHTTPHeaderField:@"x-api-key"];
-        }
-    }
+    NSDictionary *headers = [self headersForURL:url];
+    for (NSString *key in headers) [request setValue:headers[key] forHTTPHeaderField:key];
     [request setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
     NSDictionary *body = @{@"fingerprints": @[fingerprint]};
     NSError *jsonError = nil;
@@ -1032,13 +1006,8 @@ static NSInteger CFAModLoaderTypeForLoader(NSString *loader) {
     if (!url) return @[];
     NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
     request.HTTPMethod = @"POST";
-    // ★ [MODPACK-FIX] 空 key 不发空 x-api-key 头（空值头会被 MCIM 镜像网关当成坏请求）
-    {
-        NSString *modpackFixKey = [self apiKey];
-        if (modpackFixKey.length > 0) {
-            [request setValue:modpackFixKey forHTTPHeaderField:@"x-api-key"];
-        }
-    }
+    NSDictionary *headers = [self headersForURL:url];
+    for (NSString *key in headers) [request setValue:headers[key] forHTTPHeaderField:key];
     [request setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
     NSDictionary *body = @{@"fingerprints": fingerprints};
     NSError *bodyError = nil;
@@ -1074,6 +1043,76 @@ static NSInteger CFAModLoaderTypeForLoader(NSString *loader) {
     return results;
 }
 
+#pragma mark - File pagination shared by client versions and server packs
+
+- (void)cfaFetchAllFiles:(NSString *)modID completion:(void (^)(NSArray *, NSError *))completion {
+    NSArray<NSString *> *candidates = [PLMirrorCenter curseForgeAPIBaseURLCandidates];
+    if ([self apiKey].length == 0) candidates = [self cfaKeylessOrderedCandidates:candidates];
+    if (candidates.count == 0) {
+        if (completion) completion(nil, [self missingAPIKeyError]);
+        return;
+    }
+    [self cfaFetchFilePages:modID candidates:candidates sourceIndex:0 offset:0
+                     files:[NSMutableArray array] seenIDs:[NSMutableSet set] completion:completion];
+}
+
+- (void)cfaFetchFilePages:(NSString *)modID candidates:(NSArray<NSString *> *)candidates
+             sourceIndex:(NSUInteger)sourceIndex offset:(int)offset
+                   files:(NSMutableArray *)files seenIDs:(NSMutableSet *)seenIDs
+              completion:(void (^)(NSArray *, NSError *))completion {
+    NSString *base = candidates[sourceIndex];
+    NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"%@/mods/%@/files?pageSize=%d&index=%d",
+        base, PLDownloadEncodeQuery(modID), MIN(PLCF_PAGE_SIZE, PLCF_MAX_RESULTS - offset), offset]];
+    // Never merge partial file lists from different sources.
+    void (^fail)(NSError *) = ^(NSError *error) {
+        NSLog(@"[CurseForgeAPI] file page source=%@ offset=%d failed: %@", base, offset, error.localizedDescription);
+        if (sourceIndex + 1 < candidates.count) {
+            [self cfaFetchFilePages:modID candidates:candidates sourceIndex:sourceIndex + 1 offset:0
+                             files:[NSMutableArray array] seenIDs:[NSMutableSet set] completion:completion];
+        } else if (completion) completion(nil, error);
+    };
+    if (!url) {
+        fail([NSError errorWithDomain:@"CurseForgeAPI" code:9002 userInfo:@{NSLocalizedDescriptionKey: @"Invalid CurseForge file URL"}]);
+        return;
+    }
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
+    NSDictionary *headers = [self headersForURL:url];
+    for (NSString *key in headers) [request setValue:headers[key] forHTTPHeaderField:key];
+    request.timeoutInterval = 20.0;
+    [[self.session dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        NSInteger status = [response isKindOfClass:NSHTTPURLResponse.class] ? ((NSHTTPURLResponse *)response).statusCode : 0;
+        if (error || status < 200 || status >= 300) {
+            fail(error ?: [NSError errorWithDomain:@"CurseForgeAPI" code:status
+                userInfo:@{NSLocalizedDescriptionKey: [NSString stringWithFormat:@"CurseForge HTTP %ld", (long)status]}]);
+            return;
+        }
+        NSError *jsonError = nil;
+        id json = data.length ? [NSJSONSerialization JSONObjectWithData:data options:0 error:&jsonError] : nil;
+        NSArray *page = [json isKindOfClass:NSDictionary.class] && [json[@"data"] isKindOfClass:NSArray.class] ? json[@"data"] : nil;
+        int next = page ? CFAFileNextOffset(json, offset, page.count) : -1;
+        BOOL valid = next >= 0;
+        for (id file in page) {
+            id fileID = [file isKindOfClass:NSDictionary.class] ? file[@"id"] : nil;
+            if (![fileID isKindOfClass:NSNumber.class] && ![fileID isKindOfClass:NSString.class]) { valid = NO; break; }
+            NSString *identifier = [fileID description];
+            if (!identifier.length || [seenIDs containsObject:identifier]) { valid = NO; break; }
+            [seenIDs addObject:identifier];
+        }
+        if (!valid) {
+            fail(jsonError ?: [NSError errorWithDomain:@"CurseForgeAPI" code:9002
+                userInfo:@{NSLocalizedDescriptionKey: @"Invalid or repeated CurseForge file page"}]);
+            return;
+        }
+        [files addObjectsFromArray:page];
+        if (next == 0) {
+            if (completion) completion([files copy], nil);
+        } else {
+            [self cfaFetchFilePages:modID candidates:candidates sourceIndex:sourceIndex offset:next
+                             files:files seenIDs:seenIDs completion:completion];
+        }
+    }] resume];
+}
+
 #pragma mark - 异步详情加载
 
 - (void)loadDetailsOfMod:(NSMutableDictionary *)item completion:(void (^)(NSError * _Nullable error))completion {
@@ -1084,66 +1123,11 @@ static NSInteger CFAModLoaderTypeForLoader(NSString *loader) {
         });
         return;
     }
-    // 分页：CF 该端点默认 pageSize=50，不传参数时大项目（文件数 > 50）的
-    // 早期版本永远拉不到。这里显式请求全部（与同文件 L1136 的写法一致）。
-    // 服务端会把超大 pageSize clamp 到上限，返回 totalCount 供调用方判断。
-    NSString *urlStr = [NSString stringWithFormat:@"%@/mods/%@/files?pageSize=10000", self.baseURL, modID];
-    NSURL *url = [NSURL URLWithString:urlStr];
-    if (!url) {
-        if (completion) dispatch_async(dispatch_get_main_queue(), ^{
-            completion([NSError errorWithDomain:@"CurseForgeAPI" code:2 userInfo:@{NSLocalizedDescriptionKey: @"Invalid URL"}]);
-        });
-        return;
-    }
-    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
-    // ★ [MODPACK-FIX] 空 key 不发空 x-api-key 头（空值头会被 MCIM 镜像网关当成坏请求）
-    {
-        NSString *modpackFixKey = [self apiKey];
-        if (modpackFixKey.length > 0) {
-            [request setValue:modpackFixKey forHTTPHeaderField:@"x-api-key"];
-        }
-    }
-    [request setValue:@"application/json" forHTTPHeaderField:@"Accept"];
-    request.timeoutInterval = 30.0;
-    NSLog(@"[CurseForgeAPI] loadDetailsOfMod starting request modID=%@: %@", modID, urlStr);
-
-    NSURLSessionDataTask *task = [self.session dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+    [self cfaFetchAllFiles:modID completion:^(NSArray *files, NSError *error) {
         if (error) {
-            // 网络错误：透传并附带诊断信息
-            NSLog(@"[CurseForgeAPI] loadDetailsOfMod network error: %@", error.localizedDescription);
-            [self debugLogRequest:request response:response data:data jsonError:nil];
-            NSError *diagnosticError = [self errorWithResponse:response data:data originalError:error snippet:nil];
-            if (completion) dispatch_async(dispatch_get_main_queue(), ^{ completion(diagnosticError); });
+            if (completion) dispatch_async(dispatch_get_main_queue(), ^{ completion(error); });
             return;
         }
-        if (!data || data.length == 0) {
-            // 响应数据为空
-            NSLog(@"[CurseForgeAPI] loadDetailsOfMod empty response");
-            [self debugLogRequest:request response:response data:data jsonError:nil];
-            NSError *emptyError = [NSError errorWithDomain:@"CurseForgeAPI"
-                                                      code:2
-                                                  userInfo:@{NSLocalizedDescriptionKey: @"CurseForge API returned empty response"}];
-            NSError *diagnosticError = [self errorWithResponse:response data:data originalError:emptyError snippet:nil];
-            if (completion) dispatch_async(dispatch_get_main_queue(), ^{ completion(diagnosticError); });
-            return;
-        }
-
-        NSError *jsonError = nil;
-        NSDictionary *json = [NSJSONSerialization JSONObjectWithData:data options:0 error:&jsonError];
-        if (jsonError || ![json isKindOfClass:NSDictionary.class]) {
-            // JSON 解析失败：输出完整调试日志
-            NSLog(@"[CurseForgeAPI] loadDetailsOfMod JSON parse failed");
-            [self debugLogRequest:request response:response data:data jsonError:jsonError];
-            NSError *baseError = jsonError ?: [NSError errorWithDomain:@"CurseForgeAPI"
-                                                                   code:3
-                                                               userInfo:@{NSLocalizedDescriptionKey: @"CurseForge API returned non-JSON response"}];
-            NSError *diagnosticError = [self errorWithResponse:response data:data originalError:baseError snippet:nil];
-            if (completion) dispatch_async(dispatch_get_main_queue(), ^{ completion(diagnosticError); });
-            return;
-        }
-
-        NSArray *files = [json isKindOfClass:NSDictionary.class] ? json[@"data"] : nil;
-        if (![files isKindOfClass:NSArray.class]) files = @[];
         NSMutableArray *versions = [NSMutableArray array];
         for (NSDictionary *file in files) {
             if (![file isKindOfClass:NSDictionary.class]) continue;
@@ -1157,7 +1141,6 @@ static NSInteger CFAModLoaderTypeForLoader(NSString *loader) {
               modID, (unsigned long)versions.count);
         if (completion) dispatch_async(dispatch_get_main_queue(), ^{ completion(nil); });
     }];
-    [task resume];
 }
 
 #pragma mark - Server Packs（服务端整合包）
@@ -1193,45 +1176,11 @@ static NSInteger CFAModLoaderTypeForLoader(NSString *loader) {
         return;
     }
 
-    // 拉取该 modpack 的所有文件，筛选 isServerPack=true 的文件
-    NSString *urlStr = [NSString stringWithFormat:@"%@/mods/%@/files?pageSize=10000", self.baseURL, modpackID];
-    NSURL *url = [NSURL URLWithString:urlStr];
-    if (!url) {
-        if (completion) completion(nil, [NSError errorWithDomain:@"CurseForgeAPI" code:2 userInfo:@{NSLocalizedDescriptionKey: @"Invalid URL"}]);
-        return;
-    }
-    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
-    // ★ [MODPACK-FIX] 空 key 不发空 x-api-key 头（空值头会被 MCIM 镜像网关当成坏请求）
-    {
-        NSString *modpackFixKey = [self apiKey];
-        if (modpackFixKey.length > 0) {
-            [request setValue:modpackFixKey forHTTPHeaderField:@"x-api-key"];
-        }
-    }
-    [request setValue:@"application/json" forHTTPHeaderField:@"Accept"];
-    request.timeoutInterval = 30.0;
-    NSLog(@"[CurseForgeAPI] 🔍 getServerPackFilesForModpack: %@", urlStr);
-
-    NSURLSessionDataTask *task = [self.session dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+    [self cfaFetchAllFiles:modpackID completion:^(NSArray *files, NSError *error) {
         if (error) {
-            NSError *diagnosticError = [self errorWithResponse:response data:data originalError:error snippet:nil];
-            if (completion) dispatch_async(dispatch_get_main_queue(), ^{ completion(nil, diagnosticError); });
+            if (completion) dispatch_async(dispatch_get_main_queue(), ^{ completion(nil, error); });
             return;
         }
-        if (!data || data.length == 0) {
-            NSError *emptyError = [NSError errorWithDomain:@"CurseForgeAPI" code:3 userInfo:@{NSLocalizedDescriptionKey: @"CurseForge API returned empty response"}];
-            if (completion) dispatch_async(dispatch_get_main_queue(), ^{ completion(nil, emptyError); });
-            return;
-        }
-        NSError *jsonError = nil;
-        NSDictionary *json = [NSJSONSerialization JSONObjectWithData:data options:0 error:&jsonError];
-        if (jsonError || ![json isKindOfClass:NSDictionary.class]) {
-            NSError *baseError = jsonError ?: [NSError errorWithDomain:@"CurseForgeAPI" code:4 userInfo:@{NSLocalizedDescriptionKey: @"Invalid JSON"}];
-            if (completion) dispatch_async(dispatch_get_main_queue(), ^{ completion(nil, baseError); });
-            return;
-        }
-
-        NSArray *files = [json[@"data"] isKindOfClass:[NSArray class]] ? json[@"data"] : @[];
         NSMutableArray *serverPacks = [NSMutableArray array];
         for (NSDictionary *file in files) {
             if (![file isKindOfClass:[NSDictionary class]]) continue;
@@ -1254,7 +1203,6 @@ static NSInteger CFAModLoaderTypeForLoader(NSString *loader) {
               modpackID, (unsigned long)serverPacks.count);
         if (completion) dispatch_async(dispatch_get_main_queue(), ^{ completion(serverPacks, nil); });
     }];
-    [task resume];
 }
 
 @end

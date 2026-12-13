@@ -1,6 +1,7 @@
 #import "utils.h"
 #import "ModrinthAPI.h"
 #import "PLMirrorCenter.h"
+#import "PLDownloadAPIContract.h"
 
 /// 经 PLMirrorCenter 按资源下载（AssetDownload）策略应用镜像
 /// （Modrinth CDN 文件 → MCIM 镜像），URL 为空或无法解析时回退原始字符串
@@ -30,6 +31,7 @@ static NSError *MRAMListRequestError(NSArray<NSString *> *failures) {
 // ★ [MODSRC-LIST] 候选链列表请求：按顺序尝试 candidates，命中含 arrayKey 数组的 2xx 响应即回调
 //   映射后的结果；每个候选失败（网络错误 / 非 2xx / 响应缺少 arrayKey 数组）都会记录原因并切下一个；
 //   全部失败才回调 error。这样单一源不可达时不再整张列表直接空掉。
+- (void)mramFetchJSONPath:(NSString *)path candidates:(NSArray<NSString *> *)candidates index:(NSUInteger)index expectedClass:(Class)expectedClass lastError:(NSError *)lastError completion:(void (^)(id, NSError *))completion;
 - (void)mramFetchListPathQuery:(NSString *)pathQuery
                     candidates:(NSArray<NSString *> *)candidates
                       arrayKey:(NSString *)arrayKey
@@ -252,54 +254,63 @@ static NSString *ameLocalizedSearchKeyword(NSString *query) {
     item[@"versionDetailsLoaded"] = @(YES);
 }
 
+// Detail requests use the same ordered official/mirror candidates as search.
+- (void)mramFetchJSONPath:(NSString *)path candidates:(NSArray<NSString *> *)candidates
+                   index:(NSUInteger)index expectedClass:(Class)expectedClass
+               lastError:(NSError *)lastError completion:(void (^)(id, NSError *))completion {
+    if (index >= candidates.count) {
+        if (completion) completion(nil, lastError ?: [NSError errorWithDomain:@"ModrinthAPIError" code:1
+            userInfo:@{NSLocalizedDescriptionKey: localize(@"i18n_str_1048", nil)}]);
+        return;
+    }
+    NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"%@/%@", candidates[index], path]];
+    if (!url) {
+        NSError *error = [NSError errorWithDomain:@"ModrinthAPIError" code:2 userInfo:@{NSLocalizedDescriptionKey: localize(@"i18n_str_1048", nil)}];
+        [self mramFetchJSONPath:path candidates:candidates index:index + 1 expectedClass:expectedClass lastError:error completion:completion];
+        return;
+    }
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
+    request.timeoutInterval = 20.0;
+    [request setValue:@"application/json" forHTTPHeaderField:@"Accept"];
+    [request setValue:@"Amethyst-iOS/1.0" forHTTPHeaderField:@"User-Agent"];
+    [[[NSURLSession sharedSession] dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *networkError) {
+        NSInteger status = [response isKindOfClass:NSHTTPURLResponse.class] ? ((NSHTTPURLResponse *)response).statusCode : 0;
+        NSError *error = networkError;
+        id result = nil;
+        if (!error && status >= 200 && status < 300 && data.length) {
+            result = [NSJSONSerialization JSONObjectWithData:data options:0 error:&error];
+        }
+        BOOL valid = !error && [result isKindOfClass:expectedClass];
+        if (valid && expectedClass == NSArray.class) {
+            for (id item in result) {
+                if (![item isKindOfClass:NSDictionary.class]) { valid = NO; break; }
+            }
+        }
+        if (valid) {
+            if (completion) completion(result, nil);
+            return;
+        }
+        if (!error) error = [NSError errorWithDomain:@"ModrinthAPIError" code:status ?: 3
+            userInfo:@{NSLocalizedDescriptionKey: [NSString stringWithFormat:@"Modrinth HTTP %ld: %@", (long)status, localize(@"i18n_str_444", nil)]}];
+        NSLog(@"[ModrinthAPI] detail source=%@ failed: %@", url.host, error.localizedDescription);
+        [self mramFetchJSONPath:path candidates:candidates index:index + 1 expectedClass:expectedClass lastError:error completion:completion];
+    }] resume];
+}
+
 /// 异步加载整合包版本详情，避免 dispatch_group_wait 同步阻塞主线程/卡 UI
 - (void)loadDetailsOfModAsync:(NSMutableDictionary *)item
                    completion:(void (^)(BOOL success, NSError * _Nullable error))completion {
     NSString *modID = item[@"id"];
-    if (!modID || modID.length == 0) {
+    if (![modID isKindOfClass:NSString.class] || modID.length == 0) {
         if (completion) completion(NO, [NSError errorWithDomain:@"ModrinthAPIError" code:1
                                                        userInfo:@{NSLocalizedDescriptionKey: localize(@"i18n_str_1238", nil)}]);
         return;
     }
 
-    NSString *urlString = [NSString stringWithFormat:@"%@/project/%@/version", self.baseURL, modID];
-    NSURL *url = [NSURL URLWithString:urlString];
-    if (!url) {
-        if (completion) completion(NO, [NSError errorWithDomain:@"ModrinthAPIError" code:2
-                                                       userInfo:@{NSLocalizedDescriptionKey: localize(@"i18n_str_1048", nil)}]);
-        return;
-    }
-
-    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
-    request.timeoutInterval = 30.0;
-    [request setValue:@"application/json" forHTTPHeaderField:@"Accept"];
-    [request setValue:@"Amethyst-iOS/1.0" forHTTPHeaderField:@"User-Agent"];
-
-    NSURLSession *session = [NSURLSession sharedSession];
-    NSURLSessionDataTask *task = [session dataTaskWithRequest:request
-                                           completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
-        if (error) {
-            self.lastError = error;
-            if (completion) completion(NO, error);
-            return;
-        }
-        if (!data) {
-            NSError *err = [NSError errorWithDomain:@"ModrinthAPIError" code:3
-                                           userInfo:@{NSLocalizedDescriptionKey: localize(@"i18n_str_1239", nil)}];
-            self.lastError = err;
-            if (completion) completion(NO, err);
-            return;
-        }
-
-        NSError *jsonError = nil;
-        id jsonResult = [NSJSONSerialization JSONObjectWithData:data options:0 error:&jsonError];
-        if (jsonError || ![jsonResult isKindOfClass:[NSArray class]]) {
-            NSError *err = jsonError ?: [NSError errorWithDomain:@"ModrinthAPIError" code:4
-                                                       userInfo:@{NSLocalizedDescriptionKey: localize(@"i18n_str_444", nil)}];
-            self.lastError = err;
-            if (completion) completion(NO, err);
-            return;
-        }
+    NSString *path = [NSString stringWithFormat:@"project/%@/version", PLDownloadEncodeQuery(modID)];
+    [self mramFetchJSONPath:path candidates:[PLMirrorCenter modrinthAPIBaseURLCandidates] index:0
+              expectedClass:NSArray.class lastError:nil completion:^(id jsonResult, NSError *error) {
+        if (error) { self.lastError = error; if (completion) completion(NO, error); return; }
 
         NSMutableArray<NSString *> *names = [NSMutableArray new];
         NSMutableArray<NSString *> *mcNames = [NSMutableArray new];
@@ -336,7 +347,6 @@ static NSString *ameLocalizedSearchKeyword(NSString *query) {
 
         if (completion) completion(YES, nil);
     }];
-    [task resume];
 }
 
 #pragma mark - 补充：ModpackAPI 协议方法（支持所有下载）
@@ -419,9 +429,10 @@ static NSString *ameLocalizedSearchKeyword(NSString *query) {
     }
     [facetString appendString:@"]"];
     
-    NSString *encodedQuery = [query stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLQueryAllowedCharacterSet]];
-    NSString *encodedFacets = [facetString stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLQueryAllowedCharacterSet]];
-    NSString *index = query.length > 0 ? @"relevance" : @"follows";
+    NSString *encodedQuery = PLDownloadEncodeQuery(query);
+    NSString *encodedFacets = PLDownloadEncodeQuery(facetString);
+    NSString *sort = filters[@"sort"];
+    NSString *index = [NSString stringWithUTF8String:PLMRSortField([sort isKindOfClass:NSString.class] ? sort.UTF8String : NULL, query.length > 0)];
     // ★ [MODSRC-LIST] 路径+查询串（不含 baseURL），交由候选链逐个拼接官方/镜像基址。
     NSString *pathQuery = [NSString stringWithFormat:@"search?query=%@&limit=%d&offset=%d&facets=%@&index=%@",
                            encodedQuery, limit, offset, encodedFacets, index];
@@ -490,7 +501,7 @@ static NSString *ameLocalizedSearchKeyword(NSString *query) {
 
         if (error) {
             reason = [NSString stringWithFormat:@"%@ HTTP=%ld 网络错误(%@)", base, (long)status, error.localizedDescription ?: @"?"];
-        } else if (status != 0 && (status < 200 || status >= 300)) {
+        } else if (status < 200 || status >= 300) {
             // ★ [MODSRC-LIST] 旧实现不检查 HTTP 状态；镜像 5xx 的 JSON 错误体（无 hits）
             //   会被静默转成空数组 ⇒ 用户只看到「暂无」。现在按失败处理并切下一个源。
             reason = [NSString stringWithFormat:@"%@ HTTP=%ld", base, (long)status];
@@ -524,30 +535,15 @@ static NSString *ameLocalizedSearchKeyword(NSString *query) {
 
 - (void)getVersionsForModWithID:(NSString *)modID
                      completion:(void (^)(NSArray<ModVersion *> * _Nullable, NSError * _Nullable))completion {
-    NSString *urlString = [NSString stringWithFormat:@"%@/project/%@/version", self.baseURL, modID];
-    NSURL *url = [NSURL URLWithString:urlString];
-    if (!url) {
-        if (completion) completion(nil, [NSError errorWithDomain:@"ModrinthAPIError" code:1 userInfo:@{NSLocalizedDescriptionKey: @"Invalid URL"}]);
+    if (![modID isKindOfClass:NSString.class] || !modID.length) {
+        if (completion) completion(nil, [NSError errorWithDomain:@"ModrinthAPIError" code:1 userInfo:@{NSLocalizedDescriptionKey: localize(@"i18n_str_1238", nil)}]);
         return;
     }
-    
-    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
-    request.timeoutInterval = 30.0;
-    [request setValue:@"application/json" forHTTPHeaderField:@"Accept"];
-    [request setValue:@"Amethyst-iOS/1.0" forHTTPHeaderField:@"User-Agent"];
-    
-    NSURLSession *session = [NSURLSession sharedSession];
-    NSURLSessionDataTask *task = [session dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+    NSString *path = [NSString stringWithFormat:@"project/%@/version", PLDownloadEncodeQuery(modID)];
+    [self mramFetchJSONPath:path candidates:[PLMirrorCenter modrinthAPIBaseURLCandidates] index:0
+              expectedClass:NSArray.class lastError:nil completion:^(id jsonResult, NSError *error) {
         if (error) { if (completion) completion(nil, error); return; }
-        if (!data) { if (completion) completion(nil, [NSError errorWithDomain:@"ModrinthAPIError" code:2 userInfo:@{NSLocalizedDescriptionKey: @"No data"}]); return; }
-        
-        NSError *jsonError = nil;
-        id jsonResult = [NSJSONSerialization JSONObjectWithData:data options:0 error:&jsonError];
-        if (jsonError || ![jsonResult isKindOfClass:[NSArray class]]) {
-            if (completion) completion(nil, jsonError ?: [NSError errorWithDomain:@"ModrinthAPIError" code:3 userInfo:@{NSLocalizedDescriptionKey: @"Invalid JSON"}]);
-            return;
-        }
-        
+
         NSMutableArray<ModVersion *> *versions = [NSMutableArray array];
         for (NSDictionary *dict in jsonResult) {
             ModVersion *version = [[ModVersion alloc] initWithDictionary:dict];
@@ -555,7 +551,6 @@ static NSString *ameLocalizedSearchKeyword(NSString *query) {
         }
         if (completion) completion(versions, nil);
     }];
-    [task resume];
 }
 
 #pragma mark - Shader Search (专用方法)
@@ -569,34 +564,15 @@ static NSString *ameLocalizedSearchKeyword(NSString *query) {
 
 - (void)getVersionsForShaderWithID:(NSString *)shaderID
                         completion:(void (^)(NSArray<ShaderVersion *> * _Nullable, NSError * _Nullable))completion {
-    if (shaderID.length == 0) {
+    if (![shaderID isKindOfClass:NSString.class] || shaderID.length == 0) {
         if (completion) completion(nil, [NSError errorWithDomain:@"ModrinthAPIError" code:1 userInfo:@{NSLocalizedDescriptionKey: @"Invalid shader ID"}]);
         return;
     }
 
-    NSString *urlString = [NSString stringWithFormat:@"%@/project/%@/version", self.baseURL, shaderID];
-    NSURL *url = [NSURL URLWithString:urlString];
-    if (!url) {
-        if (completion) completion(nil, [NSError errorWithDomain:@"ModrinthAPIError" code:2 userInfo:@{NSLocalizedDescriptionKey: @"Invalid URL"}]);
-        return;
-    }
-
-    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
-    request.timeoutInterval = 30.0;
-    [request setValue:@"application/json" forHTTPHeaderField:@"Accept"];
-    [request setValue:@"Amethyst-iOS/1.0" forHTTPHeaderField:@"User-Agent"];
-
-    NSURLSession *session = [NSURLSession sharedSession];
-    NSURLSessionDataTask *task = [session dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+    NSString *path = [NSString stringWithFormat:@"project/%@/version", PLDownloadEncodeQuery(shaderID)];
+    [self mramFetchJSONPath:path candidates:[PLMirrorCenter modrinthAPIBaseURLCandidates] index:0
+              expectedClass:NSArray.class lastError:nil completion:^(id jsonResult, NSError *error) {
         if (error) { if (completion) completion(nil, error); return; }
-        if (!data) { if (completion) completion(nil, [NSError errorWithDomain:@"ModrinthAPIError" code:3 userInfo:@{NSLocalizedDescriptionKey: @"No data"}]); return; }
-
-        NSError *jsonError = nil;
-        id jsonResult = [NSJSONSerialization JSONObjectWithData:data options:0 error:&jsonError];
-        if (jsonError || ![jsonResult isKindOfClass:[NSArray class]]) {
-            if (completion) completion(nil, jsonError ?: [NSError errorWithDomain:@"ModrinthAPIError" code:4 userInfo:@{NSLocalizedDescriptionKey: @"Invalid JSON"}]);
-            return;
-        }
 
         NSMutableArray<ShaderVersion *> *versions = [NSMutableArray array];
         for (NSDictionary *dict in jsonResult) {
@@ -605,7 +581,6 @@ static NSString *ameLocalizedSearchKeyword(NSString *query) {
         }
         if (completion) completion(versions, nil);
     }];
-    [task resume];
 }
 
 #pragma mark - Server Projects 搜索
@@ -633,9 +608,10 @@ static NSString *ameLocalizedSearchKeyword(NSString *query) {
     }
     [facetString appendString:@"]"];
 
-    NSString *encodedQuery = [query stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLQueryAllowedCharacterSet]];
-    NSString *encodedFacets = [facetString stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLQueryAllowedCharacterSet]];
-    NSString *index = query.length > 0 ? @"relevance" : @"follows";
+    NSString *encodedQuery = PLDownloadEncodeQuery(query);
+    NSString *encodedFacets = PLDownloadEncodeQuery(facetString);
+    NSString *sort = filters[@"sort"];
+    NSString *index = [NSString stringWithUTF8String:PLMRSortField([sort isKindOfClass:NSString.class] ? sort.UTF8String : NULL, query.length > 0)];
     // ★ [MODSRC-LIST] 路径+查询串交由候选链（官方 ↔ 镜像交叉回退）。
     NSString *pathQuery = [NSString stringWithFormat:@"search?query=%@&limit=%d&offset=%d&facets=%@&index=%@",
                            encodedQuery, limit, offset, encodedFacets, index];
@@ -690,33 +666,15 @@ static NSString *ameLocalizedSearchKeyword(NSString *query) {
 
 - (void)getServerDetailsForID:(NSString *)serverID
                    completion:(void (^)(NSDictionary * _Nullable, NSError * _Nullable))completion {
-    if (serverID.length == 0) {
+    if (![serverID isKindOfClass:NSString.class] || serverID.length == 0) {
         if (completion) completion(nil, [NSError errorWithDomain:@"ModrinthAPIError" code:1 userInfo:@{NSLocalizedDescriptionKey: @"Invalid server ID"}]);
         return;
     }
 
-    NSString *urlString = [NSString stringWithFormat:@"%@/project/%@", self.baseURL, serverID];
-    NSURL *url = [NSURL URLWithString:urlString];
-    if (!url) {
-        if (completion) completion(nil, [NSError errorWithDomain:@"ModrinthAPIError" code:2 userInfo:@{NSLocalizedDescriptionKey: @"Invalid URL"}]);
-        return;
-    }
-
-    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
-    request.timeoutInterval = 30.0;
-    [request setValue:@"application/json" forHTTPHeaderField:@"Accept"];
-    [request setValue:@"Amethyst-iOS/1.0" forHTTPHeaderField:@"User-Agent"];
-
-    NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+    NSString *path = [NSString stringWithFormat:@"project/%@", PLDownloadEncodeQuery(serverID)];
+    [self mramFetchJSONPath:path candidates:[PLMirrorCenter modrinthAPIBaseURLCandidates] index:0
+              expectedClass:NSDictionary.class lastError:nil completion:^(id json, NSError *error) {
         if (error) { if (completion) completion(nil, error); return; }
-        if (!data) { if (completion) completion(nil, [NSError errorWithDomain:@"ModrinthAPIError" code:3 userInfo:@{NSLocalizedDescriptionKey: @"No data"}]); return; }
-
-        NSError *jsonError = nil;
-        NSDictionary *json = [NSJSONSerialization JSONObjectWithData:data options:0 error:&jsonError];
-        if (jsonError || ![json isKindOfClass:[NSDictionary class]]) {
-            if (completion) completion(nil, jsonError ?: [NSError errorWithDomain:@"ModrinthAPIError" code:4 userInfo:@{NSLocalizedDescriptionKey: @"Invalid JSON"}]);
-            return;
-        }
 
         // 提取关键字段，统一字段命名以便 ServerItem.applyDetailData: 处理
         NSMutableDictionary *details = [NSMutableDictionary dictionary];
@@ -749,7 +707,6 @@ static NSString *ameLocalizedSearchKeyword(NSString *query) {
 
         if (completion) completion(details, nil);
     }];
-    [task resume];
 }
 
 // Task 5.10：在线整合包下载路径统一——zip 下载完成后由

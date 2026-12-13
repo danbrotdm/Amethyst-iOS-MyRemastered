@@ -63,6 +63,9 @@ static const NSTimeInterval kUIProgressNotifyThrottleInterval = 0.2;
 /// pendingProgressNotifyTaskIds：已排队等待补发通知的 taskId（防止重复堆积 dispatch_after）
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NSDate *> *lastProgressNotifyDates;
 @property (nonatomic, strong) NSMutableSet<NSString *> *pendingProgressNotifyTaskIds;
+// Cross-thread ingress coalescing. Access both fields under @synchronized(queuedProgressTaskIds).
+@property (nonatomic, strong) NSMutableSet<NSString *> *queuedProgressTaskIds;
+@property (nonatomic, assign) BOOL progressSnapshotQueued;
 @end
 
 @implementation DownloadTaskManager
@@ -91,6 +94,7 @@ static const NSTimeInterval kUIProgressNotifyThrottleInterval = 0.2;
         _autoPresentedTaskIds = [NSMutableSet set];
         _lastProgressNotifyDates = [NSMutableDictionary dictionary];
         _pendingProgressNotifyTaskIds = [NSMutableSet set];
+        _queuedProgressTaskIds = [NSMutableSet set];
         [self restoreTasksFromDisk];
     }
     return self;
@@ -1296,7 +1300,12 @@ static const NSTimeInterval kUIProgressNotifyThrottleInterval = 0.2;
 
 /// 进度上报触发的快照写盘（节流：距上次写盘 >= 3s 立即写，避免长下载期间 debounce 永不触发）
 - (void)schedulePersistSnapshotForProgress {
+    @synchronized(self.queuedProgressTaskIds) {
+        if (self.progressSnapshotQueued) return;
+        self.progressSnapshotQueued = YES;
+    }
     dispatch_async(self.ioQueue, ^{
+        @synchronized(self.queuedProgressTaskIds) { self.progressSnapshotQueued = NO; }
         NSTimeInterval sinceLastWrite = self.lastPersistDate
             ? -[self.lastPersistDate timeIntervalSinceNow]
             : (kSnapshotProgressThrottleInterval + 1.0); // 从未写过：视为已超阈值
@@ -1478,8 +1487,18 @@ static const NSTimeInterval kUIProgressNotifyThrottleInterval = 0.2;
 /// 按 kUIProgressNotifyThrottleInterval 节流合并 UI 通知，避免高频回调刷爆主队列。
 /// 终态任务直接立即通知（不走节流，确保完成/失败状态第一时间可见）。
 - (void)postProgressUpdateForTask:(DownloadTaskItem *)item {
-    if (!item) return;
+    if (!item.taskId.length) return;
+    NSString *taskId = [item.taskId copy];
+    @synchronized(self.queuedProgressTaskIds) {
+        if ([self.queuedProgressTaskIds containsObject:taskId]) return;
+        [self.queuedProgressTaskIds addObject:taskId];
+    }
     dispatch_async(dispatch_get_main_queue(), ^{
+        @synchronized(self.queuedProgressTaskIds) {
+            [self.queuedProgressTaskIds removeObject:taskId];
+        }
+        // Read the latest state; queued updates must not resurrect removed/replaced tasks.
+        if ([self taskWithId:taskId] != item) return;
         BOOL terminal = (item.state == DownloadTaskStateCompleted ||
                          item.state == DownloadTaskStateCancelled ||
                          item.state == DownloadTaskStateFailed);

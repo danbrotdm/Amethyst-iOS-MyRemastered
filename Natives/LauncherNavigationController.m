@@ -34,6 +34,7 @@ static void *ProgressObserverContext = &ProgressObserverContext;
 }
 
 @property(nonatomic) MinecraftResourceDownloadTask* task;
+@property(atomic, strong) NSProgress *observedDownloadProgress;
 @property(nonatomic) PLPickerView* versionPickerView;
 @property(nonatomic) UITextField* versionTextField;
 @property(nonatomic) int profileSelectedAt;
@@ -271,6 +272,10 @@ static void *ProgressObserverContext = &ProgressObserverContext;
 
 // Invoked by: startup, instance change event
 - (void)reloadProfileList {
+    if (!NSThread.isMainThread) {
+        dispatch_async(dispatch_get_main_queue(), ^{ [self reloadProfileList]; });
+        return;
+    }
     // Reload local version list
     [self fetchLocalVersionList];
     // Reload launcher_profiles.json
@@ -291,9 +296,9 @@ static void *ProgressObserverContext = &ProgressObserverContext;
     // 关键修复（KVO 泄漏）：兜底移除 KVO 观察者。
     // 正常流程中下载完成/出错时已移除，但若 VC 在下载过程中被释放（如退出启动器），
     // KVO 观察者会指向已释放对象，导致野指针崩溃。
-    if (self.task && self.task.progress) {
+    if (self.observedDownloadProgress) {
         @try {
-            [self.task.progress removeObserver:self
+            [self.observedDownloadProgress removeObserver:self
                                     forKeyPath:@"fractionCompleted"
                                        context:ProgressObserverContext];
         } @catch (NSException *e) {}
@@ -532,35 +537,11 @@ static void *ProgressObserverContext = &ProgressObserverContext;
         };
     }
 
-    self.task = [MinecraftResourceDownloadTask new];
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        __weak LauncherNavigationController *weakSelf = self;
-        self.task.handleError = ^{
-            dispatch_async(dispatch_get_main_queue(), ^{
-                AmeGameLandscapeLockExit();   // ★ [GAME-LANDSCAPE] 启动/下载出错 ⇒ 恢复启动器方向（不把用户锁死在横屏）
-                [weakSelf setInteractionEnabled:YES forDownloading:YES];
-                // 关键修复（KVO 泄漏）：出错时必须先移除 KVO 再置 nil task，
-                // 否则 task.progress 仍持有对 self 的 KVO 观察者，下次下载会重复添加。
-                @try {
-                    [weakSelf.task.progress removeObserver:weakSelf
-                                                forKeyPath:@"fractionCompleted"
-                                                   context:ProgressObserverContext];
-                } @catch (NSException *e) {}
-                weakSelf.task = nil;
-            });
-        };
-        [self.task downloadVersion:object];
-        dispatch_async(dispatch_get_main_queue(), ^{
-            [self.task.progress addObserver:self
-                forKeyPath:@"fractionCompleted"
-                options:NSKeyValueObservingOptionInitial
-                context:ProgressObserverContext];
-
-            // redesign-download-ui Phase 3 Task 3.4：启动下载的进度页已由任务内部
-            // 阶段上报（MinecraftResourceDownloadTask.downloadVersion: 注册任务并
-            // 置 autoPresentDetail=YES）自动弹出统一进度页，此处不再手动 present 旧进度 VC。
-        });
-    });
+    MinecraftResourceDownloadTask *task = [MinecraftResourceDownloadTask new];
+    self.task = task;
+    [self startObservedDownload:task action:^{
+        [task downloadVersion:object];
+    }];
 }
 
 - (void)performInstallOrShowDetails:(UIButton *)sender {
@@ -589,45 +570,64 @@ static void *ProgressObserverContext = &ProgressObserverContext;
         return;
     }
 
-    // Calculate download speed and ETA
-    static CGFloat lastMsTime;
-    static NSUInteger lastSecTime, lastCompletedUnitCount;
-    NSProgress *progress = self.task.textProgress;
-    struct timeval tv;
-    gettimeofday(&tv, NULL); 
-    NSInteger completedUnitCount = self.task.progress.totalUnitCount * self.task.progress.fractionCompleted;
-    progress.completedUnitCount = completedUnitCount;
-    if (lastSecTime < tv.tv_sec) {
-        CGFloat currentTime = tv.tv_sec + tv.tv_usec / 1000000.0;
-        NSInteger throughput = (completedUnitCount - lastCompletedUnitCount) / (currentTime - lastMsTime);
-        progress.throughput = @(throughput);
-        progress.estimatedTimeRemaining = @((progress.totalUnitCount - completedUnitCount) / throughput);
-        lastCompletedUnitCount = completedUnitCount;
-        lastSecTime = tv.tv_sec;
-        lastMsTime = currentTime;
-    }
-
+    // The download manager owns live progress UI. Only dispatch terminal events
+    // to this controller, and never infer success from the byte counter.
+    NSProgress *progress = object;
+    if (progress != self.observedDownloadProgress || !progress.finished || progress.cancelled) return;
     dispatch_async(dispatch_get_main_queue(), ^{
-        if (!progress.finished) return;
-
-        // 关键修复（KVO 泄漏）：下载完成时移除 KVO 观察者。
-        // 之前不移除，导致每次下载都在 self.task.progress 上累积一个观察者，
-        // 多次下载后 progress 变化会触发多次 observeValueForKeyPath，UI 异常。
-        @try {
-            [self.task.progress removeObserver:self
-                                    forKeyPath:@"fractionCompleted"
-                                       context:ProgressObserverContext];
-        } @catch (NSException *e) {}
-        if (self.task.metadata) {
+        if (progress != self.observedDownloadProgress || progress != self.task.progress ||
+            !progress.finished || progress.cancelled) return;
+        [self stopObservingDownload];
+        NSDictionary *metadata = self.task.metadata;
+        if (metadata) {
+            MinecraftResourceDownloadTask *task = self.task;
             [self invokeAfterJITEnabled:^{
-                UIKit_launchMinecraftSurfaceVC(self.view.window, self.task.metadata);
+                if (self.task == task && !progress.cancelled)
+                    UIKit_launchMinecraftSurfaceVC(self.view.window, metadata);
             }];
         } else {
             self.task = nil;
-            AmeGameLandscapeLockExit();   // ★ [GAME-LANDSCAPE] 拿不到 metadata = 启动没成 ⇒ 恢复启动器方向
+            AmeGameLandscapeLockExit();
             [self setInteractionEnabled:YES forDownloading:YES];
             [self reloadProfileList];
         }
+    });
+}
+
+- (void)stopObservingDownload {
+    NSProgress *progress = self.observedDownloadProgress;
+    self.observedDownloadProgress = nil;
+    if (progress) {
+        @try {
+            [progress removeObserver:self forKeyPath:@"fractionCompleted" context:ProgressObserverContext];
+        } @catch (NSException *exception) {}
+    }
+}
+
+- (void)startObservedDownload:(MinecraftResourceDownloadTask *)task action:(void (^)(void))action {
+    [self stopObservingDownload];
+    __weak typeof(self) weakSelf = self;
+    __weak MinecraftResourceDownloadTask *weakTask = task;
+    task.handleError = ^{
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            MinecraftResourceDownloadTask *failedTask = weakTask;
+            if (!strongSelf || !failedTask || strongSelf.task != failedTask) return;
+            [strongSelf stopObservingDownload];
+            AmeGameLandscapeLockExit();
+            [strongSelf setInteractionEnabled:YES forDownloading:YES];
+            strongSelf.task = nil;
+        });
+    };
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        action();
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            if (!strongSelf || strongSelf.task != task || !task.progress || task.progress.cancelled) return;
+            strongSelf.observedDownloadProgress = task.progress;
+            [task.progress addObserver:strongSelf forKeyPath:@"fractionCompleted"
+                              options:NSKeyValueObservingOptionInitial context:ProgressObserverContext];
+        });
     });
 }
 
@@ -635,31 +635,15 @@ static void *ProgressObserverContext = &ProgressObserverContext;
     if (![notification.name isEqualToString:@"InstallModpack"]) {
         return;
     }
+    if (self.task && (!self.task.progress || (!self.task.progress.finished && !self.task.progress.cancelled))) return;
     [self setInteractionEnabled:NO forDownloading:YES];
-    self.task = [MinecraftResourceDownloadTask new];
+    MinecraftResourceDownloadTask *task = [MinecraftResourceDownloadTask new];
+    self.task = task;
     NSDictionary *userInfo = notification.userInfo;
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        __weak LauncherNavigationController *weakSelf = self;
-        self.task.handleError = ^{
-            dispatch_async(dispatch_get_main_queue(), ^{
-                [weakSelf setInteractionEnabled:YES forDownloading:YES];
-                // 关键修复（KVO 泄漏）：出错时移除 KVO，与 launchMinecraft 流程一致
-                @try {
-                    [weakSelf.task.progress removeObserver:weakSelf
-                                                forKeyPath:@"fractionCompleted"
-                                                   context:ProgressObserverContext];
-                } @catch (NSException *e) {}
-                weakSelf.task = nil;
-            });
-        };
-        [self.task downloadModpackFromAPI:notification.object detail:userInfo[@"detail"] atIndex:[userInfo[@"index"] unsignedLongValue]];
-        dispatch_async(dispatch_get_main_queue(), ^{
-            [self.task.progress addObserver:self
-                forKeyPath:@"fractionCompleted"
-                options:NSKeyValueObservingOptionInitial
-                context:ProgressObserverContext];
-        });
-    });
+    id api = notification.object;
+    [self startObservedDownload:task action:^{
+        [task downloadModpackFromAPI:api detail:userInfo[@"detail"] atIndex:[userInfo[@"index"] unsignedLongValue]];
+    }];
 }
 
 - (void)invokeAfterJITEnabled:(void(^)(void))handler {

@@ -3287,11 +3287,12 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
             MinecraftResourceDownloadTask *task = [MinecraftResourceDownloadTask new];
             task.maxRetryCount = 3;
             s.vanillaPreinstallTask = task;
+            __weak MinecraftResourceDownloadTask *weakTask = task;
 
             task.handleError = ^{
                 dispatch_async(dispatch_get_main_queue(), ^{
                     __strong typeof(weakSelf) ss = weakSelf;
-                    if (!ss) return;
+                    if (!ss || !weakTask || ss.vanillaPreinstallTask != weakTask) return;
                     if (ss.isObservingVanillaPreinstall) {
                         @try {
                             [ss.vanillaPreinstallTask.progress removeObserver:ss forKeyPath:@"fractionCompleted"];
@@ -3317,7 +3318,8 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
             dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
                 __strong typeof(weakSelf) ss = weakSelf;
                 if (!ss) return;
-                MinecraftResourceDownloadTask *waitTask = ss.vanillaPreinstallTask;
+                MinecraftResourceDownloadTask *waitTask = task;
+                if (ss.vanillaPreinstallTask != waitTask) return;
                 [waitTask downloadVersion:version];
 
                 // 轮询等待完成（最长 30 分钟；与 ensureCompleteVersionInstalled 一致）
@@ -3325,15 +3327,17 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
                 BOOL succeeded = NO;
                 while ([deadline timeIntervalSinceNow] > 0) {
                     NSProgress *p = waitTask.progress;
+                    if (p.cancelled) break;
                     if (p && p.finished) {
-                        succeeded = !p.cancelled;
+                        succeeded = YES;
                         break;
                     }
                     [NSThread sleepForTimeInterval:0.5];
                 }
+                if (!succeeded && !waitTask.progress.cancelled) [waitTask cancel];
                 dispatch_async(dispatch_get_main_queue(), ^{
                     __strong typeof(weakSelf) s = weakSelf;
-                    if (!s) return;
+                    if (!s || s.vanillaPreinstallTask != waitTask) return;
                     s.vanillaPreinstallTask = nil;
                     void (^cb)(BOOL) = s.vanillaPreinstallCompletion;
                     s.vanillaPreinstallCompletion = nil;
@@ -3393,11 +3397,14 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
         self.isObservingProgress = NO;
     }
 
-    self.downloadTask = [MinecraftResourceDownloadTask new];
-    self.downloadTask.maxRetryCount = 3;
+    MinecraftResourceDownloadTask *task = [MinecraftResourceDownloadTask new];
+    self.downloadTask = task;
+    task.maxRetryCount = 3;
+    __weak MinecraftResourceDownloadTask *weakTask = task;
 
-    self.downloadTask.handleError = ^{
+    task.handleError = ^{
         dispatch_async(dispatch_get_main_queue(), ^{
+            if (!weakSelf || !weakTask || weakSelf.downloadTask != weakTask) return;
             if (weakSelf.isObservingProgress) {
                 @try {
                     [weakSelf.downloadTask.progress removeObserver:weakSelf forKeyPath:@"fractionCompleted"];
@@ -3412,9 +3419,10 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
     };
 
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        [self.downloadTask downloadVersion:version];
+        [task downloadVersion:version];
 
         dispatch_async(dispatch_get_main_queue(), ^{
+            if (self.downloadTask != task || !task.progress || task.progress.cancelled) return;
             if (self.isObservingProgress) {
                 @try {
                     [self.downloadTask.progress removeObserver:self forKeyPath:@"fractionCompleted"];
@@ -5874,14 +5882,15 @@ static NSString *PLSha1FromPrimaryFile(NSDictionary *primaryFile) {
         return;
     }
     
-    NSProgress *progress = self.downloadTask.progress;
-    if (!progress) return;
+    NSProgress *progress = object;
+    if (progress != self.downloadTask.progress || !progress) return;
 
     // redesign-download-ui Phase 4：进度展示由任务内部阶段上报驱动统一进度页，
     // 此处仅保留完成收尾（KVO 移除 + ReloadProfileList 通知）。
-    if (!progress.finished) return;
+    if (!progress.finished || progress.cancelled) return;
 
     dispatch_async(dispatch_get_main_queue(), ^{
+        if (self.downloadTask.progress != progress || !progress.finished || progress.cancelled) return;
         if (self.isObservingProgress) {
             @try {
                 [self.downloadTask.progress removeObserver:self forKeyPath:@"fractionCompleted"];

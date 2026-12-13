@@ -1,5 +1,8 @@
 #include <CommonCrypto/CommonDigest.h>
 #include <sys/time.h>
+#include <stdio.h>
+#include <errno.h>
+#import "PLDownloadProgressContract.h"
 
 #import "authenticator/BaseAuthenticator.h"
 #import "installer/modpack/ModpackAPI.h"
@@ -33,6 +36,12 @@ static const NSUInteger kMCStageIndexVerify = 5;
 @property (nonatomic, assign) BOOL isObservingTaskProgress;
 @property (nonatomic, assign) NSTimeInterval progressLastTime;
 @property (nonatomic, assign) int64_t progressLastCompleted;
+@property (nonatomic, copy) NSString *transferIdentifier;
+@property (nonatomic, strong) dispatch_queue_t validationQueue;
+@property (nonatomic, assign) BOOL terminalActionTaken;
+- (void)cancelTransfersWithIdentifier:(NSString *)identifier;
+- (void)notifyCancellationForProgress:(NSProgress *)owner;
+- (NSURLSessionDownloadTask *)createDownloadTask:(NSString *)url size:(NSUInteger)size sha:(NSString *)sha altName:(NSString *)altName toPath:(NSString *)path retryCount:(NSInteger)retryCount success:(void (^)())success owner:(NSProgress *)owner logicalProgress:(NSProgress *)logicalProgress;
 
 // ===== 阶段上报（redesign-download-ui Phase 3 Task 3.1）=====
 // 仅 downloadVersion:（原版安装链路）启用阶段上报；整合包下载走 ModpackImportService 自行上报
@@ -90,6 +99,7 @@ static const NSUInteger kMCStageIndexVerify = 5;
 - (instancetype)init {
     self = [super init];
     self.manager = [MinecraftResourceDownloadTask sharedBackgroundSessionManager];
+    self.validationQueue = dispatch_queue_create("com.air-devs.air.download-validation", DISPATCH_QUEUE_SERIAL);
     self.fileList = [NSMutableArray new];
     self.progressList = [NSMutableArray new];
     // 阶段5修复：初始化失败文件列表（参照 FCL 的失败汇总机制）
@@ -154,210 +164,166 @@ static const NSUInteger kMCStageIndexVerify = 5;
 }
 
 - (NSURLSessionDownloadTask *)createDownloadTask:(NSString *)url size:(NSUInteger)size sha:(NSString *)sha altName:(NSString *)altName toPath:(NSString *)path retryCount:(NSInteger)retryCount success:(void (^)())success {
-    if (self.progress.cancelled) return nil;
-    BOOL fileExists = [NSFileManager.defaultManager fileExistsAtPath:path];
-    // logSuccess?
-    if (fileExists && [self checkSHA:sha forFile:path altName:altName]) {
-        // 阶段计数：已存在且校验通过的文件计入"库/资源"维度（重试调用不会进入此分支）
-        if (retryCount == 0) {
-            [self mc_recordStageFileStartedAtPath:path];
-            [self mc_recordStageFileFinishedAtPath:path];
-        }
-        if (success) success();
-        return nil;
-    } else if (![self checkAccessWithDialog:YES]) {
+    return [self createDownloadTask:url size:size sha:sha altName:altName toPath:path retryCount:retryCount
+                            success:success owner:self.progress logicalProgress:nil];
+}
+
+- (NSURLSessionDownloadTask *)createDownloadTask:(NSString *)url size:(NSUInteger)size sha:(NSString *)sha altName:(NSString *)altName toPath:(NSString *)path retryCount:(NSInteger)retryCount success:(void (^)())success owner:(NSProgress *)owner logicalProgress:(NSProgress *)logicalProgress {
+    if (!owner || owner != self.progress || owner.cancelled) return nil;
+    if (![sha isKindOfClass:NSString.class]) sha = nil;
+    if (![path isKindOfClass:NSString.class] || path.length == 0) {
+        [self finishDownloadWithErrorString:@"Missing download destination"];
         return nil;
     }
-    // 阶段计数：首次创建时计入总量（重试轮换不重复计数）
-    if (retryCount == 0) {
-        [self mc_recordStageFileStartedAtPath:path];
+    NSString *name = [altName isKindOfClass:NSString.class] ? altName : path.lastPathComponent;
+    NSDictionary *existing = [NSFileManager.defaultManager attributesOfItemAtPath:path error:nil];
+    if (existing && (!size || [existing fileSize] == size) && [self checkSHA:sha forFile:path altName:altName]) {
+        if (!logicalProgress) [self mc_recordStageFileStartedAtPath:path];
+        [self mc_recordStageFileFinishedAtPath:path];
+        if (success) success();
+        if (logicalProgress && owner == self.progress && !owner.cancelled)
+            logicalProgress.completedUnitCount = logicalProgress.totalUnitCount;
+        return nil;
+    }
+    if (![self checkAccessWithDialog:YES]) {
+        [self finishDownloadWithErrorString:localize(@"i18n_str_448", nil)];
+        return nil;
+    }
+    if (![url isKindOfClass:NSString.class] || !url.length || !path.length) {
+        [self finishDownloadWithErrorString:[NSString stringWithFormat:@"Missing download URL or path for %@", name ?: @"file"]];
+        return nil;
     }
 
-    NSString *name = altName ?: path.lastPathComponent;
-    if (![url isKindOfClass:NSString.class] || !url.length) {
-        [self finishDownloadWithErrorString:[NSString stringWithFormat:@"Missing download URL for %@", name]];
-        return nil;
-    }
-    // 镜像候选与故障转移（接入 PLMirrorCenter，spec Task 4.2）：
-    // 候选列表按当前镜像策略排序（如 [官方, BMCLAPI 镜像]）。重试时同一候选耗尽
-    // 单候选重试预算后轮换到下一候选继续重试，全部候选耗尽才最终失败，
-    // 避免单一镜像源故障导致整批下载卡死（参考 FCL / ZalithLauncher2 的多源 fallback）。
-    // SHA1 校验仍照常进行，不破坏下载完整性。
-    NSArray<NSURL *> *mirrorCandidates = [self mirrorCandidatesForOriginalURL:url];
-    if (mirrorCandidates.count == 0) {
-        // URL 无法解析的极端情况：退化为仅含原始 URL 的单候选，保持旧行为
-        NSURL *fallbackURL = [NSURL URLWithString:url];
-        mirrorCandidates = fallbackURL ? @[fallbackURL] : @[];
-    }
+    NSArray<NSURL *> *candidates = [self mirrorCandidatesForOriginalURL:url];
     NSInteger maxRetry = self.maxRetryCount > 0 ? self.maxRetryCount : 3;
-    // 总尝试次数 = 单候选重试预算 × 候选数（全部候选耗尽才最终失败）
-    NSInteger attemptCount = MAX((NSInteger)mirrorCandidates.count, 1) * maxRetry;
-    // 当前尝试对应的候选索引：第 0~(maxRetry-1) 次尝试用候选 0，耗尽后轮换下一候选
-    NSUInteger candidateIndex = mirrorCandidates.count > 0
-        ? MIN((NSUInteger)(MAX(retryCount, 0) / MAX(maxRetry, 1)), mirrorCandidates.count - 1)
-        : 0;
-    NSString *replacedURL = mirrorCandidates.count > 0
-        ? (mirrorCandidates[candidateIndex].absoluteString ?: url)
-        : url;
-    if (retryCount > 0) {
-        NSLog(@"[MCDL] Retry %@ (attempt %ld/%ld, mirror candidate %lu/%lu)",
-              name, (long)(retryCount + 1), (long)attemptCount,
-              (unsigned long)(candidateIndex + 1), (unsigned long)mirrorCandidates.count);
-    }
-    NSURL *requestURL = [NSURL URLWithString:replacedURL];
-    if (!requestURL || !requestURL.host.length) {
+    NSInteger attemptCount = MAX((NSInteger)candidates.count, 1) * maxRetry;
+    NSUInteger candidateIndex = candidates.count ? MIN((NSUInteger)(MAX(retryCount, 0) / maxRetry), candidates.count - 1) : 0;
+    NSURL *requestURL = candidates.count ? candidates[candidateIndex] : [NSURL URLWithString:url];
+    if (!requestURL.host.length || !([requestURL.scheme.lowercaseString isEqualToString:@"https"] ||
+                                      [requestURL.scheme.lowercaseString isEqualToString:@"http"])) {
         [self finishDownloadWithErrorString:[NSString stringWithFormat:@"Invalid download URL for %@", name]];
         return nil;
     }
+
+    // Reserve each logical file once, including unknown-size files. Never attach AF's raw
+    // network progress directly: it reaches 100% before validation and is replaced on retry.
+    NSProgress *fileProgress = logicalProgress;
+    if (!fileProgress) {
+        [self mc_recordStageFileStartedAtPath:path];
+        int64_t weight = PLDownloadWeight(size);
+        if (weight > INT64_MAX - owner.totalUnitCount) {
+            [self finishDownloadWithErrorString:@"Download size exceeds progress accounting limit"];
+            return nil;
+        }
+        fileProgress = [NSProgress new];
+        fileProgress.totalUnitCount = weight;
+        fileProgress.kind = NSProgressKindFile;
+        owner.totalUnitCount += weight;
+        self.textProgress.totalUnitCount = owner.totalUnitCount;
+        [owner addChild:fileProgress withPendingUnitCount:weight];
+        [self.progressList addObject:fileProgress];
+        [self.fileList addObject:name ?: @"file"];
+    } else {
+        fileProgress.completedUnitCount = 0;
+    }
+
+    // Stage within the destination directory so publishing can use an atomic rename.
+    // An HTTP error, cancelled or stale attempt must never overwrite the final file.
+    NSString *stagingPath = [path.stringByDeletingLastPathComponent stringByAppendingPathComponent:
+        [NSString stringWithFormat:@".air-download-%@.part", NSUUID.UUID.UUIDString]];
+    NSURL *stagingURL = [NSURL fileURLWithPath:stagingPath];
+    NSString *identifier = self.transferIdentifier;
     NSURLRequest *request = [NSURLRequest requestWithURL:requestURL cachePolicy:NSURLRequestUseProtocolCachePolicy timeoutInterval:45.0];
-    NSProgress *owningProgress = self.progress;
-    __block NSProgress *progress;
-    __weak MinecraftResourceDownloadTask *weakSelf = self;
-    __block NSURLSessionDownloadTask *task = [self.manager downloadTaskWithRequest:request progress:nil
-    destination:^NSURL * _Nonnull(NSURL * _Nonnull targetPath, NSURLResponse * _Nonnull response) {
-        NSLog(@"[MCDL] Downloading %@", name);
-        if (!weakSelf) {
-            [NSFileManager.defaultManager createDirectoryAtPath:path.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:nil];
-            [NSFileManager.defaultManager removeItemAtPath:path error:nil];
-            return [NSURL fileURLWithPath:path];
+    __weak typeof(self) weakSelf = self;
+    __block BOOL attemptFinished = NO;
+    NSURLSessionDownloadTask *task = [self.manager downloadTaskWithRequest:request progress:^(NSProgress *networkProgress) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf || owner != strongSelf.progress || owner.cancelled) return;
+        @synchronized(fileProgress) {
+            if (!attemptFinished) {
+                fileProgress.completedUnitCount = PLDownloadUnverifiedUnits(fileProgress.totalUnitCount, networkProgress.completedUnitCount);
+            }
         }
-        progress = [weakSelf.manager downloadProgressForTask:task];
-        if (!size && task) {
-            [weakSelf addDownloadTaskToProgress:task size:response.expectedContentLength];
-            [weakSelf.fileList addObject:name];
-        }
+    } destination:^NSURL *(NSURL *targetPath, NSURLResponse *response) {
         [NSFileManager.defaultManager createDirectoryAtPath:path.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:nil];
-        [NSFileManager.defaultManager removeItemAtPath:path error:nil];
-        return [NSURL fileURLWithPath:path];
-    } completionHandler:^(NSURLResponse * _Nonnull response, NSURL * _Nullable filePath, NSError * _Nullable error) {
-        if (self.progress != owningProgress || owningProgress.cancelled) {
-            // Ignore completions from cancelled or superseded downloads
-        } else if (error != nil) {
-            // 重试机制（候选轮换故障转移：同候选耗尽预算换下一候选，全部候选耗尽才最终失败）
-            if (retryCount + 1 < attemptCount) {
-                NSInteger nextRetry = retryCount + 1;
-                NSLog(@"[MCDL] Retrying %@ (attempt %ld/%ld)", name, (long)(nextRetry + 1), (long)attemptCount);
+        return stagingURL;
+    } completionHandler:^(NSURLResponse *response, NSURL *filePath, NSError *networkError) {
+        @synchronized(fileProgress) { attemptFinished = YES; }
+        // Retain the downloader until this task has reached a terminal callback.
+        MinecraftResourceDownloadTask *strongSelf = self;
+        // AFNetworking's completion may arrive on the main queue. File checks, disk
+        // publication and the next metadata step run on this downloader's serial queue.
+        dispatch_async(strongSelf.validationQueue, ^{
+            if (owner != strongSelf.progress || owner.cancelled) {
+                [NSFileManager.defaultManager removeItemAtURL:stagingURL error:nil];
+                return;
+            }
 
-                if (weakSelf.retryCallback) {
-                    dispatch_async(dispatch_get_main_queue(), ^{
-                        weakSelf.retryCallback(nextRetry, attemptCount);
+            NSError *error = networkError;
+            NSInteger status = [response isKindOfClass:NSHTTPURLResponse.class] ? ((NSHTTPURLResponse *)response).statusCode : 0;
+            if (!error && (status < 200 || status >= 300)) {
+                error = [NSError errorWithDomain:@"MinecraftResourceDownloadTask" code:status
+                    userInfo:@{NSLocalizedDescriptionKey: [NSString stringWithFormat:@"HTTP %ld", (long)status]}];
+            }
+            if (!error) {
+                NSDictionary *attrs = [NSFileManager.defaultManager attributesOfItemAtPath:stagingPath error:nil];
+                // A zero-length file is valid only if its published checksum verifies it.
+                BOOL invalidEmpty = [attrs fileSize] == 0 && sha.length == 0;
+                if (!attrs || invalidEmpty || (size > 0 && [attrs fileSize] != size) ||
+                    ![strongSelf checkSHA:sha forFile:stagingPath altName:name]) {
+                    error = [NSError errorWithDomain:@"MinecraftResourceDownloadTask" code:2
+                        userInfo:@{NSLocalizedDescriptionKey: @"Downloaded file failed size or integrity validation"}];
+                }
+            }
+
+            // Recheck the run after validation, which can take time on large files.
+            @synchronized(strongSelf) {
+                if (owner != strongSelf.progress || owner.cancelled) {
+                    [NSFileManager.defaultManager removeItemAtURL:stagingURL error:nil];
+                    return;
+                }
+                if (!error && rename(stagingPath.fileSystemRepresentation, path.fileSystemRepresentation) != 0) {
+                    int savedErrno = errno;
+                    error = [NSError errorWithDomain:NSPOSIXErrorDomain code:savedErrno userInfo:nil];
+                }
+            }
+            if (error) {
+                [NSFileManager.defaultManager removeItemAtURL:stagingURL error:nil];
+                if (retryCount + 1 < attemptCount) {
+                    NSInteger nextRetry = retryCount + 1;
+                    NSLog(@"[MCDL] Retry %@ (attempt %ld/%ld): %@", name, (long)(nextRetry + 1), (long)attemptCount, error.localizedDescription);
+                    if (strongSelf.retryCallback) dispatch_async(dispatch_get_main_queue(), ^{
+                        if (owner == strongSelf.progress && !owner.cancelled && strongSelf.retryCallback)
+                            strongSelf.retryCallback(nextRetry, attemptCount);
                     });
+                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), strongSelf.validationQueue, ^{
+                        if (owner != strongSelf.progress || owner.cancelled) return;
+                        NSURLSessionDownloadTask *retry = [strongSelf createDownloadTask:url size:size sha:sha altName:altName toPath:path retryCount:nextRetry success:success owner:owner logicalProgress:fileProgress];
+                        [retry resume];
+                    });
+                } else {
+                    // An incomplete installation is not a successful installation.
+                    // Keep the failed file uncompleted and terminate once, including batch files.
+                    [strongSelf finishDownloadWithError:error file:name];
+                    [strongSelf finishDownloadWithErrorString:[NSString stringWithFormat:localize(@"launcher.mcl.error_download", NULL), name, error.localizedDescription]];
                 }
-                
-                // 延迟重试（缩短到 0.5 秒，避免数百个文件重试时累加延迟过长）
-                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                    if (weakSelf.progress != owningProgress || owningProgress.cancelled) return;
-                    NSURLSessionDownloadTask *retryTask = [weakSelf createDownloadTask:url size:size sha:sha altName:altName toPath:path retryCount:nextRetry success:success];
-                    if (retryTask) {
-                        [retryTask resume];
-                    }
-                });
-            } else {
-                // A continuation is required for version/asset metadata or a modpack archive.
-                // Merely recording failure would leave that pipeline waiting forever.
-                if (success) {
-                    [self finishDownloadWithErrorString:[NSString stringWithFormat:localize(@"launcher.mcl.error_download", NULL), name, error.localizedDescription]];
-                    return;
-                }
-                [weakSelf finishDownloadWithError:error file:name];
-                // 阶段计数：最终失败的文件也计入完成数（避免计数卡住）
-                [weakSelf mc_recordStageFileFinishedAtPath:path];
-                // 阶段5修复（参照 FCL）：单文件失败后必须手动推进进度，否则父 progress
-                // 永远不会达到 100%（failed 子 progress 的份额无人填补），
-                // 用户会看到下载条卡住不动，误以为下载未完成。
-                // 注意：destination block 只在下载成功时才会被调用，所以这里 progress
-                // 可能为 nil。需要重新从 manager 取该 task 对应的子 progress。
-                NSProgress *taskProgress = progress ?: [weakSelf.manager downloadProgressForTask:task];
-                if (taskProgress) {
-                    int64_t pending = taskProgress.totalUnitCount - taskProgress.completedUnitCount;
-                    if (pending > 0) {
-                        taskProgress.completedUnitCount = taskProgress.totalUnitCount;
-                    }
-                } else if (weakSelf.progress.totalUnitCount > weakSelf.progress.completedUnitCount) {
-                    // 极端兜底：连子 progress 都拿不到（如 size 未知且 destination 未触发），
-                    // 直接给父 progress 推 1 个单位，避免下载条卡死。
-                    weakSelf.progress.completedUnitCount += 1;
-                }
+                return;
             }
-        } else if (![self checkSHA:sha forFile:path altName:altName]) {
-            // SHA1 校验失败也尝试重试（同样按候选列表轮换故障转移）
-            if (retryCount + 1 < attemptCount) {
-                NSInteger nextRetry = retryCount + 1;
-                NSLog(@"[MCDL] SHA1 mismatch, retrying %@ (attempt %ld/%ld)", name, (long)(nextRetry + 1), (long)attemptCount);
 
-                // 删除损坏的文件
-                [NSFileManager.defaultManager removeItemAtPath:path error:nil];
-
-                // SHA 失败重试延迟缩短到 0.3 秒
-                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                    if (weakSelf.progress != owningProgress || owningProgress.cancelled) return;
-                    NSURLSessionDownloadTask *retryTask = [weakSelf createDownloadTask:url size:size sha:sha altName:altName toPath:path retryCount:nextRetry success:success];
-                    if (retryTask) {
-                        [retryTask resume];
-                    }
-                });
-            } else {
-                [NSFileManager.defaultManager removeItemAtPath:path error:nil];
-                if (success) {
-                    [self finishDownloadWithErrorString:[NSString stringWithFormat:localize(@"launcher.mcl.error_download", NULL), name, @"SHA1 mismatch"]];
-                    return;
-                }
-                // Ordinary batch files still use the existing aggregate error path.
-                @synchronized(weakSelf.failedFiles) {
-                    [weakSelf.failedFiles addObject:@{
-                        @"name": path.lastPathComponent ?: @"unknown",
-                        @"error": @"SHA1 mismatch"
-                    }];
-                }
-                NSLog(@"[MCDL] SHA1 mismatch for '%@', added to failedFiles (total failed: %lu), other downloads will continue",
-                      path.lastPathComponent, (unsigned long)weakSelf.failedFiles.count);
-                // 阶段计数：SHA 校验最终失败的文件也计入完成数
-                [weakSelf mc_recordStageFileFinishedAtPath:path];
-                // 阶段5修复：与上面 error 分支一致，推进父 progress 避免卡死
-                NSProgress *taskProgress2 = progress ?: [weakSelf.manager downloadProgressForTask:task];
-                if (taskProgress2) {
-                    int64_t pending = taskProgress2.totalUnitCount - taskProgress2.completedUnitCount;
-                    if (pending > 0) {
-                        taskProgress2.completedUnitCount = taskProgress2.totalUnitCount;
-                    }
-                } else if (weakSelf.progress.totalUnitCount > weakSelf.progress.completedUnitCount) {
-                    weakSelf.progress.completedUnitCount += 1;
-                }
-            }
-        } else {
-            progress.totalUnitCount = progress.completedUnitCount;
-            [self mc_recordStageFileFinishedAtPath:path];
+            [strongSelf mc_recordStageFileFinishedAtPath:path];
             if (success) success();
-        }
+            if (owner == strongSelf.progress && !owner.cancelled)
+                fileProgress.completedUnitCount = fileProgress.totalUnitCount;
+        });
     }];
 
-    if (size && task) {
-        [self addDownloadTaskToProgress:task size:size];
-        [self.fileList addObject:name];
-    }
-
-    if (task && self.currentDownloadTaskItem) {
-        task.taskDescription = self.currentDownloadTaskItem.taskId;
-    }
-
+    task.taskDescription = identifier;
+    if (owner != self.progress || owner.cancelled) [task cancel];
     return task;
 }
 
 - (NSURLSessionDownloadTask *)createDownloadTask:(NSString *)url size:(NSUInteger)size sha:(NSString *)sha altName:(NSString *)altName toPath:(NSString *)path {
     return [self createDownloadTask:url size:size sha:sha altName:altName toPath:path success:nil];
-}
-
-- (void)addDownloadTaskToProgress:(NSURLSessionDownloadTask *)task size:(NSInteger)size {
-    NSProgress *progress = [self.manager downloadProgressForTask:task];
-    NSUInteger fileSize = size>0 ? size : 1;
-    progress.kind = NSProgressKindFile;
-    if (size > 0) {
-        progress.totalUnitCount = fileSize;
-    }
-    [self.progressList addObject:progress];
-    [self.progress addChild:progress withPendingUnitCount:fileSize];
-    self.progress.totalUnitCount += fileSize;
-    self.textProgress.totalUnitCount = self.progress.totalUnitCount;
 }
 
 - (void)downloadVersionMetadata:(NSDictionary *)version success:(void (^)())success {
@@ -467,13 +433,24 @@ static const NSUInteger kMCStageIndexVerify = 5;
 - (NSArray *)downloadClientLibraries {
     NSMutableArray *tasks = [NSMutableArray new];
     for (NSDictionary *library in self.metadata[@"libraries"]) {
-        NSString *name = library[@"name"];
+        if (![library isKindOfClass:NSDictionary.class]) {
+            [self finishDownloadWithErrorString:@"Invalid library entry in version metadata"];
+            return nil;
+        }
+        NSString *name = [library[@"name"] isKindOfClass:NSString.class] ? library[@"name"] : nil;
+        if ([library[@"skip"] respondsToSelector:@selector(boolValue)] && [library[@"skip"] boolValue]) {
+            NSLog(@"[MCDL] Skipped library %@", name);
+            continue;
+        }
 
-        NSMutableDictionary *artifact = library[@"downloads"][@"artifact"];
+        NSDictionary *downloads = [library[@"downloads"] isKindOfClass:NSDictionary.class] ? library[@"downloads"] : nil;
+        NSMutableDictionary *artifact = [downloads[@"artifact"] isKindOfClass:NSDictionary.class] ? [downloads[@"artifact"] mutableCopy] : nil;
         if (artifact == nil && [name containsString:@":"]) {
             NSLog(@"[MCDL] Unknown artifact object for %@, attempting to generate one", name);
             artifact = [[NSMutableDictionary alloc] init];
-            NSString *prefix = library[@"url"] == nil ? @"https://libraries.minecraft.net/" : [library[@"url"] stringByReplacingOccurrencesOfString:@"http://" withString:@"https://"];
+            NSString *repository = [library[@"url"] isKindOfClass:NSString.class] ? library[@"url"] : nil;
+            NSString *prefix = repository.length ? [repository stringByReplacingOccurrencesOfString:@"http://" withString:@"https://"] : @"https://libraries.minecraft.net/";
+            if (![prefix hasSuffix:@"/"]) prefix = [prefix stringByAppendingString:@"/"];
             NSArray *libParts = [name componentsSeparatedByString:@":"];
             // ★ [DEMINE] 原为 libParts[2] 直接下标：name 只有 1 个冒号(2 段，非标准 Maven
             //   三段坐标)时越界 NSRangeException 崩 App。缺段则跳过该库(不再生成 artifact)。
@@ -483,17 +460,19 @@ static const NSUInteger kMCStageIndexVerify = 5;
             }
             artifact[@"path"] = [NSString stringWithFormat:@"%1$@/%2$@/%3$@/%2$@-%3$@.jar", [libParts[0] stringByReplacingOccurrencesOfString:@"." withString:@"/"], libParts[1], libParts[2]];
             artifact[@"url"] = [NSString stringWithFormat:@"%@%@", prefix, artifact[@"path"]];
-            artifact[@"sha1"] = library[@"checksums"][0];
+            NSArray *checksums = [library[@"checksums"] isKindOfClass:NSArray.class] ? library[@"checksums"] : nil;
+            if ([checksums.firstObject isKindOfClass:NSString.class]) artifact[@"sha1"] = checksums.firstObject;
         }
 
-        NSString *path = [NSString stringWithFormat:@"%s/libraries/%@", getenv("POJAV_GAME_DIR"), artifact[@"path"]];
-        NSString *sha = artifact[@"sha1"];
-        NSUInteger size = [artifact[@"size"] unsignedLongLongValue];
-        NSString *url = artifact[@"url"];
-        if ([library[@"skip"] boolValue]) {
-            NSLog(@"[MDCL] Skipped library %@", name);
-            continue;
+        NSString *relativePath = [artifact[@"path"] isKindOfClass:NSString.class] ? artifact[@"path"] : nil;
+        if (!relativePath.length) {
+            [self finishDownloadWithErrorString:[NSString stringWithFormat:@"Missing library path: %@", name ?: @"unknown"]];
+            return nil;
         }
+        NSString *path = [NSString stringWithFormat:@"%s/libraries/%@", getenv("POJAV_GAME_DIR"), relativePath];
+        NSString *sha = [artifact[@"sha1"] isKindOfClass:NSString.class] ? artifact[@"sha1"] : nil;
+        NSUInteger size = [artifact[@"size"] respondsToSelector:@selector(unsignedLongLongValue)] ? [artifact[@"size"] unsignedLongLongValue] : 0;
+        NSString *url = artifact[@"url"];
 
         NSURLSessionDownloadTask *task = [self createDownloadTask:url size:size sha:sha altName:name toPath:path success:nil];
         if (task) {
@@ -511,11 +490,16 @@ static const NSUInteger kMCStageIndexVerify = 5;
     if (!assets) {
         return @[];
     }
+    NSCharacterSet *nonHex = [[NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdefABCDEF"] invertedSet];
     for (NSString *name in assets[@"objects"]) {
-        NSDictionary *object = assets[@"objects"][name];
-        NSString *hash = object[@"hash"];
+        NSDictionary *object = [assets[@"objects"][name] isKindOfClass:NSDictionary.class] ? assets[@"objects"][name] : nil;
+        NSString *hash = [object[@"hash"] isKindOfClass:NSString.class] ? object[@"hash"] : nil;
+        if (hash.length != 40 || [hash rangeOfCharacterFromSet:nonHex].location != NSNotFound) {
+            [self finishDownloadWithErrorString:[NSString stringWithFormat:@"Invalid asset hash: %@", name]];
+            return nil;
+        }
         NSString *pathname = [NSString stringWithFormat:@"%@/%@", [hash substringToIndex:2], hash];
-        NSUInteger size = [object[@"size"] unsignedLongLongValue];
+        NSUInteger size = [object[@"size"] respondsToSelector:@selector(unsignedLongLongValue)] ? [object[@"size"] unsignedLongLongValue] : 0;
 
         NSString *path;
         if ([assets[@"map_to_resources"] boolValue]) {
@@ -599,19 +583,12 @@ static const NSUInteger kMCStageIndexVerify = 5;
             [manager updateTaskWithId:taskId stageAtIndex:kMCStageIndexAssets progress:-1 message:nil];
             [manager updateTaskWithId:taskId currentStageIndex:kMCStageIndexLibraries];
             [strongSelf mc_reportStageFileCounts];
-            // Drop the initial guard only after stage setup; cached downloads can finish synchronously.
-            strongSelf.progress.totalUnitCount--;
-            strongSelf.textProgress.totalUnitCount--;
-            if (strongSelf.progress.totalUnitCount == 0) {
-                strongSelf.progress.totalUnitCount = 1;
-                strongSelf.progress.completedUnitCount = 1;
-                strongSelf.textProgress.totalUnitCount = 1;
-                strongSelf.textProgress.completedUnitCount = 1;
-                return;
-            }
+            // Consume the scheduling guard only after all logical files are registered.
+            // Even an unknown-size file has a pending unit and must be resumed.
+            [strongSelf.metadata removeObjectForKey:@"assetIndexObj"];
+            strongSelf.progress.completedUnitCount += 1;
             [libTasks makeObjectsPerformSelector:@selector(resume)];
             [assetTasks makeObjectsPerformSelector:@selector(resume)];
-            [strongSelf.metadata removeObjectForKey:@"assetIndexObj"];
 
             if (strongSelf.currentDownloadTaskItem && !strongSelf.progress.finished && !strongSelf.progress.cancelled) {
                 [[DownloadTaskManager sharedManager] setTaskWithId:strongSelf.currentDownloadTaskItem.taskId
@@ -636,12 +613,19 @@ static const NSUInteger kMCStageIndexVerify = 5;
         self.currentDownloadTaskItem.iconURL = iconURL.length > 0 ? iconURL : nil;
     }
 
-    NSString *url = modDetail[@"versionUrls"][selectedVersion];
-    NSUInteger size = [modDetail[@"versionSizes"][selectedVersion] unsignedLongLongValue];
-    NSString *sha = modDetail[@"versionHashes"][selectedVersion];
-    NSString *name = [[modDetail[@"title"] lowercaseString] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
-    name = [name stringByReplacingOccurrencesOfString:@" " withString:@"_"];
-    NSString *packagePath = [NSTemporaryDirectory() stringByAppendingFormat:@"/%@.zip", name];
+    NSArray *urls = [modDetail[@"versionUrls"] isKindOfClass:NSArray.class] ? modDetail[@"versionUrls"] : nil;
+    NSArray *sizes = [modDetail[@"versionSizes"] isKindOfClass:NSArray.class] ? modDetail[@"versionSizes"] : nil;
+    NSArray *hashes = [modDetail[@"versionHashes"] isKindOfClass:NSArray.class] ? modDetail[@"versionHashes"] : nil;
+    if (selectedVersion >= urls.count || ![urls[selectedVersion] isKindOfClass:NSString.class]) {
+        [self finishDownloadWithErrorString:@"Selected modpack version has no download URL"];
+        return;
+    }
+    NSString *url = urls[selectedVersion];
+    id sizeValue = selectedVersion < sizes.count ? sizes[selectedVersion] : nil;
+    NSUInteger size = [sizeValue respondsToSelector:@selector(unsignedLongLongValue)] ? [sizeValue unsignedLongLongValue] : 0;
+    NSString *sha = selectedVersion < hashes.count && [hashes[selectedVersion] isKindOfClass:NSString.class] ? hashes[selectedVersion] : nil;
+    // A unique temporary name avoids collisions and path separators in a downloaded title.
+    NSString *packagePath = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"zip"]];
 
     NSURLSessionDownloadTask *task = [self createDownloadTask:url size:size sha:sha altName:nil toPath:packagePath success:^{
         // Task 5.10：在线整合包下载路径统一——zip 下载完成后复用 ModpackImportService
@@ -665,6 +649,7 @@ static const NSUInteger kMCStageIndexVerify = 5;
     NSError *parseError = nil;
     NSDictionary *modpackInfo = [service parseModpackAtURL:[NSURL fileURLWithPath:packagePath] error:&parseError];
     if (!modpackInfo) {
+        [NSFileManager.defaultManager removeItemAtPath:packagePath error:nil];
         [self finishDownloadWithErrorString:[NSString stringWithFormat:@"Failed to parse modpack package: %@",
                                              parseError.localizedDescription ?: @"unknown error"]];
         return;
@@ -686,9 +671,13 @@ static const NSUInteger kMCStageIndexVerify = 5;
     // 收口 zip 下载任务：推满父 progress（清掉 prepareForDownload 预留的 1 字节单位），
     // KVO 完成分支将 DownloadTaskItem 标记为完成，LauncherNavigationController 同步恢复交互；
     // 后续导入进度全部由 service 的整合包主任务（统一进度页）承接。
-    if (self.progress.totalUnitCount > self.progress.completedUnitCount) {
-        self.progress.completedUnitCount = self.progress.totalUnitCount;
+    if (self.progress.cancelled) {
+        [NSFileManager.defaultManager removeItemAtPath:packagePath error:nil];
+        return;
     }
+    // Only consume the scheduling guard; the archive's logical progress completes
+    // after this continuation returns, not before parsing the archive.
+    self.progress.completedUnitCount += 1;
 
     // 后台执行统一导入（6 阶段进度上报 + autoPresentDetail 统一进度页）
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
@@ -703,7 +692,9 @@ static const NSUInteger kMCStageIndexVerify = 5;
         [NSFileManager.defaultManager removeItemAtPath:packagePath error:nil];
         // 成功后刷新 profile 列表（与 Fabric/Forge 安装完成后的 ReloadProfileList 通知一致）
         if (success) {
-            [[NSNotificationCenter defaultCenter] postNotificationName:@"ReloadProfileList" object:nil];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [[NSNotificationCenter defaultCenter] postNotificationName:@"ReloadProfileList" object:nil];
+            });
         }
     });
 }
@@ -714,32 +705,30 @@ static const NSUInteger kMCStageIndexVerify = 5;
     // 清理单例会话上残留的上一次下载任务（前台会话单例模式下必须清理，
     // 否则上一次失败/取消的 task 残留在会话中可能影响新下载）。
     // 注意：不能 invalidate 单例会话（会破坏后续所有下载），只取消任务。
-    NSString *oldTaskId = self.currentDownloadTaskItem.taskId;
-    if (oldTaskId.length > 0) {
-        [self.manager.session getTasksWithCompletionHandler:^(NSArray<NSURLSessionDataTask *> *dataTasks,
-                                                              NSArray<NSURLSessionUploadTask *> *uploadTasks,
-                                                              NSArray<NSURLSessionDownloadTask *> *downloadTasks) {
-            for (NSURLSessionDownloadTask *dt in downloadTasks) {
-                if ([dt.taskDescription isEqualToString:oldTaskId]) {
-                    [dt cancel];
-                }
-            }
-        }];
-    }
-
-    // The old observer belongs to the old progress object, not the replacement.
+    NSString *oldIdentifier = self.transferIdentifier;
     [self removeProgressObserver];
+    @synchronized(self) {
+        self.transferIdentifier = NSUUID.UUID.UUIDString;
+        self.progress = [NSProgress new];
+        self.terminalActionTaken = NO;
+    }
+    [self cancelTransfersWithIdentifier:oldIdentifier];
 
     // Create a fake progress which is used to update completedUnitCount properly
     // (completedUnitCount does not update unless subprogress completes)
     self.textProgress = [NSProgress new];
     self.textProgress.kind = NSProgressKindFile;
     self.textProgress.fileOperationKind = NSProgressFileOperationKindDownloading;
-    self.textProgress.totalUnitCount = -1;
+    self.textProgress.totalUnitCount = 1;
 
-    self.progress = [NSProgress new];
     // Push 1 byte so it won't accidentally finish after downloading assets index
     self.progress.totalUnitCount = 1;
+    __weak typeof(self) weakSelf = self;
+    __weak NSProgress *weakProgress = self.progress;
+    self.progress.cancellable = YES;
+    self.progress.cancellationHandler = ^{
+        [weakSelf notifyCancellationForProgress:weakProgress];
+    };
     [self.fileList removeAllObjects];
     [self.progressList removeAllObjects];
     // 阶段5修复：重置失败文件列表（参照 FCL）
@@ -873,39 +862,50 @@ static const NSUInteger kMCStageIndexVerify = 5;
     self.stageReportingEnabled = NO;
 }
 
-- (void)cancel {
-    // 取消根 NSProgress：各子任务进度被级联取消，KVO 的 cancelled 分支按既有路径收尾
-    [self.progress cancel];
-}
-
-- (void)finishDownloadWithErrorString:(NSString *)error {
-    // 阶段上报：整流程失败时把当前阶段标记为 Failed
-    if (self.stageReportingEnabled) {
-        [self mc_finishAllStagesWithFailure:error ?: localize(@"i18n_str_448", nil)];
-    }
-    if (self.currentDownloadTaskItem && self.currentDownloadTaskItem.state != DownloadTaskStateCancelled) {
-        NSError *err = [NSError errorWithDomain:@"MinecraftResourceDownloadTask"
-                                           code:1
-                                       userInfo:@{NSLocalizedDescriptionKey: error ?: localize(@"i18n_str_448", nil)}];
-        [[DownloadTaskManager sharedManager] setTaskWithId:self.currentDownloadTaskItem.taskId
-                                          completedWithError:err];
-    }
-
-    [self.progress cancel];
-
-    // 取消属于当前任务的所有后台下载任务，避免失败后继续浪费流量
-    NSString *taskId = self.currentDownloadTaskItem.taskId;
+- (void)cancelTransfersWithIdentifier:(NSString *)identifier {
+    if (!identifier.length) return;
     [self.manager.session getTasksWithCompletionHandler:^(NSArray<NSURLSessionDataTask *> *dataTasks,
                                                           NSArray<NSURLSessionUploadTask *> *uploadTasks,
                                                           NSArray<NSURLSessionDownloadTask *> *downloadTasks) {
-        for (NSURLSessionDownloadTask *downloadTask in downloadTasks) {
-            if (taskId.length > 0 && [downloadTask.taskDescription isEqualToString:taskId]) {
-                [downloadTask cancel];
-            }
+        for (NSURLSessionDownloadTask *task in downloadTasks) {
+            if ([task.taskDescription isEqualToString:identifier]) [task cancel];
         }
     }];
+}
 
-    showDialog(localize(@"Error", nil), error);
+- (void)notifyCancellationForProgress:(NSProgress *)owner {
+    @synchronized(self) {
+        if (!owner || owner != self.progress || self.terminalActionTaken) return;
+        self.terminalActionTaken = YES;
+    }
+    [self cancelTransfersWithIdentifier:self.transferIdentifier];
+    [[DownloadTaskManager sharedManager] setTaskWithId:self.currentDownloadTaskItem.taskId state:DownloadTaskStateCancelled];
+    if (self.handleError) self.handleError();
+}
+
+- (void)cancel {
+    NSProgress *owner = self.progress;
+    [owner cancel];
+    [self notifyCancellationForProgress:owner];
+}
+
+- (void)finishDownloadWithErrorString:(NSString *)error {
+    @synchronized(self) {
+        if (self.terminalActionTaken || self.progress.cancelled || self.progress.finished) return;
+        self.terminalActionTaken = YES;
+    }
+    if (self.stageReportingEnabled) {
+        [self mc_finishAllStagesWithFailure:error ?: localize(@"i18n_str_448", nil)];
+    }
+    NSError *err = [NSError errorWithDomain:@"MinecraftResourceDownloadTask" code:1
+        userInfo:@{NSLocalizedDescriptionKey: error ?: localize(@"i18n_str_448", nil)}];
+    [[DownloadTaskManager sharedManager] setTaskWithId:self.currentDownloadTaskItem.taskId completedWithError:err];
+
+    [self.progress cancel];
+    [self cancelTransfersWithIdentifier:self.transferIdentifier];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        showDialog(localize(@"Error", nil), err.localizedDescription);
+    });
     if (self.handleError) self.handleError();
 }
 
@@ -913,27 +913,14 @@ static const NSUInteger kMCStageIndexVerify = 5;
     NSString *errorStr = [NSString stringWithFormat:localize(@"launcher.mcl.error_download", NULL), file, error.localizedDescription];
     NSLog(@"[MCDL] Error: %@ %@", errorStr, NSThread.callStackSymbols);
 
-    // 阶段5修复（参照 FCL）：单文件下载失败不再取消整批任务。
-    //
-    // 之前调用 finishDownloadWithErrorString: 会：
-    //   1. 取消所有同 taskId 的下载任务（正在下载的其他文件全部被取消）
-    //   2. 弹出错误对话框中断整个下载流程
-    //   3. 导致整合包"下载不完全"——用户报告"下载的模组名称不对、下载不完全"
-    //
-    // FCL 做法：单文件失败记录到 failedFiles 数组，其他文件继续下载，
-    // 最终汇总报告给用户。这与 FCL "单文件失败不影响其他文件"的设计完全一致。
-    //
-    // 注意：仅整合包多文件下载场景适用此容错策略。单文件版本下载（downloadVersion:）
-    // 不应进入此方法（其 completionHandler 已有自己的错误处理路径），但若意外进入，
-    // 由于 failedFiles.count == 0 时 finishDownloadWithErrorString: 不会被触发，
-    // 行为与原逻辑保持兼容。
+    // Preserve the failing file and reason for diagnostics before terminating the installation.
     @synchronized(self.failedFiles) {
         [self.failedFiles addObject:@{
             @"name": file ?: @"unknown",
             @"error": error.localizedDescription ?: @"unknown error"
         }];
     }
-    NSLog(@"[MCDL] File '%@' added to failedFiles (total failed: %lu), other downloads will continue",
+    NSLog(@"[MCDL] File '%@' added to failedFiles (total failed: %lu), installation incomplete",
           file, (unsigned long)self.failedFiles.count);
 }
 
@@ -963,7 +950,7 @@ static const NSUInteger kMCStageIndexVerify = 5;
         int64_t delta = completed - self.progressLastCompleted;
         NSTimeInterval timeDelta = now - self.progressLastTime;
         if (timeDelta > 0) {
-            speed = (double)delta / timeDelta;
+            speed = MAX(0.0, (double)delta / timeDelta);
             if (speed > 0 && total > completed) {
                 eta = (total - completed) / speed;
             }
@@ -973,7 +960,10 @@ static const NSUInteger kMCStageIndexVerify = 5;
     if (self.progressLastTime == 0 || now >= self.progressLastTime + 1.0) {
         self.progressLastTime = now;
         self.progressLastCompleted = completed;
+        self.textProgress.throughput = speed > 0 ? @(speed) : nil;
+        self.textProgress.estimatedTimeRemaining = speed > 0 && total > completed ? @(eta) : nil;
     }
+    self.textProgress.completedUnitCount = completed;
 
     DownloadTaskManager *manager = [DownloadTaskManager sharedManager];
     [manager updateTaskWithId:self.currentDownloadTaskItem.taskId
@@ -995,16 +985,16 @@ static const NSUInteger kMCStageIndexVerify = 5;
     }
 
     if (progress.cancelled) {
-        if (self.currentDownloadTaskItem.state != DownloadTaskStateCancelled &&
-            self.currentDownloadTaskItem.state != DownloadTaskStateCompleted &&
-            self.currentDownloadTaskItem.state != DownloadTaskStateFailed) {
-            [manager setTaskWithId:self.currentDownloadTaskItem.taskId state:DownloadTaskStateCancelled];
-        }
+        [self notifyCancellationForProgress:progress];
         [self removeProgressObserver];
         return;
     }
 
     if (progress.finished) {
+        @synchronized(self) {
+            if (progress != self.progress || progress.cancelled || self.terminalActionTaken) return;
+            self.terminalActionTaken = YES;
+        }
         // 阶段上报：收尾——库/资源阶段完成，验证完整性阶段快速推进后完成
         //（SHA1 校验内嵌于每个文件的下载完成回调中，此处仅收敛阶段状态）
         if (self.currentDownloadTaskItem.state != DownloadTaskStateCompleted &&

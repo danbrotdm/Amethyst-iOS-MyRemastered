@@ -2605,13 +2605,14 @@ static NSString *ameSafeZipDestination(NSString *fileName, NSString *baseDir) {
         }
         // 检查 progress 完成度（每次访问 downloader.progress 都是最新的）
         NSProgress *currentProg = downloader.progress;
+        if (currentProg.cancelled) break;
         if (currentProg && currentProg.finished) {
-            downloadSucceeded = !currentProg.cancelled;
+            downloadSucceeded = YES;
             break;
         }
         // 检查取消信号
         if (self.cancelled) {
-            if (currentProg) [currentProg cancel];
+            [downloader cancel];
             break;
         }
         [NSThread sleepForTimeInterval:0.5];
@@ -2621,9 +2622,9 @@ static NSString *ameSafeZipDestination(NSString *fileName, NSString *baseDir) {
     NSProgress *finalProg = downloader.progress;
     if (finalProg && finalProg.finished && !finalProg.cancelled) {
         downloadSucceeded = YES;
-    } else if (finalProg && !finalProg.finished) {
-        // 超时
-        [finalProg cancel];
+    } else if (finalProg && !finalProg.finished && !finalProg.cancelled && [deadline timeIntervalSinceNow] <= 0) {
+        // A cancellation or recorded failure is not a timeout.
+        [downloader cancel];
         if (error) {
             *error = [NSError errorWithDomain:@"ModpackImportError"
                                          code:4006

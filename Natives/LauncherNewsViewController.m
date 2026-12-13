@@ -1,4 +1,6 @@
 #import "LauncherNewsViewController.h"
+#import "PLAirLayoutPolicy.h"
+#import <math.h>
 #import "HomeCustomizeViewController.h"
 #import "authenticator/BaseAuthenticator.h"
 #import "LauncherPreferences.h"
@@ -53,11 +55,11 @@ static const NSInteger kBentoMaxCols      = 4;      // ★ [UI-ADAPT] 最多 4 �
 // MARK: - ★ [HOME6] 卡片便当盒(⑥)常量
 //   唯一设计依据:D:\hermes workplace\amethyst-air\_uiwork\home\home6.html
 //   该稿 em 基准 = 真机 15pt ⇒ 下列 pt = 稿中 em × 15(逐条对应见 HOME6_REPORT.md ③)。
-static const CGFloat   kHome6HeaderHeight    = 34.0;   // .c6 .chd padding .5em/.45em + 行高 ≈ 34(原 44)
+static const CGFloat   kHome6HeaderHeight    = 52.0;   // .c6 .chd padding .5em/.45em + 行高 ≈ 34(原 44)
 static const CGFloat   kHome6HeaderPadH      = 13.0;   // .chd padding 左右 .85em(原 20)
-static const CGFloat   kHome6HeaderTitleSize = 15.5;   // .c6 .chd .h1 font-size:1.02em(原 Title1≈28)
-static const CGFloat   kHome6PillFontSize    = 10.0;   // .c6 .cus font-size:.64em
-static const CGFloat   kHome6PillHeight      = 24.0;   // .c6 .cus padding .4em/.78em + 字形高
+static const CGFloat   kHome6HeaderTitleSize = 18.0;   // .c6 .chd .h1 font-size:1.02em(原 Title1≈28)
+static const CGFloat   kHome6PillFontSize    = 12.0;   // .c6 .cus font-size:.64em
+static const CGFloat   kHome6PillHeight      = 44.0;   // .c6 .cus padding .4em/.78em + 字形高
 static const CGFloat   kHome6CardRadius      = 13.0;   // .c6 .bt border-radius:.9em(落 12~16 区间)
 static const CGFloat   kHome6AccentWidth     = 3.5;    // .c6 .bt .acc width:.22em(左侧竖色条)
 static const CGFloat   kHome6AccentInsetV    = 8.0;    // 色条上下留白,不贴卡片边
@@ -75,7 +77,7 @@ static NSString * const AmeHomeCardLayoutChangedNotification = @"AmeHomeCardLayo
 // ★ [NORIGHT] 主页底部「启动游戏」紧凑胶囊(右栏启动键搬家;用户明确:「大色块干掉」⇒
 //   横竖屏都用紧凑胶囊,不再是整条大渐变底)。数值取自 mix.html 的竖屏 A 方案:
 //   真机高 ≈32~36pt、胶囊圆角 = 高/2、淡底 + 细描边 + ▶ 图标。
-static const CGFloat kNoRightCapsuleHeight = 36.0;
+static const CGFloat kNoRightCapsuleHeight = 44.0;
 static const CGFloat kNoRightCapsuleMaxW   = 320.0;   // 横屏不要拉成整条 ⇒ 上限 320 居中
 
 // ★ [TOPBAR2] 顶栏右侧动作 pill 排:JIT 状态 · 执行 Jar · 选择版本 · 下载中心 · ⚙自定义。
@@ -1290,8 +1292,12 @@ static NSString *festivalGreeting(void) {
 @property (nonatomic, strong) UIButton *customizeButton;
 
 // ★ [HOME6] 两套头部约束集(竖/横),同一属性只被一套钉住
-@property (nonatomic, strong) NSArray<NSLayoutConstraint *> *headerPortraitConstraints;
-@property (nonatomic, strong) NSArray<NSLayoutConstraint *> *headerLandscapeConstraints;
+@property (nonatomic, strong) UIStackView *headerRows;
+@property (nonatomic, strong) UIStackView *headerPrimaryRow;
+@property (nonatomic, strong) UIStackView *headerActionRow;
+@property (nonatomic, strong) NSLayoutConstraint *headerHeightConstraint;
+@property (nonatomic, assign) BOOL headerUsesTwoRows;
+@property (nonatomic, assign) CGFloat lastHeaderSafeWidth;
 @property (nonatomic, assign) BOOL homeUIWasLandscape;      // ★ [HOME6] 朝向去抖
 @property (nonatomic, assign) UIEdgeInsets homeSafeInsets;  // ★ [HOME6] 实时安全区(布局 provider 读取)
 
@@ -1371,6 +1377,8 @@ static NSString *festivalGreeting(void) {
 - (void)homeEditApplyAppearanceToCell:(UICollectionViewCell *)cell animated:(BOOL)animated;
 - (void)homeEditBlankTapped:(UITapGestureRecognizer *)gesture;
 - (void)homeEditSetHeaderChromeHidden:(BOOL)hidden;
+- (void)updateHomeHeaderFit;
+- (void)norightRefreshDownloadCenterPill;
 - (BOOL)homeEditPoint:(CGPoint)point hitsResizeHandleOfIndex:(NSInteger *)outIndex;
 - (void)homeEditUpdateResizeAtPoint:(CGPoint)point;
 - (void)homeEditRebuildAllConfigsFromVisibleOrder;
@@ -1648,83 +1656,72 @@ static NSString *festivalGreeting(void) {
     self.topbarDownloadBadgeLabel.layer.cornerCurve = kCACornerCurveContinuous;   // ★ [CORNER-FIX] 连续圆角(与系统卡片一致)
     self.topbarDownloadBadgeLabel.layer.masksToBounds = YES;
     self.topbarDownloadBadgeLabel.hidden = YES;
-    [self.headerView addSubview:self.topbarDownloadBadgeLabel];
+    [self.topbarDownloadCenterPill addSubview:self.topbarDownloadBadgeLabel];
 
-    // 公共约束(与朝向无关;不含任何会被两套约束重复钉住的属性)
+    // Keep the same actions and glass chips; arrange them using the actual safe width.
+    self.headerPrimaryRow = [[UIStackView alloc] initWithArrangedSubviews:@[
+        self.headerTitleLabel, self.norightJITPill, self.customizeButton, self.homeEditDoneButton
+    ]];
+    self.headerPrimaryRow.axis = UILayoutConstraintAxisHorizontal;
+    self.headerPrimaryRow.alignment = UIStackViewAlignmentCenter;
+    self.headerPrimaryRow.spacing = kTopBar2PillGap;
+    self.headerActionRow = [[UIStackView alloc] initWithArrangedSubviews:@[
+        self.topbarExecuteJarPill, self.topbarVersionPickerPill, self.topbarDownloadCenterPill
+    ]];
+    self.headerActionRow.axis = UILayoutConstraintAxisHorizontal;
+    self.headerActionRow.alignment = UIStackViewAlignmentFill;
+    self.headerActionRow.spacing = kTopBar2PillGap;
+    [self.headerPrimaryRow insertArrangedSubview:self.headerActionRow atIndex:2];
+    self.headerRows = [[UIStackView alloc] initWithArrangedSubviews:@[self.headerPrimaryRow]];
+    self.headerRows.translatesAutoresizingMaskIntoConstraints = NO;
+    self.headerRows.axis = UILayoutConstraintAxisVertical;
+    self.headerRows.alignment = UIStackViewAlignmentFill;
+    self.headerRows.spacing = 4;
+    [self.headerView addSubview:self.headerRows];
+
+    self.headerHeightConstraint = [self.headerView.heightAnchor constraintEqualToConstant:kHome6HeaderHeight];
+    NSLayoutConstraint *actionHeight = [self.headerActionRow.heightAnchor constraintEqualToConstant:kHome6PillHeight];
+    actionHeight.priority = 999; // hidden arranged rows must be allowed to collapse
     [NSLayoutConstraint activateConstraints:@[
         [self.headerView.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
         [self.headerView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
         [self.headerView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [self.headerView.heightAnchor constraintEqualToConstant:kHome6HeaderHeight],
-
-        [self.headerTitleLabel.centerYAnchor constraintEqualToAnchor:self.headerView.centerYAnchor],
-        // ★ [NORIGHT] 标题右界改让给 JIT pill(原来直接让给「⚙自定义」)
-        [self.headerTitleLabel.trailingAnchor constraintLessThanOrEqualToAnchor:self.norightJITPill.leadingAnchor constant:-8],
-
-        [self.customizeButton.centerYAnchor constraintEqualToAnchor:self.headerView.centerYAnchor],
-        [self.customizeButton.heightAnchor constraintEqualToConstant:kHome6PillHeight],
-
-        // ★ [EDITMODE] 「✓ 完成」与「⚙自定义」同槽位:centerY/高一致,trailing 也挂在同一套两向约束里
-        //   (竖屏贴 view 边、横屏贴 safeArea 边)⇒ 两朝向自动跟随,不存在同属性双钉。
-        [self.homeEditDoneButton.centerYAnchor constraintEqualToAnchor:self.headerView.centerYAnchor],
-        [self.homeEditDoneButton.heightAnchor constraintEqualToConstant:kHome6PillHeight],
-
-        // ★ [TOPBAR2] 顶栏右侧一排(方向无关的唯一一组约束;链式互钉 ⇒ 同一属性只有一条约束):
-        //   JIT 状态 · 执行 Jar · 选择版本 · 下载中心 · ⚙自定义(从左到右)
-        [self.norightJITPill.centerYAnchor constraintEqualToAnchor:self.headerView.centerYAnchor],
-        [self.norightJITPill.heightAnchor constraintEqualToConstant:kHome6PillHeight],
-        [self.norightJITPill.trailingAnchor constraintEqualToAnchor:self.topbarExecuteJarPill.leadingAnchor constant:-kTopBar2PillGap],
-
-        [self.topbarExecuteJarPill.centerYAnchor constraintEqualToAnchor:self.headerView.centerYAnchor],
-        [self.topbarExecuteJarPill.heightAnchor constraintEqualToConstant:kHome6PillHeight],
-        [self.topbarExecuteJarPill.trailingAnchor constraintEqualToAnchor:self.topbarVersionPickerPill.leadingAnchor constant:-kTopBar2PillGap],
-
-        [self.topbarVersionPickerPill.centerYAnchor constraintEqualToAnchor:self.headerView.centerYAnchor],
-        [self.topbarVersionPickerPill.heightAnchor constraintEqualToConstant:kHome6PillHeight],
-        [self.topbarVersionPickerPill.trailingAnchor constraintEqualToAnchor:self.topbarDownloadCenterPill.leadingAnchor constant:-kTopBar2PillGap],
-
-        [self.topbarDownloadCenterPill.centerYAnchor constraintEqualToAnchor:self.headerView.centerYAnchor],
-        [self.topbarDownloadCenterPill.heightAnchor constraintEqualToConstant:kHome6PillHeight],
-        [self.topbarDownloadCenterPill.trailingAnchor constraintEqualToAnchor:self.customizeButton.leadingAnchor constant:-kTopBar2PillGap],
-
-        // ★ [TOPBAR2] 下载中心角标:贴 pill 右上角、完全落在 34pt 顶栏内(不侵入状态栏)
-        [self.topbarDownloadBadgeLabel.trailingAnchor constraintEqualToAnchor:self.topbarDownloadCenterPill.trailingAnchor constant:2],
-        [self.topbarDownloadBadgeLabel.centerYAnchor constraintEqualToAnchor:self.topbarDownloadCenterPill.topAnchor constant:3],
+        self.headerHeightConstraint,
+        [self.headerRows.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor constant:kHome6HeaderPadH],
+        [self.headerRows.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor constant:-kHome6HeaderPadH],
+        [self.headerRows.topAnchor constraintEqualToAnchor:self.headerView.topAnchor constant:4],
+        [self.headerPrimaryRow.heightAnchor constraintEqualToConstant:kHome6PillHeight],
+        actionHeight,
+        [self.topbarDownloadBadgeLabel.trailingAnchor constraintEqualToAnchor:self.topbarDownloadCenterPill.trailingAnchor constant:-2],
+        [self.topbarDownloadBadgeLabel.centerYAnchor constraintEqualToAnchor:self.topbarDownloadCenterPill.topAnchor constant:8],
         [self.topbarDownloadBadgeLabel.heightAnchor constraintEqualToConstant:15],
         [self.topbarDownloadBadgeLabel.widthAnchor constraintGreaterThanOrEqualToConstant:15],
     ]];
-
-    // ★ [HOME6] 两套头部约束集:竖屏一套(贴 view 边 +13)、横屏一套(贴 safeAreaLayoutGuide 边 +13,
-    //   横屏让开侧边灵动岛 ≈59pt)。两套只钉「标题 leading」「胶囊 trailing」,且分属不同 anchor
-    //   ⇒ 不可能被两套同时钉住(规避"同属性双钉"⇒约束冲突/错位)。切换见 applyHomeSafeAreaInsets。
-    self.headerPortraitConstraints = @[
-        [self.headerTitleLabel.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:kHome6HeaderPadH],
-        [self.customizeButton.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-kHome6HeaderPadH],
-        // ★ [EDITMODE] 「✓ 完成」的竖屏 trailing(与 ⚙自定义 完全同一锚点;两朝向各挂一套 ⇒ 无双钉)
-        [self.homeEditDoneButton.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-kHome6HeaderPadH],
-    ];
-    self.headerLandscapeConstraints = @[
-        [self.headerTitleLabel.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor constant:kHome6HeaderPadH],
-        [self.customizeButton.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor constant:-kHome6HeaderPadH],
-        // ★ [EDITMODE] 横屏:贴 safeArea 右缘 ⇒ 让开侧边灵动岛(与 ⚙自定义 同一策略)
-        [self.homeEditDoneButton.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor constant:-kHome6HeaderPadH],
-    ];
-    // ★ [UI-ADAPT] 窄屏 / 无刘海机型防挤压:标题与顶栏每个 pill 都允许被压缩
-    //   (低于本优先级时 Auto Layout 会截断文字而不是打断约束 ⇒ 不再刷
-    //    "Unable to simultaneously satisfy constraints",顶栏在 320pt 小屏也不会互相叠)。
-    [self.headerTitleLabel setContentCompressionResistancePriority:UILayoutPriorityDefaultLow
-                                                           forAxis:UILayoutConstraintAxisHorizontal];
-    self.headerTitleLabel.adjustsFontSizeToFitWidth = YES;
-    self.headerTitleLabel.minimumScaleFactor = 0.8;
+    [self.headerTitleLabel setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
     self.headerTitleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
-    for (UIView *adaptV in @[self.customizeButton, self.homeEditDoneButton, self.norightJITPill,
-                             self.topbarExecuteJarPill, self.topbarVersionPickerPill,
-                             self.topbarDownloadCenterPill]) {
-        [adaptV setContentCompressionResistancePriority:UILayoutPriorityDefaultLow
-                                                forAxis:UILayoutConstraintAxisHorizontal];
+    [self.headerTitleLabel setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+    NSLayoutConstraint *titleMinWidth = [self.headerTitleLabel.widthAnchor constraintGreaterThanOrEqualToConstant:64];
+    titleMinWidth.priority = 751;
+    titleMinWidth.active = YES;
+    self.norightJITPill.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
+    self.norightJITPill.numberOfLines = 2;
+    self.norightJITPill.lineBreakMode = NSLineBreakByTruncatingTail;
+    [self.norightJITPill setContentCompressionResistancePriority:UILayoutPriorityDefaultHigh forAxis:UILayoutConstraintAxisHorizontal];
+    [self.norightJITPill.heightAnchor constraintLessThanOrEqualToConstant:kHome6PillHeight].active = YES;
+    [self.norightJITPill.widthAnchor constraintLessThanOrEqualToAnchor:self.headerPrimaryRow.widthAnchor multiplier:0.55].active = YES;
+    for (UIButton *button in @[self.customizeButton, self.homeEditDoneButton, self.topbarExecuteJarPill,
+                              self.topbarVersionPickerPill, self.topbarDownloadCenterPill]) {
+        NSLayoutConstraint *minWidth = [button.widthAnchor constraintGreaterThanOrEqualToConstant:44];
+        NSLayoutConstraint *height = [button.heightAnchor constraintEqualToConstant:kHome6PillHeight];
+        minWidth.priority = height.priority = 999;
+        [NSLayoutConstraint activateConstraints:@[minWidth, height]];
+        button.titleLabel.adjustsFontSizeToFitWidth = NO;
+        button.titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+        [button setContentCompressionResistancePriority:UILayoutPriorityDefaultHigh forAxis:UILayoutConstraintAxisHorizontal];
     }
-
-    [self activateHeaderConstraintsForLandscape:[self homeIsLandscape]];
+    self.customizeButton.accessibilityLabel = localize(@"preference.title.appicon-custom", nil);
+    self.homeEditDoneButton.accessibilityLabel = localize(@"resman.common.done", nil);
+    [self updateHomeHeaderFit];
 }
 
 // MARK: - Collection View Setup
@@ -1812,13 +1809,13 @@ static NSString *festivalGreeting(void) {
 
     self.norightCapsuleWidth = [self.norightLaunchCapsule.widthAnchor constraintEqualToConstant:kNoRightCapsuleMaxW];
     // 800 兜底:任何情况下不越出屏幕左右 16pt(可被 solver 静默让步 ⇒ 不会报冲突)
-    NSLayoutConstraint *norightCapsuleLeadGuard = [self.norightLaunchCapsule.leadingAnchor constraintGreaterThanOrEqualToAnchor:self.view.leadingAnchor constant:16];
-    NSLayoutConstraint *norightCapsuleTrailGuard = [self.norightLaunchCapsule.trailingAnchor constraintLessThanOrEqualToAnchor:self.view.trailingAnchor constant:-16];
+    NSLayoutConstraint *norightCapsuleLeadGuard = [self.norightLaunchCapsule.leadingAnchor constraintGreaterThanOrEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor constant:16];
+    NSLayoutConstraint *norightCapsuleTrailGuard = [self.norightLaunchCapsule.trailingAnchor constraintLessThanOrEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor constant:-16];
     norightCapsuleLeadGuard.priority = 800;
     norightCapsuleTrailGuard.priority = 800;
     [NSLayoutConstraint activateConstraints:@[
         [self.norightLaunchCapsule.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-8],
-        [self.norightLaunchCapsule.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
+        [self.norightLaunchCapsule.centerXAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.centerXAnchor],
         [self.norightLaunchCapsule.heightAnchor constraintEqualToConstant:kNoRightCapsuleHeight],
         self.norightCapsuleWidth,
         norightCapsuleLeadGuard, norightCapsuleTrailGuard,
@@ -1828,7 +1825,7 @@ static NSString *festivalGreeting(void) {
 // MARK: - ★ [TOPBAR2] 顶栏动作 pill(创建 / 刷新 / 点击转发)
 
 /// ★ [TOPBAR2] 顶栏动作 pill:观感沿用「⚙自定义」玻璃胶囊(字体 10 / 高 24 / 圆角 pill)。
-///   宽度一律由内容决定(无固定宽约束)；竖屏窄时由 norightApplyTopBarPillTitlesForLandscape: 只留图标。
+///   Action titles are fitted by updateHomeHeaderFit using the container safe width.
 - (UIButton *)topbarActionPillWithTitle:(NSString *)title
                                    icon:(NSString *)iconName
                                  action:(TopBar2PillAction)action {
@@ -1865,32 +1862,68 @@ static NSString *festivalGreeting(void) {
 
 /// ★ [TOPBAR2] 竖屏窄 ⇒ 三个动作 pill 只留图标;横屏宽 ⇒ 图标 + 小字。
 ///   只切 title 文案，不动任何约束/尺寸常量 ⇒ 不产生约束冲突，也不涉及 frame 硬摆。
-- (void)norightApplyTopBarPillTitlesForLandscape:(BOOL)landscape {
-    [self.topbarExecuteJarPill setTitle:(landscape ? localize(@"i18n_str_414", nil) : @"") forState:UIControlStateNormal];
-    [self.topbarVersionPickerPill setTitle:(landscape ? localize(@"i18n_str_38", nil) : @"") forState:UIControlStateNormal];
-    [self norightRefreshDownloadCenterPill];
+- (CGFloat)fitWidthForHomeButton:(UIButton *)button title:(NSString *)title {
+    CGFloat text = [title sizeWithAttributes:@{NSFontAttributeName: button.titleLabel.font}].width;
+    return MAX(44.0, ceil(text + button.currentImage.size.width + 24.0));
 }
 
-/// ★ [TOPBAR2] 下载中心 pill 文案 = 入口名(横屏) + 百分比/状态(有任务时)。
-///   百分比/角标数值全部来自右栏 updateDownloadCenterButton 的广播，本页只做展示。
+- (void)updateHomeHeaderFit {
+    if (!self.headerRows) return;
+    CGFloat safeWidth = CGRectGetWidth(self.view.bounds) - self.view.safeAreaInsets.left - self.view.safeAreaInsets.right;
+    if (safeWidth <= 0) return;
+    CGFloat width = MAX(0, safeWidth - 2 * kHome6HeaderPadH);
+    NSString *custom = [@" " stringByAppendingString:localize(@"preference.title.appicon-custom", nil)];
+    NSString *jar = localize(@"i18n_str_414", nil);
+    NSString *version = localize(@"i18n_str_38", nil);
+    NSString *downloads = localize(@"i18n_str_136", nil);
+    NSString *progress = self.topbarDownloadActive ? (self.topbarDownloadProgressText ?: @"") : @"";
+    NSString *downloadTitle = progress.length ? [downloads stringByAppendingFormat:@" %@", progress] : downloads;
+    NSArray<UIButton *> *buttons = @[self.topbarExecuteJarPill, self.topbarVersionPickerPill, self.topbarDownloadCenterPill];
+    NSArray<NSString *> *titles = @[jar, version, downloadTitle];
+    CGFloat required = MAX(64.0, self.headerTitleLabel.intrinsicContentSize.width) +
+                       self.norightJITPill.intrinsicContentSize.width +
+                       [self fitWidthForHomeButton:self.customizeButton title:custom] + 5 * kTopBar2PillGap;
+    for (NSUInteger i = 0; i < buttons.count; i++) required += [self fitWidthForHomeButton:buttons[i] title:titles[i]];
+    BOOL twoRows = self.homeEditing || PLAirHomeUsesTwoRows(width, MAX(560.0, required));
+    if (self.headerUsesTwoRows != twoRows) {
+        [self.headerActionRow removeFromSuperview];
+        if (twoRows) [self.headerRows addArrangedSubview:self.headerActionRow];
+        else [self.headerPrimaryRow insertArrangedSubview:self.headerActionRow atIndex:2];
+        self.headerActionRow.distribution = twoRows ? UIStackViewDistributionFillEqually : UIStackViewDistributionFill;
+        self.headerUsesTwoRows = twoRows;
+    }
+    CGFloat rowHeight = kHome6HeaderHeight + ((twoRows && !self.homeEditing) ? kHome6PillHeight + 4 : 0);
+    if (self.headerHeightConstraint.constant != rowHeight) self.headerHeightConstraint.constant = rowHeight;
+    NSString *customTitle = twoRows ? @"" : custom;
+    if (![self.customizeButton.currentTitle isEqualToString:customTitle])
+        [self.customizeButton setTitle:customTitle forState:UIControlStateNormal];
+    CGFloat actionWidth = (width - 2 * kTopBar2PillGap) / 3.0;
+    for (NSUInteger i = 0; i < buttons.count; i++) {
+        UIButton *button = buttons[i];
+        NSString *title = titles[i];
+        if (twoRows && [self fitWidthForHomeButton:button title:title] > actionWidth) {
+            // Prefer the action's name over a cramped name + progress; VoiceOver still gets progress.
+            title = i == 2 && [self fitWidthForHomeButton:button title:downloads] <= actionWidth ? downloads : @"";
+        }
+        if (![button.currentTitle isEqualToString:title]) [button setTitle:title forState:UIControlStateNormal];
+    }
+    self.topbarExecuteJarPill.accessibilityLabel = jar;
+    self.topbarVersionPickerPill.accessibilityLabel = version;
+    self.topbarDownloadCenterPill.accessibilityLabel = downloads;
+    self.topbarDownloadCenterPill.accessibilityValue = progress;
+    self.lastHeaderSafeWidth = safeWidth;
+    if (self.norightCapsuleWidth) {
+        CGFloat launchWidth = PLAirHomeLaunchWidth(safeWidth);
+        if (self.norightCapsuleWidth.constant != launchWidth) self.norightCapsuleWidth.constant = launchWidth;
+    }
+}
+
 - (void)norightRefreshDownloadCenterPill {
     if (!self.topbarDownloadCenterPill) return;
-    BOOL landscape = [self homeIsLandscape];
-    NSString *progress = self.topbarDownloadActive ? (self.topbarDownloadProgressText ?: @"") : @"";
-    NSString *title;
-    if (landscape) {
-        title = localize(@"i18n_str_136", nil);
-        if (progress.length > 0) title = [title stringByAppendingFormat:@" %@", progress];
-    } else {
-        title = progress;   // 竖屏:图标 + 百分比/状态(无任务 ⇒ 纯图标)
-    }
-    [self.topbarDownloadCenterPill setTitle:title forState:UIControlStateNormal];
-
     NSString *badge = self.topbarDownloadBadgeText ?: @"";
     self.topbarDownloadBadgeLabel.text = badge;
-    self.topbarDownloadBadgeLabel.hidden = (badge.length == 0);
-    // ★ [EDITMODE] 编辑模式顶栏 pill 已隐藏 ⇒ 角标不能单独飘出来。
-    if (self.homeEditing) self.topbarDownloadBadgeLabel.hidden = YES;
+    self.topbarDownloadBadgeLabel.hidden = self.homeEditing || (badge.length == 0);
+    [self updateHomeHeaderFit];
 }
 
 /// ★ [SIZE4] 1×1 名义高度(按类型;与尺寸档位无关)。
@@ -2473,10 +2506,9 @@ static NSString *festivalGreeting(void) {
 ///   只切 hidden,不动任何约束/几何 ⇒ 横竖屏都安全。
 - (void)homeEditSetHeaderChromeHidden:(BOOL)hidden {
     self.norightJITPill.hidden = hidden;
-    self.topbarExecuteJarPill.hidden = hidden;
-    self.topbarVersionPickerPill.hidden = hidden;
-    self.topbarDownloadCenterPill.hidden = hidden;
+    self.headerActionRow.hidden = hidden;
     self.topbarDownloadBadgeLabel.hidden = (hidden ? YES : (self.topbarDownloadBadgeText.length == 0));
+    [self updateHomeHeaderFit];
 }
 
 /// ★ [EDITMODE] 「✓ 完成」= 退出编辑模式(并再写一次盘,幂等)。
@@ -3178,16 +3210,10 @@ static NSString *festivalGreeting(void) {
 }
 
 /// ★ [HOME6] 激活 / 停用两套头部约束集(横屏激活横屏那套、竖屏激活竖屏那套,先停另一套)。
-- (void)activateHeaderConstraintsForLandscape:(BOOL)landscape {
-    NSArray<NSLayoutConstraint *> *p = self.headerPortraitConstraints ?: @[];
-    NSArray<NSLayoutConstraint *> *l = self.headerLandscapeConstraints ?: @[];
-    if (landscape) {
-        [NSLayoutConstraint deactivateConstraints:p];
-        [NSLayoutConstraint activateConstraints:l];
-    } else {
-        [NSLayoutConstraint deactivateConstraints:l];
-        [NSLayoutConstraint activateConstraints:p];
-    }
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    CGFloat safeWidth = CGRectGetWidth(self.view.bounds) - self.view.safeAreaInsets.left - self.view.safeAreaInsets.right;
+    if (fabs(safeWidth - self.lastHeaderSafeWidth) > 0.5) [self updateHomeHeaderFit];
 }
 
 /// ★ [HOME6] 按「实时」安全区重排:横屏岛侧(≈59)让开、另一侧贴边(0);底部 Home 条 / 标签栏。
@@ -3214,16 +3240,7 @@ static NSString *festivalGreeting(void) {
 
     // ★ [NORIGHT] 底部启动胶囊宽度:竖屏接近满宽、横屏收到 320(紧凑胶囊,不拉成整条)。
     //   只用一条**等宽**约束的 constant 表达 ⇒ 同一个属性只有一条约束(无双钉)。
-    if (self.norightCapsuleWidth) {
-        CGFloat avail = self.view.bounds.size.width - 32.0;
-        if (avail <= 0) avail = kNoRightCapsuleMaxW;
-        self.norightCapsuleWidth.constant = MIN(avail, kNoRightCapsuleMaxW);
-    }
-
-    [self activateHeaderConstraintsForLandscape:[self homeIsLandscape]];
-
-    // ★ [TOPBAR2] 朝向变了 ⇒ 顶栏动作 pill 在「图标-only(竖屏)/ 图标+小字(横屏)」之间切文案
-    [self norightApplyTopBarPillTitlesForLandscape:[self homeIsLandscape]];
+    [self updateHomeHeaderFit];
     if (self.topbarExecuteJarPill) {   // 顶栏 pill 一定在(防御:安全区回调早于 setupHeader 时也不会崩)
         for (UIButton *p in @[self.topbarExecuteJarPill, self.topbarVersionPickerPill, self.topbarDownloadCenterPill]) {
             // ★ [GLASS-LIQUID] 系统材质路径不自绘;自绘路径才刷新描边/白底

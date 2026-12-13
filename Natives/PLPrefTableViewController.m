@@ -1,7 +1,9 @@
 #import <Foundation/Foundation.h>
+#import <math.h>
 #import <objc/runtime.h>
 
 #import "DBNumberedSlider.h"
+#import "PLAirLayoutPolicy.h"
 #import "LauncherNavigationController.h"
 #import "LauncherMenuViewController.h"
 #import "LauncherPreferences.h"
@@ -11,6 +13,26 @@
 
 #import "ios_uikit_bridge.h"
 #import "utils.h"
+
+// UIKit may create a reused cell at its old width. Resize only the flexible
+// accessories, before UIKit positions the labels; switches keep their native size.
+@interface PLAirPreferenceCell : UITableViewCell
+@end
+
+@implementation PLAirPreferenceCell
+- (void)layoutSubviews {
+    UIView *accessory = self.accessoryView;
+    if ([accessory isKindOfClass:[UITextField class]] || [accessory isKindOfClass:[DBNumberedSlider class]]) {
+        CGFloat width = PLAirPreferenceAccessoryWidth(CGRectGetWidth(self.bounds));
+        if (fabs(CGRectGetWidth(accessory.bounds) - width) > 0.5) {
+            CGRect frame = accessory.frame;
+            frame.size.width = width;
+            accessory.frame = frame;
+        }
+    }
+    [super layoutSubviews];
+}
+@end
 
 @interface PLPrefTableViewController()<UIContextMenuInteractionDelegate>{
     NSString *_currentSearchText;
@@ -37,6 +59,8 @@
 
     self.tableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStyleInsetGrouped];
     self.tableView.keyboardDismissMode = UIScrollViewKeyboardDismissModeInteractive;
+    self.tableView.rowHeight = UITableViewAutomaticDimension;
+    self.tableView.estimatedRowHeight = 56;
     if (self.prefSections) {
         self.prefSectionsVisibility = [[NSMutableArray<NSNumber *> alloc] initWithCapacity:self.prefSections.count];
         for (int i = 0; i < self.prefSections.count; i++) {
@@ -183,9 +207,14 @@
         NSString *cellID = @"searchResultCell";
         UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:cellID];
         if (cell == nil) {
-            cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:cellID];
-            cell.textLabel.adjustsFontSizeToFitWidth = YES;
+            cell = [[PLAirPreferenceCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:cellID];
+            cell.textLabel.adjustsFontSizeToFitWidth = NO;
+            cell.textLabel.adjustsFontForContentSizeCategory = YES;
+            cell.detailTextLabel.adjustsFontForContentSizeCategory = YES;
             cell.textLabel.numberOfLines = 0;
+            cell.textLabel.lineBreakMode = NSLineBreakByWordWrapping;
+            cell.detailTextLabel.numberOfLines = 0;
+            cell.detailTextLabel.lineBreakMode = NSLineBreakByWordWrapping;
             cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
             cell.selectionStyle = UITableViewCellSelectionStyleDefault;
         }
@@ -218,8 +247,10 @@
 
     UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:cellID];
     if (cell == nil) {
-        cell = [[UITableViewCell alloc] initWithStyle:cellStyle reuseIdentifier:cellID];
-        cell.textLabel.adjustsFontSizeToFitWidth = YES;
+        cell = [[PLAirPreferenceCell alloc] initWithStyle:cellStyle reuseIdentifier:cellID];
+        cell.textLabel.adjustsFontSizeToFitWidth = NO;
+        cell.textLabel.adjustsFontForContentSizeCategory = YES;
+        cell.detailTextLabel.adjustsFontForContentSizeCategory = YES;
         cell.textLabel.numberOfLines = 0;
         cell.textLabel.lineBreakMode = NSLineBreakByWordWrapping;
         cell.detailTextLabel.numberOfLines = 0;
@@ -297,12 +328,14 @@
     self.typeTextField = ^void(UITableViewCell *cell, NSString *section, NSString *key, NSDictionary *item) {
         Class cls = item[@"customClass"];
         if (!cls) cls = UITextField.class;
-        UITextField *view = [[cls alloc] initWithFrame:CGRectMake(0, 0, cell.bounds.size.width / 2.1, cell.bounds.size.height)];
+        UITextField *view = [[cls alloc] initWithFrame:CGRectMake(0, 0, PLAirPreferenceAccessoryWidth(cell.bounds.size.width), 44)];
         [view addTarget:view action:@selector(resignFirstResponder) forControlEvents:UIControlEventEditingDidEndOnExit];
-        view.adjustsFontSizeToFitWidth = YES;
+        if (cls == UITextField.class) view.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+        view.adjustsFontForContentSizeCategory = YES;
+        view.adjustsFontSizeToFitWidth = NO;
         view.autocorrectionType = UITextAutocorrectionTypeNo;
         view.autocapitalizationType = UITextAutocapitalizationTypeNone;
-        view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleLeftMargin;
+        view.autoresizingMask = UIViewAutoresizingNone;
         //view.contentVerticalAlignment = UIControlContentVerticalAlignmentTop;
         view.delegate = weakSelf;
         //view.nonEditingLinebreakMode = NSLineBreakByCharWrapping;
@@ -328,9 +361,9 @@
     };
 
     self.typeSlider = ^void(UITableViewCell *cell, NSString *section, NSString *key, NSDictionary *item) {
-        DBNumberedSlider *view = [[DBNumberedSlider alloc] initWithFrame:CGRectMake(0, 0, cell.bounds.size.width / 2.1, cell.bounds.size.height)];
+        DBNumberedSlider *view = [[DBNumberedSlider alloc] initWithFrame:CGRectMake(0, 0, PLAirPreferenceAccessoryWidth(cell.bounds.size.width), 44)];
         [view addTarget:weakSelf action:@selector(sliderMoved:) forControlEvents:UIControlEventValueChanged];
-        view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleLeftMargin;
+        view.autoresizingMask = UIViewAutoresizingNone;
         view.minimumValue = [item[@"min"] intValue];
         view.maximumValue = [item[@"max"] intValue];
         view.continuous = YES;

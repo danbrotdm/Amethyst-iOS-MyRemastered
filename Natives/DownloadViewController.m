@@ -76,6 +76,8 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
     ModernAssetTypeModpack            // 整合包：shippingbox.fill + 粉
 };
 
+static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
+
 @interface ModernAssetCell : UITableViewCell
 @property (nonatomic, strong) UIView *contentContainer;
 @property (nonatomic, strong) UIImageView *iconView;
@@ -317,7 +319,7 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
                                  URL:iconUrl
                          placeholder:placeholder
                             fallback:fallback
-                           targetSize:CGSizeMake(26, 26)
+                           targetSize:PLCatalogIconSize()
                               options:IconLoaderOptionsDefault
                            completion:^(UIImage *image) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
@@ -656,10 +658,12 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
         self.vanillaPreinstallTask = nil;
     }
     [[NSNotificationCenter defaultCenter] removeObserver:self name:@"BackgroundUIEffectChanged" object:nil];
+    [[NSNotificationCenter defaultCenter] removeObserver:self name:UIApplicationDidBecomeActiveNotification object:nil];
 }
 
 - (void)viewDidLoad {
     [super viewDidLoad];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(retryVisibleIconsAfterForeground) name:UIApplicationDidBecomeActiveNotification object:nil];
 
     // 不设置 self.title，避免顶部导航栏出现"下载"标题黑条（参照 FCL 无 title 风格）
     self.view.backgroundColor = [UIColor clearColor];
@@ -5396,6 +5400,28 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
     [self prefetchIconsForTableView:tableView currentIndex:indexPath.row];
 }
 
+// Resume placeholders cancelled during a background/JIT transition.
+- (void)retryVisibleIconsAfterForeground {
+    if (!self.isViewLoaded || !self.view.window) return;
+    NSInteger tab = self.tabSegment.selectedSegmentIndex;
+    if (tab < 1 || tab > 6) return;
+    UITableView *table = nil;
+    switch (tab) {
+        case 1: table = self.modTableView; break;
+        case 2: table = self.shaderTableView; break;
+        case 3: table = self.resourcepackTableView; break;
+        case 4: table = self.datapackTableView; break;
+        case 5: table = self.modpackTableView; break;
+        case 6: table = self.worldTableView; break;
+    }
+    for (UITableViewCell *cell in table.visibleCells) {
+        if (![cell isKindOfClass:ModernAssetCell.class]) continue;
+        ModernAssetCell *asset = (ModernAssetCell *)cell;
+        if (asset.currentIconURL.length && (!asset.iconView.image || asset.iconView.image.isSymbolImage))
+            [asset loadIconFromURL:asset.currentIconURL placeholderType:asset.assetType];
+    }
+}
+
 /// 预取后续 cell 的图标到缓存
 /// @param tableView 当前 tableView
 /// @param currentIndex 当前显示的 cell 索引
@@ -5429,7 +5455,7 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
         }
 
         if (iconUrl && iconUrl.length > 0) {
-            [IconLoader prefetchIconWithURL:iconUrl targetSize:CGSizeMake(56, 56)];
+            [IconLoader prefetchIconWithURL:iconUrl targetSize:PLCatalogIconSize()];
         }
     }
 }

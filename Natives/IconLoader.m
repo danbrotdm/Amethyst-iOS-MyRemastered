@@ -1,415 +1,399 @@
-//
-//  IconLoader.m
-//  Amethyst
-//
-//  统一的项目图标加载器实现（参照 FCL Glide + ZL2 Coil 的最佳实践）
-//
-//  实现要点：
-//    1. 双层缓存：
-//       - 内存：NSCache（自动响应内存警告，线程安全），容量 20MB / 200 个
-//       - 磁盘：Library/Caches/IconLoader/，按 url+size 的 MD5 命名，容量上限 256MB
-//       （对应 FCL 250MB + ZL2 512MB 的折中值，移动端 256MB 更保守）
-//    2. 降采样：使用 CGImageSourceCreateThumbnailAtIndex，按目标尺寸解码
-//       （对应 ZL2 .size(pxSize)，避免按 1024x1024 原图解码后缩放显示）
-//    3. 异步解码：在 dispatch_get_global_queue 后台线程解码，主线程仅渲染
-//    4. 并发上限：dispatch_semaphore 限制最多 6 个并发下载
-//       （对应 Glide/Coil 的线程池上限，避免列表滚动时数十并发请求）
-//    5. 同 URL 去重：inFlightRequests 字典合并同 URL 的多个回调
-//       （对应 Glide 的 RequestCoordinator + Coil 的 shared flow）
-//    6. CDN 镜像：cdn.modrinth.com / edge.forgecdn.net → MCIM 镜像
-//       （经 PLMirrorCenter 统一收敛，对应 ZL2 的模组镜像方案）
-//    7. 取消机制：每个 imageView 关联一个 token，cell 复用时旧 token 失效
-//       （对应 Glide 的 clear() + ZL2 的 Compose 组合取消）
-//    8. 预取：prefetchIconWithURL: 接口，仅触发下载+缓存写入，不绑定 imageView
-//       （对应 ZL2 imageLoader.enqueue）
-//
-
 #import "IconLoader.h"
 #import "LauncherPreferences.h"
 #import "PLMirrorCenter.h"
+#import "PLIconPolicy.h"
 #import "utils.h"
 #import <CommonCrypto/CommonCrypto.h>
 #import <ImageIO/ImageIO.h>
 #import <objc/runtime.h>
+#import <math.h>
 
-/// 内存缓存上限：20MB（对应 ZL2 的 20MB 配置）
 static const NSUInteger kMemoryCacheCostLimit = 20 * 1024 * 1024;
 static const NSUInteger kMemoryCacheCountLimit = 200;
-
-/// 磁盘缓存上限：256MB（FCL 250MB 与 ZL2 512MB 的折中）
 static const unsigned long long kDiskCacheSizeLimit = 256ULL * 1024 * 1024;
-
-/// 并发下载上限（提升到 15 以加快列表图标并发加载速度）
-/// 参照 FCL Glide 的线程池上限（默认 4 个 CPU 核数，移动端列表图标场景需要更高并发）
-static const NSInteger kMaxConcurrentDownloads = 15;
-
-/// 网络请求超时（秒）—— 缩短到 8 秒，快速失败后允许其他排队请求更快获得槽位
-static const NSTimeInterval kRequestTimeout = 8.0;
-
-/// 单例实例
-static IconLoader *_sharedLoader = nil;
-
-/// 进行中的请求字典：key = cacheKey（url+size 的 MD5），value = NSMutableArray<callback-block>
-/// 用于同 URL 去重，避免重复下载（对应 Glide 的 RequestCoordinator）
-static NSMutableDictionary<NSString *, NSMutableArray<void(^)(UIImage * _Nullable)> *> *_inFlightRequests = nil;
-
-/// imageView → 当前请求的 cacheKey 关联对象 key
-/// 用于在 cell 复用时取消旧请求（对应 Glide 的 clear()）
 static const void *kIconLoaderImageViewKey = &kIconLoaderImageViewKey;
 
-#pragma mark - 内部加载上下文
+@interface PLIconBinding : NSObject
+@property (nonatomic, copy) NSString *cacheKey;
+@property (nonatomic, strong) NSUUID *token;
+@end
+@implementation PLIconBinding
+@end
+
+@interface PLIconRequest : NSObject
+@property (nonatomic, copy) NSString *cacheKey;
+@property (nonatomic, copy) NSString *url;
+@property (nonatomic, copy) NSString *originalURL;
+@property (nonatomic) CGSize targetSize;
+@property (nonatomic) CGFloat scale;
+@property (nonatomic) IconLoaderOptions options;
+@property (nonatomic, strong) NSMutableDictionary<NSUUID *, IconLoaderCompletion> *callbacks;
+@property (nonatomic) BOOL prefetchRequested;
+@property (nonatomic) BOOL triedOriginal;
+@property (nonatomic) NSUInteger diskGeneration;
+@property (nonatomic, strong) NSURLSessionDataTask *task;
+@end
+@implementation PLIconRequest
+@end
 
 @interface IconLoader ()
-/// 内存缓存
 @property (nonatomic, strong) NSCache<NSString *, UIImage *> *memoryCache;
-/// 内存缓存的 key 跟踪集合（NSCache 不暴露 count，也不支持枚举，
-/// 用独立的 NSMutableSet 跟踪当前已缓存的 key，用于 memoryCacheCount 统计）
 @property (nonatomic, strong) NSMutableSet<NSString *> *memoryCacheKeys;
-/// 并发下载信号量
-@property (nonatomic, strong) dispatch_semaphore_t downloadSemaphore;
-/// 串行队列，保护 _inFlightRequests 字典和 memoryCacheKeys 的线程安全
+// Request lifecycle is owned exclusively by syncQueue. Disk and decoding are
+// serialized separately, so neither UI nor URLSession callbacks wait on slots.
 @property (nonatomic, strong) dispatch_queue_t syncQueue;
-/// 磁盘缓存目录
+@property (nonatomic, strong) dispatch_queue_t diskQueue;
+@property (nonatomic, strong) NSMutableDictionary<NSString *, PLIconRequest *> *requests;
+@property (nonatomic, strong) NSMutableArray<PLIconRequest *> *pendingRequests;
+@property (nonatomic, strong) NSMutableSet<PLIconRequest *> *activeRequests;
 @property (nonatomic, copy) NSString *diskCacheDirectory;
-/// 是否启用 CDN 镜像替换
-@property (nonatomic, assign) BOOL mirrorEnabled;
-/// NSURLSession（使用 ephemeral 配置，避免与 AFNetworking 的 cookie 混用）
+@property (atomic) BOOL mirrorEnabled;
 @property (nonatomic, strong) NSURLSession *session;
+@property (nonatomic) BOOL suspended;
+@property (nonatomic) NSUInteger diskGeneration;
+// Owned exclusively by diskQueue.
+@property (nonatomic) BOOL diskTrimScheduled;
+- (BOOL)shouldMirrorByDefault;
+- (NSString *)cacheKeyForURL:(NSString *)url targetSize:(CGSize)size options:(IconLoaderOptions)options;
+- (NSString *)diskPathForCacheKey:(NSString *)key;
+- (UIImage *)decodeImageData:(NSData *)data targetSize:(CGSize)size scale:(CGFloat)scale options:(IconLoaderOptions)options;
+- (void)enqueueURL:(NSString *)url originalURL:(NSString *)originalURL cacheKey:(NSString *)key
+        targetSize:(CGSize)size scale:(CGFloat)scale options:(IconLoaderOptions)options
+             token:(NSUUID *)token callback:(IconLoaderCompletion)callback;
 @end
 
 @implementation IconLoader
 
-#pragma mark - 单例
-
 + (instancetype)sharedLoader {
+    static IconLoader *loader;
     static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        _sharedLoader = [[IconLoader alloc] init];
-    });
-    return _sharedLoader;
+    dispatch_once(&onceToken, ^{ loader = [[IconLoader alloc] init]; });
+    return loader;
 }
-
-// 注意：不实现 +load 方法。
-// 原因：+load 在 main() 之前执行，此时偏好设置系统（PLPreferences/LauncherPreferences）可能尚未初始化，
-// 调用 getPrefObject 可能返回 nil 或导致崩溃。改为在 init（首次 sharedLoader 调用时）惰性初始化镜像开关，
-// 此时应用已完成基本启动，偏好设置已就绪。
 
 - (instancetype)init {
     self = [super init];
     if (self) {
-        // 初始化内存缓存
         _memoryCache = [[NSCache alloc] init];
         _memoryCache.totalCostLimit = kMemoryCacheCostLimit;
         _memoryCache.countLimit = kMemoryCacheCountLimit;
-        // NSCache 在收到 UIApplicationDidReceiveMemoryWarningNotification 时会自动清空，
-        // 无需手动监听（但额外监听也无害，可加快响应）
-
-        // key 跟踪集合（用于 memoryCacheCount 统计，因为 NSCache 不暴露 count）
         _memoryCacheKeys = [NSMutableSet set];
-
-        // 并发下载信号量
-        _downloadSemaphore = dispatch_semaphore_create(kMaxConcurrentDownloads);
-
-        // 同步队列（保护 _inFlightRequests）
         _syncQueue = dispatch_queue_create("com.angelaura.iconloader.sync", DISPATCH_QUEUE_SERIAL);
-
-        // 进行中请求字典
-        _inFlightRequests = [NSMutableDictionary dictionary];
-
-        // 磁盘缓存目录
-        NSString *cachesDir = [NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES) firstObject];
+        _diskQueue = dispatch_queue_create("com.angelaura.iconloader.disk", DISPATCH_QUEUE_SERIAL);
+        _requests = [NSMutableDictionary dictionary];
+        _pendingRequests = [NSMutableArray array];
+        _activeRequests = [NSMutableSet set];
+        NSString *cachesDir = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject;
         _diskCacheDirectory = [cachesDir stringByAppendingPathComponent:@"IconLoader"];
-        [[NSFileManager defaultManager] createDirectoryAtPath:_diskCacheDirectory
-                                  withIntermediateDirectories:YES
-                                                  attributes:nil
-                                                       error:nil];
-
-        // NSURLSession（ephemeral 配置，不持久化 cookie/cache，避免与 AFNetworking 混用）
-        // 提升并发连接数到 16，加快列表页大量图标的并发加载速度
-        // 参照 FCL Glide 的磁盘缓存线程池 + 活跃请求队列，列表滚动时可能同时有 20+ 图标请求
-        NSURLSessionConfiguration *config = [NSURLSessionConfiguration ephemeralSessionConfiguration];
-        config.timeoutIntervalForRequest = kRequestTimeout;
+        NSURLSessionConfiguration *config = NSURLSessionConfiguration.ephemeralSessionConfiguration;
+        config.timeoutIntervalForRequest = 8.0;
         config.timeoutIntervalForResource = 15.0;
-        config.HTTPMaximumConnectionsPerHost = 16;
+        config.HTTPMaximumConnectionsPerHost = PLIconMaxActive;
         config.requestCachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
-        // 启用 HTTP/2 多路复用（iOS 9+ 默认支持，显式设置确保生效）
-        config.HTTPShouldUsePipelining = YES;
         _session = [NSURLSession sessionWithConfiguration:config];
-
-        // 监听内存警告：清空内存缓存
-        [[NSNotificationCenter defaultCenter] addObserver:self
-                                                 selector:@selector(handleMemoryWarning)
-                                                     name:UIApplicationDidReceiveMemoryWarningNotification
-                                                   object:nil];
-
-        // 监听应用进入后台：取消所有进行中的下载（避免后台下载被系统杀掉）
-        [[NSNotificationCenter defaultCenter] addObserver:self
-                                                 selector:@selector(handleEnterBackground)
-                                                     name:UIApplicationDidEnterBackgroundNotification
-                                                   object:nil];
-
-        // 默认根据偏好判断是否启用镜像
         _mirrorEnabled = [self shouldMirrorByDefault];
-
-        NSDebugLog(@"[IconLoader] Initialization complete, disk cache directory: %@, mirror enabled: %@", _diskCacheDirectory, _mirrorEnabled ? @"YES" : @"NO");
+        NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+        [center addObserver:self selector:@selector(handleMemoryWarning) name:UIApplicationDidReceiveMemoryWarningNotification object:nil];
+        [center addObserver:self selector:@selector(handleEnterBackground) name:UIApplicationDidEnterBackgroundNotification object:nil];
+        [center addObserver:self selector:@selector(handleEnterForeground) name:UIApplicationWillEnterForegroundNotification object:nil];
     }
     return self;
 }
 
 - (void)dealloc {
-    [[NSNotificationCenter defaultCenter] removeObserver:self];
+    [NSNotificationCenter.defaultCenter removeObserver:self];
+    [_session invalidateAndCancel];
 }
 
-#pragma mark - 公共接口：加载图标
+#pragma mark - Public loading
 
-+ (void)loadIconForImageView:(nullable UIImageView *)imageView
-                         URL:(nullable NSString *)url
-                 placeholder:(nullable UIImage *)placeholder
-                    fallback:(nullable UIImage *)fallback
-                   targetSize:(CGSize)targetSize
-                      options:(IconLoaderOptions)options
-                   completion:(nullable IconLoaderCompletion)completion {
++ (void)loadIconForImageView:(UIImageView *)imageView URL:(NSString *)url
+                 placeholder:(UIImage *)placeholder fallback:(UIImage *)fallback
+                  targetSize:(CGSize)targetSize options:(IconLoaderOptions)options
+                  completion:(IconLoaderCompletion)completion {
+    if (!NSThread.isMainThread) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self loadIconForImageView:imageView URL:url placeholder:placeholder fallback:fallback targetSize:targetSize options:options completion:completion];
+        });
+        return;
+    }
     IconLoader *loader = [self sharedLoader];
-
-    // 1. 取消该 imageView 上之前的请求（cell 复用场景）
     if (imageView) {
         [self cancelLoadingForImageView:imageView];
+        if (placeholder) imageView.image = placeholder;
     }
-
-    // 2. 设置占位图
-    if (imageView) {
-        if (placeholder) {
-            imageView.image = placeholder;
-        } else if (!imageView.image) {
-            // 无占位图且当前也无图，给一个透明背景避免残留旧图
-            imageView.image = nil;
-        }
-    }
-
-    // 3. URL 为空：直接回调 nil（让调用方显示兜底）
-    if (!url || url.length == 0) {
-        if (fallback && imageView) {
-            imageView.image = fallback;
-        }
-        if (completion) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                completion(nil);
-            });
-        }
-        return;
-    }
-
-    // 4. 应用 CDN 镜像替换
-    NSString *finalURL = url;
-    if (!(options & IconLoaderOptionsNoMirror)) {
-        finalURL = [self applyMirrorToURL:url];
-    }
-
-    // 5. 计算缓存 key
-    NSString *cacheKey = [loader cacheKeyForURL:finalURL targetSize:targetSize options:options];
-
-    // 6. 绑定 imageView 与 cacheKey（用于取消）
-    if (imageView) {
-        objc_setAssociatedObject(imageView, kIconLoaderImageViewKey, cacheKey, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
-
-    // 7. 优先命中内存缓存
-    UIImage *cached = [loader.memoryCache objectForKey:cacheKey];
-    if (cached) {
-        if (imageView) {
-            imageView.image = cached;
-        }
-        if (completion) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                completion(cached);
-            });
-        }
-        return;
-    }
-
-    // 8. 加入进行中请求字典（同 URL 去重）
-    __weak UIImageView *weakImageView = imageView;
-    void (^wrappedCallback)(UIImage * _Nullable) = ^(UIImage * _Nullable image) {
-        // 校验：cell 复用后 imageView 可能已绑定新的 cacheKey，避免旧请求覆盖新图
-        // （对应 Glide 的 clear() 后旧请求不再 set Drawable）
-        if (weakImageView) {
-            NSString *currentKey = objc_getAssociatedObject(weakImageView, kIconLoaderImageViewKey);
-            if (![currentKey isEqualToString:cacheKey]) {
-                // 该 imageView 已经发起新请求，旧回调放弃更新
-                if (completion) {
-                    dispatch_async(dispatch_get_main_queue(), ^{
-                        completion(nil);
-                    });
-                }
-                return;
-            }
-            if (image) {
-                weakImageView.image = image;
-            } else if (fallback) {
-                weakImageView.image = fallback;
-            }
-        }
-        if (completion) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                completion(image);
-            });
-        }
+    NSString *finalURL = [url isKindOfClass:NSString.class] && url.length ?
+         ((options & IconLoaderOptionsNoMirror) ? url : [self applyMirrorToURL:url]) : nil;
+    PLIconBinding *binding = [[PLIconBinding alloc] init];
+    binding.cacheKey = finalURL ? [loader cacheKeyForURL:finalURL targetSize:targetSize options:options] : nil;
+    binding.token = NSUUID.UUID;
+    BOOL hasView = imageView != nil;
+    if (hasView) objc_setAssociatedObject(imageView, kIconLoaderImageViewKey, binding, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    __weak UIImageView *weakView = imageView;
+    IconLoaderCompletion callback = ^(UIImage *image) {
+        UIImageView *view = weakView;
+        if (hasView && (!view || objc_getAssociatedObject(view, kIconLoaderImageViewKey) != binding)) return;
+        if (view && (image || fallback)) view.image = image ?: fallback;
+        if (completion) completion(image);
     };
-
-    BOOL isNewRequest = [loader addCallback:wrappedCallback forCacheKey:cacheKey];
-    if (!isNewRequest) {
-        // 已有相同 URL 的请求在进行中，回调已加入队列，等待合并返回
+    if (!finalURL.length) {
+        dispatch_async(dispatch_get_main_queue(), ^{ callback(nil); });
         return;
     }
-
-    // 9. 发起下载（后台线程）
-    // 传入原始 URL（镜像前的）用于回退重试：
-    // 如果镜像 URL 失败（HTTP 4xx/5xx、超时、Content-Type 非 image、解码失败），
-    // 会自动用原始 URL 重试一次。这是图标完全不加载的关键修复——
-    // BMCLAPI 的 MCIM 镜像路径（/mcim/modrinth/）可能不提供 cdn.modrinth.com 的
-    // 静态图标资源，导致所有镜像后的图标请求返回 404/HTML，但原始 CDN 可以正常访问。
-    [loader startDownloadForURL:finalURL
-                  originalURL:url
-                      cacheKey:cacheKey
-                     targetSize:targetSize
-                        options:options];
+    UIImage *cached = [loader.memoryCache objectForKey:binding.cacheKey];
+    if (cached) {
+        if (imageView) imageView.image = cached;
+        dispatch_async(dispatch_get_main_queue(), ^{ callback(cached); });
+        return;
+    }
+    IconLoaderCompletion subscriber = nil;
+    if (hasView || completion) subscriber = callback;
+    [loader enqueueURL:finalURL originalURL:url cacheKey:binding.cacheKey targetSize:targetSize
+                 scale:UIScreen.mainScreen.scale options:options token:binding.token callback:subscriber];
 }
 
-+ (void)loadIconForImageView:(nullable UIImageView *)imageView
-                         URL:(nullable NSString *)url
-                 placeholder:(nullable UIImage *)placeholder
-                    fallback:(nullable UIImage *)fallback
-                   targetSize:(CGSize)targetSize {
-    [self loadIconForImageView:imageView
-                           URL:url
-                   placeholder:placeholder
-                      fallback:fallback
-                     targetSize:targetSize
-                        options:IconLoaderOptionsDefault
-                     completion:nil];
++ (void)loadIconForImageView:(UIImageView *)imageView URL:(NSString *)url
+                 placeholder:(UIImage *)placeholder fallback:(UIImage *)fallback targetSize:(CGSize)targetSize {
+    [self loadIconForImageView:imageView URL:url placeholder:placeholder fallback:fallback targetSize:targetSize options:IconLoaderOptionsDefault completion:nil];
 }
-
-#pragma mark - 公共接口：预取
 
 + (void)prefetchIconWithURL:(NSString *)url targetSize:(CGSize)targetSize {
-    if (!url || url.length == 0) return;
-
-    IconLoader *loader = [self sharedLoader];
-    NSString *finalURL = [self applyMirrorToURL:url];
-    NSString *cacheKey = [loader cacheKeyForURL:finalURL targetSize:targetSize options:IconLoaderOptionsDefault];
-
-    // 内存缓存命中：无需预取
-    if ([loader.memoryCache objectForKey:cacheKey]) {
-        return;
-    }
-
-    // 磁盘缓存命中：直接加载到内存缓存
-    NSString *diskPath = [loader diskPathForCacheKey:cacheKey];
-    if ([[NSFileManager defaultManager] fileExistsAtPath:diskPath]) {
-        [loader loadDiskImageToMemoryCacheAtPath:diskPath cacheKey:cacheKey];
-        return;
-    }
-
-    // 已有相同请求在进行中：无需重复预取
-    __block BOOL alreadyInFlight = NO;
-    dispatch_sync(loader.syncQueue, ^{
-        if (_inFlightRequests[cacheKey]) {
-            alreadyInFlight = YES;
-        }
-    });
-    if (alreadyInFlight) return;
-
-    // 发起预取请求（回调为空，仅做缓存写入）
-    [loader addCallback:^(UIImage * _Nullable image) {
-        // 预取不需要更新 UI，仅依赖下载流程写入缓存
-    } forCacheKey:cacheKey];
-
-    [loader startDownloadForURL:finalURL
-                  originalURL:url
-                      cacheKey:cacheKey
-                     targetSize:targetSize
-                        options:IconLoaderOptionsDefault];
+    [self loadIconForImageView:nil URL:url placeholder:nil fallback:nil targetSize:targetSize];
 }
 
-#pragma mark - 公共接口：取消
+#pragma mark - Request scheduling (syncQueue)
+
+- (void)enqueueURL:(NSString *)url originalURL:(NSString *)originalURL cacheKey:(NSString *)key
+        targetSize:(CGSize)size scale:(CGFloat)scale options:(IconLoaderOptions)options
+             token:(NSUUID *)token callback:(IconLoaderCompletion)callback {
+    dispatch_async(self.syncQueue, ^{
+        if (self.suspended) {
+            if (callback) dispatch_async(dispatch_get_main_queue(), ^{ callback(nil); });
+            return;
+        }
+        UIImage *cached = [self.memoryCache objectForKey:key];
+        if (cached) {
+            if (callback) dispatch_async(dispatch_get_main_queue(), ^{ callback(cached); });
+            return;
+        }
+        PLIconRequest *request = self.requests[key];
+        if (!request) {
+            if (!callback && !PLIconPendingPrefetchAllowed(self.pendingRequests.count)) return;
+            request = [[PLIconRequest alloc] init];
+            request.cacheKey = key;
+            request.url = url;
+            request.originalURL = originalURL;
+            request.targetSize = size;
+            request.scale = scale;
+            request.options = options;
+            request.diskGeneration = self.diskGeneration;
+            request.callbacks = [NSMutableDictionary dictionary];
+            self.requests[key] = request;
+            [self.pendingRequests addObject:request];
+        }
+        if (callback) {
+            request.callbacks[token] = [callback copy];
+            request.task.priority = NSURLSessionTaskPriorityHigh;
+        } else {
+            request.prefetchRequested = YES;
+        }
+        [self pump];
+    });
+}
+
+- (BOOL)isCurrentRequest:(PLIconRequest *)request {
+    return self.requests[request.cacheKey] == request;
+}
+
+- (void)pump {
+    while (!self.suspended && PLIconCanStart(self.activeRequests.count) && self.pendingRequests.count) {
+        NSUInteger index = [self.pendingRequests indexOfObjectPassingTest:^BOOL(PLIconRequest *request, NSUInteger idx, BOOL *stop) {
+            return request.callbacks.count > 0;
+        }];
+        if (index == NSNotFound) index = 0;
+        PLIconRequest *request = self.pendingRequests[index];
+        [self.pendingRequests removeObjectAtIndex:index];
+        [self.activeRequests addObject:request];
+        if (request.options & IconLoaderOptionsMemoryCacheOnly) {
+            [self startNetwork:request URL:request.url];
+            continue;
+        }
+        dispatch_async(self.diskQueue, ^{
+            @autoreleasepool {
+                NSString *path = [self diskPathForCacheKey:request.cacheKey];
+                NSFileManager *fm = NSFileManager.defaultManager;
+                NSDictionary *attrs = [fm attributesOfItemAtPath:path error:nil];
+                NSData *data = PLIconAcceptDataSize(attrs.fileSize) ? [NSData dataWithContentsOfFile:path] : nil;
+                UIImage *image = [self decodeImageData:data targetSize:request.targetSize scale:request.scale options:request.options];
+                if (image) {
+                    if ([attrs.fileModificationDate timeIntervalSinceNow] < -60)
+                        [fm setAttributes:@{NSFileModificationDate: NSDate.date} ofItemAtPath:path error:nil];
+                } else if (attrs) {
+                    [fm removeItemAtPath:path error:nil];
+                }
+                dispatch_async(self.syncQueue, ^{
+                    if (![self isCurrentRequest:request] || image) {
+                        [self finishRequest:request image:image data:nil];
+                    } else {
+                        [self startNetwork:request URL:request.url];
+                    }
+                });
+            }
+        });
+    }
+}
+
+- (void)startNetwork:(PLIconRequest *)request URL:(NSString *)urlString {
+    NSURL *url = [NSURL URLWithString:urlString];
+    if (!url.host.length || ![@[@"http", @"https"] containsObject:url.scheme.lowercaseString ?: @""]) {
+        dispatch_async(self.syncQueue, ^{ [self retryOrFinish:request]; });
+        return;
+    }
+    request.task = [self.session dataTaskWithURL:url completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        dispatch_async(self.syncQueue, ^{
+            request.task = nil;
+            if (![self isCurrentRequest:request]) {
+                [self finishRequest:request image:nil data:nil];
+                return;
+            }
+            NSHTTPURLResponse *http = [response isKindOfClass:NSHTTPURLResponse.class] ? (NSHTTPURLResponse *)response : nil;
+            NSString *mime = http.MIMEType.lowercaseString;
+            BOOL acceptableType = !mime.length || [mime hasPrefix:@"image/"] || [mime isEqualToString:@"application/octet-stream"];
+            if (error || !http || !PLIconAcceptHTTPStatus(http.statusCode) || !acceptableType || !PLIconAcceptDataSize(data.length)) {
+                NSDebugLog(@"[IconLoader] Response rejected (HTTP %ld, %@)", (long)http.statusCode, error.domain ?: @"response");
+                [self retryOrFinish:request];
+                return;
+            }
+            dispatch_async(self.diskQueue, ^{
+                @autoreleasepool {
+                    UIImage *image = [self decodeImageData:data targetSize:request.targetSize scale:request.scale options:request.options];
+                    dispatch_async(self.syncQueue, ^{
+                        if (![self isCurrentRequest:request] || image)
+                            [self finishRequest:request image:image data:data];
+                        else
+                            [self retryOrFinish:request];
+                    });
+                }
+            });
+        });
+    }];
+    request.task.priority = request.callbacks.count ? NSURLSessionTaskPriorityHigh : NSURLSessionTaskPriorityLow;
+    [request.task resume];
+}
+
+- (void)retryOrFinish:(PLIconRequest *)request {
+    if (PLIconShouldFallback([self isCurrentRequest:request], request.triedOriginal,
+                             request.originalURL.length && ![request.originalURL isEqualToString:request.url])) {
+        request.triedOriginal = YES;
+        [self startNetwork:request URL:request.originalURL];
+    } else {
+        [self finishRequest:request image:nil data:nil];
+    }
+}
+
+- (void)finishRequest:(PLIconRequest *)request image:(UIImage *)image data:(NSData *)data {
+    [self.activeRequests removeObject:request];
+    if ([self isCurrentRequest:request]) {
+        [self.requests removeObjectForKey:request.cacheKey];
+        if (image) {
+            [self storeInMemoryCache:image forKey:request.cacheKey];
+            if (data && !(request.options & IconLoaderOptionsMemoryCacheOnly) && request.diskGeneration == self.diskGeneration) {
+                dispatch_async(self.diskQueue, ^{ [self writeDataToDisk:data cacheKey:request.cacheKey]; });
+            }
+        }
+        NSArray *callbacks = request.callbacks.allValues;
+        [request.callbacks removeAllObjects];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            for (IconLoaderCompletion callback in callbacks) callback(image);
+        });
+    }
+    [self pump];
+}
+
+#pragma mark - Cancellation
 
 + (void)cancelLoadingForImageView:(UIImageView *)imageView {
+    if (!NSThread.isMainThread) {
+        dispatch_async(dispatch_get_main_queue(), ^{ [self cancelLoadingForImageView:imageView]; });
+        return;
+    }
     if (!imageView) return;
-    NSString *cacheKey = objc_getAssociatedObject(imageView, kIconLoaderImageViewKey);
-    if (!cacheKey) return;
-    // 清除关联，使进行中的回调不再更新该 imageView
+    PLIconBinding *binding = objc_getAssociatedObject(imageView, kIconLoaderImageViewKey);
     objc_setAssociatedObject(imageView, kIconLoaderImageViewKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    // 注意：不主动取消下载任务本身，因为同 URL 可能有其他 imageView 在等待
-    // （对应 Glide 的 clear() 仅取消目标 ImageView 的绑定，不取消共享请求）
+    if (!binding.cacheKey) return;
+    IconLoader *loader = [self sharedLoader];
+    dispatch_async(loader.syncQueue, ^{
+        PLIconRequest *request = loader.requests[binding.cacheKey];
+        if (!request.callbacks[binding.token]) return;
+        [request.callbacks removeObjectForKey:binding.token];
+        if (!request.callbacks.count && !request.prefetchRequested) [loader cancelRequest:request];
+        [loader pump];
+    });
+}
+
+- (void)cancelRequest:(PLIconRequest *)request {
+    if (![self isCurrentRequest:request]) return;
+    [self.requests removeObjectForKey:request.cacheKey];
+    [self.pendingRequests removeObjectIdenticalTo:request];
+    [request.task cancel];
+    // Active slots remain occupied until the cancelled network/disk work returns.
+    NSArray *callbacks = request.callbacks.allValues;
+    [request.callbacks removeAllObjects];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        for (IconLoaderCompletion callback in callbacks) callback(nil);
+    });
+}
+
+- (void)cancelAllRequests {
+    for (PLIconRequest *request in self.requests.allValues) [self cancelRequest:request];
 }
 
 + (void)cancelAllLoadings {
     IconLoader *loader = [self sharedLoader];
-    dispatch_sync(loader.syncQueue, ^{
-        [_inFlightRequests removeAllObjects];
-    });
-    // 取消所有 NSURLSession 任务
-    [loader.session getTasksWithCompletionHandler:^(NSArray<NSURLSessionDataTask *> *dataTasks, NSArray<NSURLSessionUploadTask *> *uploadTasks, NSArray<NSURLSessionDownloadTask *> *downloadTasks) {
-        for (NSURLSessionTask *task in dataTasks) {
-            [task cancel];
-        }
-    }];
+    dispatch_async(loader.syncQueue, ^{ [loader cancelAllRequests]; });
 }
 
-#pragma mark - 公共接口：缓存管理
+#pragma mark - Cache management
 
 + (void)clearMemoryCache {
     IconLoader *loader = [self sharedLoader];
-    [loader clearMemoryCacheInternal];
+    dispatch_async(loader.syncQueue, ^{
+        [loader.memoryCache removeAllObjects];
+        [loader.memoryCacheKeys removeAllObjects];
+    });
 }
 
-+ (void)clearDiskCacheWithCompletion:(nullable dispatch_block_t)completion {
++ (void)clearDiskCacheWithCompletion:(dispatch_block_t)completion {
     IconLoader *loader = [self sharedLoader];
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        NSFileManager *fm = [NSFileManager defaultManager];
-        NSError *error;
-        if ([fm fileExistsAtPath:loader.diskCacheDirectory]) {
-            [fm removeItemAtPath:loader.diskCacheDirectory error:&error];
-            if (error) {
-                NSDebugLog(@"[IconLoader] Failed to clear disk cache: %@", error);
-            } else {
-                // 重新创建空目录
-                [fm createDirectoryAtPath:loader.diskCacheDirectory
-                      withIntermediateDirectories:YES
-                                      attributes:nil
-                                           error:nil];
-            }
-        }
-        if (completion) {
-            dispatch_async(dispatch_get_main_queue(), completion);
-        }
+    dispatch_async(loader.syncQueue, ^{
+        loader.diskGeneration++;
+        dispatch_async(loader.diskQueue, ^{
+            NSFileManager *fm = NSFileManager.defaultManager;
+            [fm removeItemAtPath:loader.diskCacheDirectory error:nil];
+            [fm createDirectoryAtPath:loader.diskCacheDirectory withIntermediateDirectories:YES attributes:nil error:nil];
+            if (completion) dispatch_async(dispatch_get_main_queue(), completion);
+        });
     });
 }
 
 + (unsigned long long)diskCacheSize {
     IconLoader *loader = [self sharedLoader];
-    NSFileManager *fm = [NSFileManager defaultManager];
-    unsigned long long totalSize = 0;
-    NSDirectoryEnumerator *enumerator = [fm enumeratorAtPath:loader.diskCacheDirectory];
-    NSString *fileName;
-    while ((fileName = [enumerator nextObject])) {
-        NSString *filePath = [loader.diskCacheDirectory stringByAppendingPathComponent:fileName];
-        NSDictionary *attrs = [fm attributesOfItemAtPath:filePath error:nil];
-        if (attrs) {
-            totalSize += [attrs fileSize];
+    __block unsigned long long total = 0;
+    dispatch_sync(loader.diskQueue, ^{
+        NSFileManager *fm = NSFileManager.defaultManager;
+        for (NSString *name in [fm enumeratorAtPath:loader.diskCacheDirectory]) {
+            NSDictionary *attrs = [fm attributesOfItemAtPath:[loader.diskCacheDirectory stringByAppendingPathComponent:name] error:nil];
+            if ([attrs.fileType isEqualToString:NSFileTypeRegular]) total += attrs.fileSize;
         }
-    }
-    return totalSize;
+    });
+    return total;
 }
 
 + (NSUInteger)memoryCacheCount {
     IconLoader *loader = [self sharedLoader];
-    // NSCache 不暴露 count 属性，也不支持 enumerateKeysAndObjectsUsingBlock:（这是 NSDictionary 的方法）。
-    // 用独立的 memoryCacheKeys 集合来统计当前已缓存的条目数。
-    // 注：NSCache 可能在内存压力下静默驱逐条目而不通知，此时 memoryCacheKeys 可能略多于实际缓存数，
-    // 但此方法仅用于设置页统计显示，非热点路径，轻微高估可接受。
-    __block NSUInteger count = 0;
+    __block NSUInteger count;
     dispatch_sync(loader.syncQueue, ^{
+        [loader pruneMemoryKeys];
         count = loader.memoryCacheKeys.count;
     });
     return count;
@@ -509,310 +493,45 @@ static const void *kIconLoaderImageViewKey = &kIconLoaderImageViewKey;
             result[12], result[13], result[14], result[15]];
 }
 
-#pragma mark - 内部：进行中请求管理（同 URL 去重）
 
-/// 添加回调到进行中请求字典
-/// @return YES 表示这是该 URL 的第一个请求（需要发起下载），NO 表示已有请求在进行中（仅合并回调）
-- (BOOL)addCallback:(void(^)(UIImage * _Nullable))callback forCacheKey:(NSString *)cacheKey {
-    __block BOOL isNew = NO;
-    dispatch_sync(self.syncQueue, ^{
-        NSMutableArray *callbacks = _inFlightRequests[cacheKey];
-        if (!callbacks) {
-            callbacks = [NSMutableArray array];
-            _inFlightRequests[cacheKey] = callbacks;
-            isNew = YES;
-        }
-        if (callback) {
-            [callbacks addObject:[callback copy]];
-        }
-    });
-    return isNew;
-}
+#pragma mark - Disk and decode (diskQueue)
 
-/// 移除并取出该 cacheKey 的所有回调
-- (NSArray<void(^)(UIImage * _Nullable)> *)popCallbacksForCacheKey:(NSString *)cacheKey {
-    __block NSArray *result = nil;
-    dispatch_sync(self.syncQueue, ^{
-        result = [_inFlightRequests[cacheKey] copy];
-        [_inFlightRequests removeObjectForKey:cacheKey];
-    });
-    return result;
-}
-
-#pragma mark - 内部：下载与解码
-
-- (void)startDownloadForURL:(NSString *)urlString
-               originalURL:(NSString *)originalURLString
-                   cacheKey:(NSString *)cacheKey
-                 targetSize:(CGSize)targetSize
-                    options:(IconLoaderOptions)options {
-    NSURL *url = [NSURL URLWithString:urlString];
-    if (!url) {
-        [self completeRequestWithCacheKey:cacheKey image:nil];
-        return;
-    }
-
-    // 优先检查磁盘缓存（在后台线程）
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        NSString *diskPath = [self diskPathForCacheKey:cacheKey];
-        if ([[NSFileManager defaultManager] fileExistsAtPath:diskPath]) {
-            // 磁盘缓存命中：加载到内存并返回
-            UIImage *image = [self loadDiskImageToMemoryCacheAtPath:diskPath cacheKey:cacheKey];
-            if (image) {
-                [self completeRequestWithCacheKey:cacheKey image:image];
-                return;
-            }
-            // 磁盘缓存文件损坏：删除后继续走网络下载
-            [[NSFileManager defaultManager] removeItemAtPath:diskPath error:nil];
-        }
-
-        // 网络下载（传入原始 URL 用于镜像失败时回退重试）
-        [self downloadFromURL:url
-                originalURLString:originalURLString
-                      cacheKey:cacheKey
-                     targetSize:targetSize
-                        options:options];
-    });
-}
-
-/// 从磁盘加载图像到内存缓存
-- (nullable UIImage *)loadDiskImageToMemoryCacheAtPath:(NSString *)path cacheKey:(NSString *)cacheKey {
-    NSData *data = [NSData dataWithContentsOfFile:path options:NSDataReadingMappedIfSafe error:nil];
-    if (!data) return nil;
-    UIImage *image = [UIImage imageWithData:data];
-    if (image) {
-        [self storeInMemoryCache:image forKey:cacheKey];
-    }
+- (UIImage *)decodeImageData:(NSData *)data targetSize:(CGSize)size scale:(CGFloat)scale options:(IconLoaderOptions)options {
+    if (!PLIconAcceptDataSize(data.length)) return nil;
+    if ((options & IconLoaderOptionsNoDownsample) || CGSizeEqualToSize(size, CGSizeZero)) return [UIImage imageWithData:data];
+    CGFloat pixels = MAX(size.width, size.height) * scale * 1.1;
+    if (!isfinite(pixels) || pixels <= 0) return nil;
+    NSInteger maxPixels = (NSInteger)ceil(MIN(pixels, 4096));
+    NSDictionary *sourceOptions = @{(id)kCGImageSourceShouldCache: @NO};
+    CGImageSourceRef source = CGImageSourceCreateWithData((__bridge CFDataRef)data, (__bridge CFDictionaryRef)sourceOptions);
+    if (!source) return nil;
+    NSDictionary *thumbnailOptions = @{
+        (id)kCGImageSourceCreateThumbnailFromImageAlways: @YES,
+        (id)kCGImageSourceShouldCacheImmediately: @YES,
+        (id)kCGImageSourceCreateThumbnailWithTransform: @YES,
+        (id)kCGImageSourceThumbnailMaxPixelSize: @(maxPixels)
+    };
+    CGImageRef thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, (__bridge CFDictionaryRef)thumbnailOptions);
+    CFRelease(source);
+    if (!thumbnail) return nil;
+    UIImage *image = [UIImage imageWithCGImage:thumbnail scale:scale orientation:UIImageOrientationUp];
+    CGImageRelease(thumbnail);
     return image;
 }
 
-- (void)downloadFromURL:(NSURL *)url
-       originalURLString:(NSString *)originalURLString
-               cacheKey:(NSString *)cacheKey
-             targetSize:(CGSize)targetSize
-                options:(IconLoaderOptions)options {
-    // 信号量限流：等待可用槽位（对应 Glide 的线程池上限）
-    dispatch_semaphore_wait(self.downloadSemaphore, DISPATCH_TIME_FOREVER);
-
-    __weak typeof(self) weakSelf = self;
-    NSURLSessionDataTask *task = [self.session dataTaskWithURL:url completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
-        __strong typeof(weakSelf) strongSelf = weakSelf;
-        if (!strongSelf) {
-            // 防御性写法：单例不会触发，但仍释放信号量避免泄漏
-            dispatch_semaphore_signal(weakSelf.downloadSemaphore);
-            return;
-        }
-
-        // 释放信号量槽位
-        dispatch_semaphore_signal(strongSelf.downloadSemaphore);
-
-        // ── HTTP 响应校验（关键修复：防止 404/HTML 错误页被当作图片数据）──
-        //
-        // 之前的 bug：完全没有校验 statusCode 和 Content-Type，
-        // 镜像 URL 返回 404 时 error 为 nil、data 非空（HTML 错误页），
-        // 三条 if 判断全部不命中，HTML 被送进解码器，
-        // CGImageSourceCreateWithData 失败返回 nil，静默吞掉，
-        // 最终只剩 fallback 拼图占位图标。
-        NSInteger statusCode = 0;
-        NSString *contentType = nil;
-        if ([response isKindOfClass:[NSHTTPURLResponse class]]) {
-            NSHTTPURLResponse *httpResponse = (NSHTTPURLResponse *)response;
-            statusCode = httpResponse.statusCode;
-            contentType = httpResponse.allHeaderFields[@"Content-Type"];
-        }
-
-        BOOL isNetworkError = (error != nil);
-        BOOL isEmptyData = (!data || data.length == 0);
-        BOOL isHTTPError = (statusCode >= 400);
-        BOOL isNonImageContentType = NO;
-        if (contentType && contentType.length > 0) {
-            NSString *lowerCT = [contentType lowercaseString];
-            // 严格的 Content-Type 校验：只接受 image/* 类型
-            // HTML 错误页的 Content-Type 通常是 text/html，应被拒绝
-            if (![lowerCT hasPrefix:@"image/"]) {
-                isNonImageContentType = YES;
-            }
-        }
-
-        BOOL shouldFallbackToOriginal = NO;
-
-        if (isNetworkError) {
-            NSLog(@"[IconLoader] Network error: %@ - %@", url, error.localizedDescription);
-            shouldFallbackToOriginal = YES;
-        } else if (isEmptyData) {
-            NSLog(@"[IconLoader] Response data is empty: %@ (HTTP %ld)", url, (long)statusCode);
-            shouldFallbackToOriginal = YES;
-        } else if (isHTTPError) {
-            NSLog(@"[IconLoader] HTTP error: %@ (status=%ld, Content-Type=%@)", url, (long)statusCode, contentType);
-            shouldFallbackToOriginal = YES;
-        } else if (isNonImageContentType) {
-            NSLog(@"[IconLoader] Content-Type is not image: %@ (Content-Type=%@)", url, contentType);
-            shouldFallbackToOriginal = YES;
-        }
-
-        // ── 镜像失败回退到原始 URL 重试（关键修复）──
-        //
-        // 如果当前请求使用的是镜像 URL（与原始 URL 不同）且失败了，
-        // 自动用原始 URL 重试一次。这是图标完全不加载的核心修复——
-        // BMCLAPI 的 MCIM 镜像路径（/mcim/modrinth/）可能不提供 cdn.modrinth.com 的
-        // 静态图标资源，但原始 CDN 可以正常访问。
-        //
-        // 即使在"中国大陆"环境下，cdn.modrinth.com 和 edge.forgecdn.net 的
-        // 小图标资源通常也能正常访问（延迟稍高但不会失败），因此回退到原始 URL 是安全的。
-        if (shouldFallbackToOriginal && originalURLString && originalURLString.length > 0) {
-            NSString *currentURLString = url.absoluteString;
-            // 仅当当前 URL 与原始 URL 不同时才回退（避免无限重试）
-            if (![currentURLString isEqualToString:originalURLString]) {
-                NSLog(@"[IconLoader] Falling back to original URL: %@", originalURLString);
-                NSURL *originalURL = [NSURL URLWithString:originalURLString];
-                if (originalURL) {
-                    // 递归调用自身，但传入 nil 作为 originalURLString 防止再次回退
-                    [strongSelf downloadFromURL:originalURL
-                              originalURLString:nil
-                                      cacheKey:cacheKey
-                                     targetSize:targetSize
-                                        options:options];
-                    return;
-                }
-            }
-        }
-
-        if (shouldFallbackToOriginal) {
-            // 所有重试都已穷尽，最终失败
-            NSLog(@"[IconLoader] Icon loading ultimately failed (all URLs unavailable): %@", url);
-            [strongSelf completeRequestWithCacheKey:cacheKey image:nil];
-            return;
-        }
-
-        // ── 后台线程解码 + 降采样 ──
-        dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-            UIImage *decodedImage = [strongSelf decodeImageData:data
-                                                     targetSize:targetSize
-                                                        options:options];
-            if (decodedImage) {
-                // 写入双层缓存
-                [strongSelf storeInMemoryCache:decodedImage forKey:cacheKey];
-
-                // 写入磁盘缓存（除非指定 MemoryCacheOnly）
-                if (!(options & IconLoaderOptionsMemoryCacheOnly)) {
-                    [strongSelf writeDataToDisk:data cacheKey:cacheKey];
-                }
-            } else {
-                // 解码失败：可能是数据损坏或非图片数据伪装成 image Content-Type
-                // 尝试回退到原始 URL（如果尚未回退过）
-                NSLog(@"[IconLoader] Image decoding failed, data may be corrupted or not an image: %@ (data.length=%lu)", url, (unsigned long)data.length);
-                if (originalURLString && originalURLString.length > 0) {
-                    NSString *currentURLString = url.absoluteString;
-                    if (![currentURLString isEqualToString:originalURLString]) {
-                        NSLog(@"[IconLoader] Decode failure, falling back to original URL: %@", originalURLString);
-                        NSURL *originalURL = [NSURL URLWithString:originalURLString];
-                        if (originalURL) {
-                            [strongSelf downloadFromURL:originalURL
-                                      originalURLString:nil
-                                              cacheKey:cacheKey
-                                             targetSize:targetSize
-                                                options:options];
-                            return;
-                        }
-                    }
-                }
-            }
-            [strongSelf completeRequestWithCacheKey:cacheKey image:decodedImage];
-        });
-    }];
-    [task resume];
-}
-
-#pragma mark - 内部：降采样解码（对应 ZL2 .size(pxSize)）
-
-/// 解码图像数据，按目标尺寸降采样
-/// 使用 CGImageSourceCreateThumbnailAtIndex 实现按需解码，避免加载完整原图到内存
-- (nullable UIImage *)decodeImageData:(NSData *)data
-                           targetSize:(CGSize)targetSize
-                              options:(IconLoaderOptions)options {
-    if (!data || data.length == 0) return nil;
-
-    // 跳过降采样：直接解码原图
-    if (options & IconLoaderOptionsNoDownsample || CGSizeEqualToSize(targetSize, CGSizeZero)) {
-        UIImage *directImage = [UIImage imageWithData:data];
-        if (!directImage) {
-            NSLog(@"[IconLoader] decodeImageData: UIImage imageWithData: returned nil (data.length=%lu)", (unsigned long)data.length);
-        }
-        return directImage;
-    }
-
-    CGImageSourceRef source = CGImageSourceCreateWithData((__bridge CFDataRef)data, nil);
-    if (!source) {
-        NSLog(@"[IconLoader] decodeImageData: CGImageSourceCreateWithData failed (data.length=%lu)", (unsigned long)data.length);
-        return nil;
-    }
-
-    CFIndex imageCount = CGImageSourceGetCount(source);
-    if (imageCount == 0) {
-        NSLog(@"[IconLoader] decodeImageData: CGImageSourceGetCount returned 0 (data.length=%lu)", (unsigned long)data.length);
-        CFRelease(source);
-        return nil;
-    }
-
-    // 计算目标尺寸（考虑屏幕 scale）
-    CGFloat scale = [UIScreen mainScreen].scale;
-    NSInteger maxPixelSize = MAX(targetSize.width, targetSize.height) * scale;
-    // 给一点余量，避免缩放后模糊（对应 Coil 的 1.1x 容差）
-    maxPixelSize = (NSInteger)(maxPixelSize * 1.1);
-
-    NSDictionary *optionsDict = @{
-        (id)kCGImageSourceCreateThumbnailFromImageAlways: @YES,
-        (id)kCGImageSourceShouldCache: @YES,                    // 解码后立即缓存到内存
-        (id)kCGImageSourceShouldCacheImmediately: @YES,         // 强制立即解码（避免延迟解码卡顿）
-        (id)kCGImageSourceCreateThumbnailWithTransform: @YES,   // 应用 EXIF 方向
-        (id)kCGImageSourceThumbnailMaxPixelSize: @(maxPixelSize)
-    };
-
-    CGImageRef thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, (__bridge CFDictionaryRef)optionsDict);
-    CFRelease(source);
-
-    if (!thumbnail) {
-        // 降采样失败，退回直接解码（可能数据本身没问题但 thumbnail 创建失败）
-        UIImage *fallbackImage = [UIImage imageWithData:data];
-        if (!fallbackImage) {
-            NSLog(@"[IconLoader] decodeImageData: both downsampling and direct decode failed (data.length=%lu)", (unsigned long)data.length);
-        }
-        return fallbackImage;
-    }
-
-    UIImage *result = [UIImage imageWithCGImage:thumbnail scale:scale orientation:UIImageOrientationUp];
-    CGImageRelease(thumbnail);
-
-    return result;
-}
-
-#pragma mark - 内部：完成请求分发
-
-- (void)completeRequestWithCacheKey:(NSString *)cacheKey image:(nullable UIImage *)image {
-    NSArray<void(^)(UIImage * _Nullable)> *callbacks = [self popCallbacksForCacheKey:cacheKey];
-    if (!callbacks || callbacks.count == 0) return;
-    for (void(^cb)(UIImage * _Nullable) in callbacks) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            cb(image);
+- (void)writeDataToDisk:(NSData *)data cacheKey:(NSString *)key {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    [fm createDirectoryAtPath:self.diskCacheDirectory withIntermediateDirectories:YES attributes:nil error:nil];
+    if (![data writeToFile:[self diskPathForCacheKey:key] atomically:YES]) return;
+    if (!self.diskTrimScheduled) {
+        self.diskTrimScheduled = YES;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), self.diskQueue, ^{
+            self.diskTrimScheduled = NO;
+            [self trimDiskCacheIfNeeded];
         });
     }
 }
 
-#pragma mark - 内部：磁盘缓存写入与 LRU 清理
-
-- (void)writeDataToDisk:(NSData *)data cacheKey:(NSString *)cacheKey {
-    if (!data || data.length == 0) return;
-
-    NSString *path = [self diskPathForCacheKey:cacheKey];
-    [data writeToFile:path atomically:YES];
-
-    // 异步触发 LRU 清理（避免每次写入都同步检查）
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW, 0), ^{
-        [self trimDiskCacheIfNeeded];
-    });
-}
-
-/// LRU 清理：当磁盘缓存总大小超过上限时，按最后访问时间删除最旧的文件
 - (void)trimDiskCacheIfNeeded {
     NSFileManager *fm = [NSFileManager defaultManager];
     unsigned long long totalSize = 0;
@@ -823,7 +542,7 @@ static const void *kIconLoaderImageViewKey = &kIconLoaderImageViewKey;
     while ((fileName = [enumerator nextObject])) {
         NSString *filePath = [self.diskCacheDirectory stringByAppendingPathComponent:fileName];
         NSDictionary *attrs = [fm attributesOfItemAtPath:filePath error:nil];
-        if (!attrs) continue;
+        if (![attrs.fileType isEqualToString:NSFileTypeRegular]) continue;
         unsigned long long fileSize = [attrs fileSize];
         NSDate *modDate = attrs[NSFileModificationDate] ?: [NSDate distantPast];
         totalSize += fileSize;
@@ -847,47 +566,42 @@ static const void *kIconLoaderImageViewKey = &kIconLoaderImageViewKey;
         if (totalSize <= targetSize) break;
         NSString *path = entry[@"path"];
         unsigned long long size = [entry[@"size"] unsignedLongLongValue];
-        [fm removeItemAtPath:path error:nil];
-        totalSize -= size;
+        if ([fm removeItemAtPath:path error:nil]) totalSize -= size;
     }
 }
 
-#pragma mark - 内部：辅助
 
-- (NSUInteger)costForImage:(UIImage *)image {
-    // 估算内存占用：width * height * 4 bytes (RGBA)
-    return (NSUInteger)(image.size.width * image.scale * image.size.height * image.scale * 4);
+#pragma mark - Memory cache (syncQueue)
+
+- (void)pruneMemoryKeys {
+    for (NSString *key in self.memoryCacheKeys.copy)
+        if (![self.memoryCache objectForKey:key]) [self.memoryCacheKeys removeObject:key];
 }
 
-/// 将图像存入内存缓存，并同步更新 key 跟踪集合
-- (void)storeInMemoryCache:(UIImage *)image forKey:(NSString *)cacheKey {
-    [self.memoryCache setObject:image
-                       forKey:cacheKey
-                         cost:[self costForImage:image]];
-    dispatch_async(self.syncQueue, ^{
-        [self.memoryCacheKeys addObject:cacheKey];
-    });
+- (void)storeInMemoryCache:(UIImage *)image forKey:(NSString *)key {
+    NSUInteger cost = (NSUInteger)(image.size.width * image.scale * image.size.height * image.scale * 4);
+    [self.memoryCache setObject:image forKey:key cost:cost];
+    // NSCache limits are advisory. Bound auxiliary bookkeeping regardless.
+    [self pruneMemoryKeys];
+    if (self.memoryCacheKeys.count >= kMemoryCacheCountLimit * 2) [self.memoryCacheKeys removeAllObjects];
+    [self.memoryCacheKeys addObject:key];
 }
-
-/// 清空内存缓存及其 key 跟踪集合
-- (void)clearMemoryCacheInternal {
-    [self.memoryCache removeAllObjects];
-    dispatch_async(self.syncQueue, ^{
-        [self.memoryCacheKeys removeAllObjects];
-    });
-}
-
-#pragma mark - 通知处理
 
 - (void)handleMemoryWarning {
-    [self clearMemoryCacheInternal];
-    NSDebugLog(@"[IconLoader] Memory warning: cleared memory cache");
+    [IconLoader clearMemoryCache];
 }
 
 - (void)handleEnterBackground {
-    // 应用进入后台：取消所有进行中的下载（避免后台下载被系统杀掉）
-    [IconLoader cancelAllLoadings];
-    NSDebugLog(@"[IconLoader] App entered background: cancelled all ongoing downloads");
+    dispatch_async(self.syncQueue, ^{
+        self.suspended = YES;
+        [self cancelAllRequests];
+    });
 }
 
+- (void)handleEnterForeground {
+    dispatch_async(self.syncQueue, ^{
+        self.suspended = NO;
+        [self pump];
+    });
+}
 @end

@@ -42,6 +42,7 @@
 NS_ASSUME_NONNULL_BEGIN
 
 /// 加载完成的回调（始终在主线程触发）
+/// Callbacks for cancelled/superseded view bindings are suppressed.
 /// image 为 nil 表示加载失败（调用方应显示兜底图标）
 typedef void(^IconLoaderCompletion)(UIImage * _Nullable image);
 

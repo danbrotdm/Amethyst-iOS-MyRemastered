@@ -96,6 +96,10 @@ static const void *kIconLoaderImageViewKey = &kIconLoaderImageViewKey;
         [center addObserver:self selector:@selector(handleMemoryWarning) name:UIApplicationDidReceiveMemoryWarningNotification object:nil];
         [center addObserver:self selector:@selector(handleEnterBackground) name:UIApplicationDidEnterBackgroundNotification object:nil];
         [center addObserver:self selector:@selector(handleEnterForeground) name:UIApplicationWillEnterForegroundNotification object:nil];
+        // Scene-based UIKit applications may receive scene transitions without
+        // the matching app delegate callback.
+        [center addObserver:self selector:@selector(handleEnterForeground) name:UISceneWillEnterForegroundNotification object:nil];
+        [center addObserver:self selector:@selector(handleSceneEnterBackground:) name:UISceneDidEnterBackgroundNotification object:nil];
     }
     return self;
 }
@@ -589,6 +593,17 @@ static const void *kIconLoaderImageViewKey = &kIconLoaderImageViewKey;
 
 - (void)handleMemoryWarning {
     [IconLoader clearMemoryCache];
+}
+
+- (void)handleSceneEnterBackground:(NSNotification *)notification {
+    // UIKit scene notifications arrive on the main thread. Do not suspend a
+    // shared loader when a different window is still visible.
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (scene == notification.object) continue;
+        if (scene.activationState == UISceneActivationStateForegroundActive ||
+            scene.activationState == UISceneActivationStateForegroundInactive) return;
+    }
+    [self handleEnterBackground];
 }
 
 - (void)handleEnterBackground {

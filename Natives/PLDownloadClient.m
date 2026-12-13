@@ -16,6 +16,7 @@
 //
 
 #import "PLDownloadClient.h"
+#import "PLDownloadIntegrityPolicy.h"
 #import <CommonCrypto/CommonDigest.h>
 
 NSString *const PLDownloadClientErrorDomain = @"PLDownloadClientErrorDomain";
@@ -90,38 +91,40 @@ static NSString *_Nullable PLDownloadSHA1HexForFile(NSString *path) {
     return [hex copy];
 }
 
-/// zip 兜底校验：从文件尾扫描 End of Central Directory 签名 "PK\x05\x06"。
-/// EOCD 位于文件末尾（22 字节固定结构 + 最大 65535 字节注释），在最后 65557
-/// 字节内找到签名即认为文件完整（参考 ZL2 compareSHA1 缺失时的兜底思路）。
-/// 用 NSFileHandle 实现，无第三方依赖。
+/// ZIP truncation check: a complete EOCD fixed record and comment must fit the file tail.
 static BOOL PLDownloadZipHasEOCDAtPath(NSString *path) {
     NSFileHandle *handle = [NSFileHandle fileHandleForReadingAtPath:path];
-    if (!handle) {
-        return NO;
-    }
-    unsigned long long fileSize = [handle seekToEndOfFile];
-    unsigned long long tailLength = fileSize < PLDownloadZipEOCDMaxTailBytes ? fileSize : PLDownloadZipEOCDMaxTailBytes;
-    if (tailLength < 4) {
+    if (!handle) return NO;
+    BOOL valid = NO;
+    @try {
+        unsigned long long fileSize = [handle seekToEndOfFile];
+        NSUInteger tailLength = (NSUInteger)MIN(fileSize, PLDownloadZipEOCDMaxTailBytes);
+        if (tailLength >= 22) {
+            [handle seekToFileOffset:fileSize - tailLength];
+            NSData *tail = [handle readDataOfLength:tailLength];
+            valid = tail.length == tailLength && PLDownloadZipTailHasEOCD(tail.bytes, tail.length);
+        }
+    } @catch (NSException *exception) {
+        valid = NO;
+    } @finally {
         [handle closeFile];
-        return NO;
     }
-    [handle seekToFileOffset:fileSize - tailLength];
-    NSData *tailData = [handle readDataOfLength:tailLength];
-    [handle closeFile];
-    if (tailData.length != tailLength) {
-        return NO;
-    }
-    // "PK\x05\x06"（0x50 0x4B 0x05 0x06），从尾部向前搜索
-    const uint8_t signature[4] = {0x50, 0x4B, 0x05, 0x06};
-    NSData *signatureData = [NSData dataWithBytes:signature length:4];
-    NSRange range = [tailData rangeOfData:signatureData
-                                  options:NSDataSearchBackwards
-                                    range:NSMakeRange(0, tailData.length)];
-    return range.location != NSNotFound;
+    return valid;
+}
+
+static BOOL PLDownloadHasValidation(PLDownloadRequest *request) {
+    NSString *extension = request.destinationPath.pathExtension.lowercaseString;
+    return request.expectedSHA1.length > 0 || (request.allowZipFallbackCheck &&
+        ([extension isEqualToString:@"zip"] || [extension isEqualToString:@"jar"]));
 }
 
 /// 完整性校验：SHA1 优先，其次 zip EOCD 兜底；返回 nil 表示通过
 static NSError *_Nullable PLDownloadValidateFile(NSString *path, PLDownloadRequest *request) {
+    NSDictionary *attributes = [[NSFileManager defaultManager] attributesOfItemAtPath:path error:nil];
+    if (![attributes.fileType isEqualToString:NSFileTypeRegular]) {
+        return PLDownloadErrorMake(PLDownloadClientErrorCodeFileWriteFailure,
+            [NSString stringWithFormat:localize(@"i18n_str_842", nil), path.lastPathComponent], nil);
+    }
     if (request.expectedSHA1.length > 0) {
         NSString *actual = PLDownloadSHA1HexForFile(path);
         if (!actual || ![actual.lowercaseString isEqualToString:request.expectedSHA1.lowercaseString]) {
@@ -157,8 +160,8 @@ static NSError *_Nullable PLDownloadValidateFile(NSString *path, PLDownloadReque
 
 @interface PLDownloadOperation ()
 @property (nonatomic, strong) PLDownloadRequest *request;
-@property (nonatomic, assign) PLDownloadOperationState state;
-@property (nonatomic, copy, nullable) NSData *resumeData;
+@property (atomic, assign) PLDownloadOperationState state;
+@property (atomic, copy, nullable) NSData *resumeData;
 @property (nonatomic, weak, nullable) PLDownloadClient *client;
 @property (nonatomic, copy, nullable) PLDownloadProgressHandler progressHandler;
 @property (nonatomic, copy, nullable) PLDownloadSpeedHandler speedHandler;
@@ -198,6 +201,10 @@ static NSError *_Nullable PLDownloadValidateFile(NSString *path, PLDownloadReque
 // ---- 断点续传 ----
 /// 待用于创建 downloadTaskWithResumeData: 的断点数据（一次性）
 @property (nonatomic, copy, nullable) NSData *pendingResumeData;
+// A resume request may arrive before cancellation has produced its resume data.
+@property (nonatomic) BOOL pauseInFlight;
+// Unique staging path prevents separate operations from deleting each other's files.
+@property (nonatomic, copy) NSString *partPath;
 /// 稳定的 resumeData 存取键（taskIdentifier 或派生值）
 @property (nonatomic, copy) NSString *resolvedTaskIdentifier;
 
@@ -223,6 +230,7 @@ static NSError *_Nullable PLDownloadValidateFile(NSString *path, PLDownloadReque
         return nil;
     }
     _request = request;
+    _partPath = [request.destinationPath stringByAppendingFormat:@".%@.part", NSUUID.UUID.UUIDString];
     _client = client;
     _progressHandler = progress;
     _speedHandler = speed;
@@ -338,9 +346,8 @@ expectedTotalBytes:(int64_t)expectedTotalBytes {
 @property (nonatomic, strong) PLDownloadSessionDelegate *sessionDelegate;
 /// 串行状态队列：所有状态机推进与 pause/resume/cancel 入口均在此执行
 @property (nonatomic, strong) dispatch_queue_t stateQueue;
-/// task → operation 映射（NSLock 保护：didFinishDownloadingToURL 在 delegate 队列同步读取）
-@property (nonatomic, strong) NSMutableDictionary<NSURLSessionTask *, PLDownloadOperation *> *operations;
-@property (nonatomic, strong) NSLock *operationsLock;
+// Task identifiers are unique within this client's session; all access is now on stateQueue.
+@property (nonatomic, strong) NSMutableDictionary<NSNumber *, PLDownloadOperation *> *operations;
 @end
 
 @implementation PLDownloadClient
@@ -374,7 +381,6 @@ expectedTotalBytes:(int64_t)expectedTotalBytes {
     }
 
     _stateQueue = dispatch_queue_create("com.angelaura.pldownloadclient.state", DISPATCH_QUEUE_SERIAL);
-    _operationsLock = [[NSLock alloc] init];
     _operations = [NSMutableDictionary dictionary];
     _sessionDelegate = [[PLDownloadSessionDelegate alloc] init];
     _sessionDelegate.client = self;
@@ -440,15 +446,13 @@ expectedTotalBytes:(int64_t)expectedTotalBytes {
         op.generation++; // 使挂起的退避重试失效（恢复时立即重试当前候选）
         [self stopSpeedTimerForOperation:op reportZero:YES];
         NSLog(@"[PLDownload] Pause %@", op.request.destinationPath.lastPathComponent);
-        if (op.currentTask) {
-            // resumeData 的提取在 didCompleteWithError(NSURLErrorCancelled) 的
-            // stateQueue 处理中完成（避免与 resumeOperation 的跨队列竞态），
-            // 此处的 completionHandler 仅需非 nil
-            [op.currentTask cancelByProducingResumeData:^(NSData *_Nullable resumeData) {
-                // 服务器不支持续传时 resumeData 为 nil，走重新下载路径
-                if (!resumeData) {
-                    NSLog(@"[PLDownload] Pause produced no resumeData (server may not support Range)");
-                }
+        if (op.currentTask && !op.pauseInFlight) {
+            op.pauseInFlight = YES;
+            NSURLSessionDownloadTask *pausedTask = op.currentTask;
+            [pausedTask cancelByProducingResumeData:^(NSData * _Nullable resumeData) {
+                dispatch_async(self.stateQueue, ^{
+                    [self settlePauseForOperation:op task:pausedTask resumeData:resumeData];
+                });
             }];
         }
     });
@@ -465,6 +469,7 @@ expectedTotalBytes:(int64_t)expectedTotalBytes {
         }
         op.state = PLDownloadOperationStateRunning;
         NSLog(@"[PLDownload] Resume %@", op.request.destinationPath.lastPathComponent);
+        if (op.pauseInFlight) return; // The cancellation callback will start the replacement.
         if (!op.pendingResumeData) {
             // 内存断点缺失时回退读磁盘（覆盖 App 重启后恢复的场景）
             NSData *stored = [self storedResumeDataForOperation:op];
@@ -494,9 +499,12 @@ expectedTotalBytes:(int64_t)expectedTotalBytes {
         op.generation++;
         [self stopSpeedTimerForOperation:op reportZero:YES];
         if (op.currentTask) {
+            [self takeOperationForTask:op.currentTask];
             [op.currentTask cancel];
             op.currentTask = nil;
         }
+        op.pauseInFlight = NO;
+        op.resumeData = nil;
         op.pendingResumeData = nil;
         op.pendingPartPath = nil;
         op.pendingDownloadError = nil;
@@ -513,11 +521,38 @@ expectedTotalBytes:(int64_t)expectedTotalBytes {
 
 #pragma mark - 状态机（仅 stateQueue 调用）
 
+// The cancellation callback is the authoritative resume-data source. A completion
+// event may arrive either before or after it; only the current task may settle.
+- (void)settlePauseForOperation:(PLDownloadOperation *)op
+                          task:(NSURLSessionTask *)task
+                    resumeData:(nullable NSData *)resumeData {
+    if (!op.pauseInFlight || op.currentTask != task) return;
+    [self takeOperationForTask:task];
+    op.currentTask = nil;
+    op.pauseInFlight = NO;
+    op.pendingPartPath = nil;
+    op.pendingDownloadError = nil;
+    [[NSFileManager defaultManager] removeItemAtPath:[self partPathForOperation:op] error:nil];
+    // Prefer the explicit callback, with earlier delegate error data as fallback.
+    NSData *data = resumeData.length > 0 ? resumeData : op.pendingResumeData;
+    op.resumeData = data.length > 0 ? data : nil;
+    op.pendingResumeData = op.resumeData;
+    if (op.resumeData) {
+        [self persistResumeData:op.resumeData forOperation:op];
+    } else {
+        [self removeResumeDataForOperation:op];
+    }
+    if (op.state == PLDownloadOperationStateRunning) {
+        [self startAttemptForOperation:op];
+    }
+}
+
 /// 操作起点：增量检查 → 磁盘断点恢复 → 发起首次尝试
 - (void)beginOperation:(PLDownloadOperation *)op {
     // 增量下载（spec Phase 5 / ZL2 思想）：目标文件已存在且校验通过 → 直接成功，
     // 不产生任何网络流量
-    if ([[NSFileManager defaultManager] fileExistsAtPath:op.request.destinationPath]) {
+    if (PLDownloadHasValidation(op.request) &&
+        [[NSFileManager defaultManager] fileExistsAtPath:op.request.destinationPath]) {
         NSError *existingError = PLDownloadValidateFile(op.request.destinationPath, op.request);
         if (!existingError) {
             op.state = PLDownloadOperationStateCompleted;
@@ -542,7 +577,7 @@ expectedTotalBytes:(int64_t)expectedTotalBytes {
 
 /// 发起一次下载尝试（新候选 / 重试 / 恢复共用入口）
 - (void)startAttemptForOperation:(PLDownloadOperation *)op {
-    if (op.state != PLDownloadOperationStateRunning) {
+    if (op.state != PLDownloadOperationStateRunning || op.currentTask || op.pauseInFlight) {
         return;
     }
     NSURL *url = op.request.candidateURLs[op.urlIndex];
@@ -551,8 +586,15 @@ expectedTotalBytes:(int64_t)expectedTotalBytes {
     NSData *resumeData = op.pendingResumeData;
     if (resumeData.length > 0) {
         // 断点续传：优先用 resumeData 恢复（spec Phase 2 真断点续传）
-        op.pendingResumeData = nil; // 一次性消费；失败重试一律从头，保证 delta 语义清晰
-        task = [self.session downloadTaskWithResumeData:resumeData];
+        op.pendingResumeData = nil; // Consume each saved resume token only once.
+        op.resumeData = nil;
+        [self removeResumeDataForOperation:op];
+        @try {
+            task = [self.session downloadTaskWithResumeData:resumeData];
+        } @catch (NSException *exception) {
+            NSLog(@"[PLDownload] Invalid resume data; restarting download");
+            task = [self.session downloadTaskWithURL:url];
+        }
         NSLog(@"[PLDownload] Attempt (resume) %lu/%lu retry=%lu %@",
             (unsigned long)(op.urlIndex + 1), (unsigned long)op.request.candidateURLs.count,
             (unsigned long)op.retryCount, url.host);
@@ -579,33 +621,23 @@ expectedTotalBytes:(int64_t)expectedTotalBytes {
 /// 任务结束（didCompleteWithError 派发而来）后的统一处理
 - (void)handleTaskCompletion:(NSURLSessionTask *)task error:(nullable NSError *)error {
     PLDownloadOperation *op = [self takeOperationForTask:task];
-    if (!op) {
-        return;
-    }
-    NSString *partPath = [self partPathForOperation:op];
+    if (!op || op.currentTask != task) return;
 
-    BOOL isCancelledError = [error.domain isEqualToString:NSURLErrorDomain] &&
-                            error.code == NSURLErrorCancelled;
-    if (error && isCancelledError) {
-        // 取消类错误：可能是 pause / cancel / 已被新尝试取代的旧任务。
-        // 仅当仍是当前活动任务且处于 Paused 时提取 resumeData 落盘，其余静默丢弃
-        if (op.currentTask == task && op.state == PLDownloadOperationStatePaused) {
-            NSData *resumeData = error.userInfo[NSURLSessionDownloadTaskResumeData];
-            if (resumeData.length > 0) {
-                op.resumeData = resumeData;
-                op.pendingResumeData = resumeData;
-                [self persistResumeData:resumeData forOperation:op];
-            } else {
-                op.pendingResumeData = nil;
-                [self removeResumeDataForOperation:op];
-            }
+    if (op.pauseInFlight) {
+        // If the task finished before cancellation could take effect, there may
+        // be no cancellation callback. Discard its staged file and restart on resume.
+        BOOL cancelled = [error.domain isEqualToString:NSURLErrorDomain] &&
+                         error.code == NSURLErrorCancelled;
+        NSData *data = error.userInfo[NSURLSessionDownloadTaskResumeData];
+        if ([data isKindOfClass:NSData.class] && data.length > 0) {
+            op.pendingResumeData = data;
         }
-        // 竞态兜底：didFinish 与 cancelled 交叠时可能残留 .part，幂等清理
-        op.pendingPartPath = nil;
-        op.pendingDownloadError = nil;
-        [[NSFileManager defaultManager] removeItemAtPath:partPath error:nil];
+        if (!cancelled) {
+            [self settlePauseForOperation:op task:task resumeData:nil];
+        }
         return;
     }
+    if (op.state != PLDownloadOperationStateRunning) return;
 
     op.currentTask = nil;
 
@@ -668,7 +700,10 @@ expectedTotalBytes:(int64_t)expectedTotalBytes {
     op.lastReportedBytes = 0;
     op.hasReportedInStretch = NO;
 
-    // 2. 清理半成品
+    // 2. Clear per-attempt staging and stop the speed timer during retry backoff.
+    op.pendingPartPath = nil;
+    op.pendingDownloadError = nil;
+    [self stopSpeedTimerForOperation:op reportZero:YES];
     [[NSFileManager defaultManager] removeItemAtPath:[self partPathForOperation:op] error:nil];
 
     // 3. 记录该候选的错误（每候选保留最后一次，供聚合）
@@ -729,6 +764,7 @@ expectedTotalBytes:(int64_t)expectedTotalBytes {
     op.state = success ? PLDownloadOperationStateCompleted : PLDownloadOperationStateFailed;
     op.generation++;
     op.currentTask = nil;
+    op.resumeData = nil;
     op.pendingResumeData = nil;
     op.pendingPartPath = nil;
     op.pendingDownloadError = nil;
@@ -756,44 +792,47 @@ expectedTotalBytes:(int64_t)expectedTotalBytes {
 - (void)URLSession:(NSURLSession *)session
        downloadTask:(NSURLSessionDownloadTask *)downloadTask
 didFinishDownloadingToURL:(NSURL *)location {
-    // 必须同步处理：本方法返回后系统会删除 location 临时文件。
-    // 此处仅做 HTTP 状态检查 + 移动到 .part（同卷 rename，耗时可控）；
-    // 校验与状态推进派发到 stateQueue。
-    PLDownloadOperation *op = [self operationForTask:downloadTask];
-    if (!op) {
-        return;
-    }
+    // The temporary file must be moved before the delegate returns. Stage it on
+    // the same queue as pause/cancel/completion, so an obsolete task cannot mutate
+    // the current attempt's state or file.
+    dispatch_sync(self.stateQueue, ^{
+        PLDownloadOperation *op = [self operationForTask:downloadTask];
+        if (!op || op.currentTask != downloadTask ||
+            op.state != PLDownloadOperationStateRunning || op.pauseInFlight) {
+            return;
+        }
 
-    // download task 对非 2xx 也会正常结束（body 为错误页），必须显式拦截
-    NSInteger statusCode = 0;
-    if ([downloadTask.response isKindOfClass:[NSHTTPURLResponse class]]) {
-        statusCode = ((NSHTTPURLResponse *)downloadTask.response).statusCode;
-    }
-    if (statusCode > 0 && (statusCode < 200 || statusCode >= 300)) {
-        op.pendingDownloadError = PLDownloadErrorMake(PLDownloadClientErrorCodeNetworkFailure,
-            [NSString stringWithFormat:@"HTTP %ld（%@）", (long)statusCode,
-                op.request.candidateURLs[op.urlIndex].absoluteString],
-            nil);
-        op.pendingPartPath = nil;
-        return; // 不移动文件，让系统清理 location
-    }
+        // download task 对非 2xx 也会正常结束（body 为错误页），必须显式拦截
+        NSInteger statusCode = 0;
+        if ([downloadTask.response isKindOfClass:[NSHTTPURLResponse class]]) {
+            statusCode = ((NSHTTPURLResponse *)downloadTask.response).statusCode;
+        }
+        if (statusCode > 0 && (statusCode < 200 || statusCode >= 300)) {
+            op.pendingDownloadError = PLDownloadErrorMake(PLDownloadClientErrorCodeNetworkFailure,
+                [NSString stringWithFormat:@"HTTP %ld（%@）", (long)statusCode,
+                    op.request.candidateURLs[op.urlIndex].absoluteString],
+                nil);
+            op.pendingPartPath = nil;
+            return; // 不移动文件，让系统清理 location
+        }
 
-    NSString *partPath = [self partPathForOperation:op];
-    NSFileManager *fileManager = [NSFileManager defaultManager];
-    NSError *moveError = nil;
-    NSString *parentDirectory = [partPath stringByDeletingLastPathComponent];
-    if (parentDirectory.length > 0) {
-        [fileManager createDirectoryAtPath:parentDirectory
-               withIntermediateDirectories:YES attributes:nil error:nil];
-    }
-    [fileManager removeItemAtPath:partPath error:nil];
-    if (![fileManager moveItemAtURL:location toURL:[NSURL fileURLWithPath:partPath] error:&moveError]) {
-        op.pendingDownloadError = PLDownloadErrorMake(PLDownloadClientErrorCodeFileWriteFailure,
-            [NSString stringWithFormat:localize(@"i18n_str_841", nil), moveError.localizedDescription], moveError);
-        op.pendingPartPath = nil;
-        return;
-    }
-    op.pendingPartPath = partPath;
+        NSString *partPath = [self partPathForOperation:op];
+        NSFileManager *fileManager = [NSFileManager defaultManager];
+        NSError *moveError = nil;
+        NSString *parentDirectory = [partPath stringByDeletingLastPathComponent];
+        if (parentDirectory.length > 0) {
+            [fileManager createDirectoryAtPath:parentDirectory
+                   withIntermediateDirectories:YES attributes:nil error:nil];
+        }
+        [fileManager removeItemAtPath:partPath error:nil];
+        if (![fileManager moveItemAtURL:location toURL:[NSURL fileURLWithPath:partPath] error:&moveError]) {
+            op.pendingDownloadError = PLDownloadErrorMake(PLDownloadClientErrorCodeFileWriteFailure,
+                [NSString stringWithFormat:localize(@"i18n_str_841", nil), moveError.localizedDescription], moveError);
+            op.pendingPartPath = nil;
+            return;
+        }
+        op.pendingPartPath = partPath;
+    });
 }
 
 - (void)URLSession:(NSURLSession *)session
@@ -803,7 +842,8 @@ didFinishDownloadingToURL:(NSURL *)location {
 totalBytesExpectedToWrite:(int64_t)totalBytesExpectedToWrite {
     dispatch_async(self.stateQueue, ^{
         PLDownloadOperation *op = [self operationForTask:downloadTask];
-        if (!op || op.currentTask != downloadTask) {
+        if (!op || op.currentTask != downloadTask ||
+            op.state != PLDownloadOperationStateRunning || op.pauseInFlight) {
             return; // 已被取代 / 已结束的任务迟到回调
         }
         // 以 totalBytesWritten 差值计算增量：断点失效从 0 重下时 delta 自然为负，
@@ -834,7 +874,8 @@ totalBytesExpectedToWrite:(int64_t)totalBytesExpectedToWrite {
 expectedTotalBytes:(int64_t)expectedTotalBytes {
     dispatch_async(self.stateQueue, ^{
         PLDownloadOperation *op = [self operationForTask:downloadTask];
-        if (!op || op.currentTask != downloadTask) {
+        if (!op || op.currentTask != downloadTask ||
+            op.state != PLDownloadOperationStateRunning || op.pauseInFlight) {
             return;
         }
         if (op.hasReportedInStretch) {
@@ -910,7 +951,7 @@ didCompleteWithError:(nullable NSError *)error {
 
 /// 半成品路径（下载中先落 .part，校验通过后原子替换到目标路径）
 - (NSString *)partPathForOperation:(PLDownloadOperation *)op {
-    return [op.request.destinationPath stringByAppendingString:@".part"];
+    return op.partPath;
 }
 
 /// 校验通过后安装文件：目标已存在则原子替换（replaceItemAtURL），否则直接移动
@@ -920,7 +961,12 @@ didCompleteWithError:(nullable NSError *)error {
     NSURL *partURL = [NSURL fileURLWithPath:partPath];
     NSError *error = nil;
     BOOL ok = NO;
-    if ([fileManager fileExistsAtPath:destinationPath]) {
+    BOOL isDirectory = NO;
+    if ([fileManager fileExistsAtPath:destinationPath isDirectory:&isDirectory]) {
+        if (isDirectory) {
+            return PLDownloadErrorMake(PLDownloadClientErrorCodeFileWriteFailure,
+                [NSString stringWithFormat:localize(@"i18n_str_842", nil), destinationPath.lastPathComponent], nil);
+        }
         ok = [fileManager replaceItemAtURL:destinationURL
                             withItemAtURL:partURL
                            backupItemName:nil
@@ -982,28 +1028,20 @@ didCompleteWithError:(nullable NSError *)error {
     [[NSFileManager defaultManager] removeItemAtPath:[self resumeDataPathForOperation:op] error:nil];
 }
 
-#pragma mark - 任务映射（NSLock 保护，delegate 队列与 stateQueue 均可访问）
+#pragma mark - Task mapping (stateQueue only)
 
 - (void)setOperation:(PLDownloadOperation *)operation forTask:(NSURLSessionTask *)task {
-    [self.operationsLock lock];
-    self.operations[task] = operation;
-    [self.operationsLock unlock];
+    self.operations[@(task.taskIdentifier)] = operation;
 }
 
 - (nullable PLDownloadOperation *)operationForTask:(NSURLSessionTask *)task {
-    [self.operationsLock lock];
-    PLDownloadOperation *operation = self.operations[task];
-    [self.operationsLock unlock];
-    return operation;
+    return self.operations[@(task.taskIdentifier)];
 }
 
 - (nullable PLDownloadOperation *)takeOperationForTask:(NSURLSessionTask *)task {
-    [self.operationsLock lock];
-    PLDownloadOperation *operation = self.operations[task];
-    if (operation) {
-        [self.operations removeObjectForKey:task];
-    }
-    [self.operationsLock unlock];
+    NSNumber *key = @(task.taskIdentifier);
+    PLDownloadOperation *operation = self.operations[key];
+    [self.operations removeObjectForKey:key];
     return operation;
 }
 

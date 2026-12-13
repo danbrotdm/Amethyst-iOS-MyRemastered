@@ -19,7 +19,7 @@ NS_ASSUME_NONNULL_BEGIN
 typedef NS_ENUM(NSInteger, PLDownloadOperationState) {
     /// 下载进行中（含镜像切换与退避重试等待）
     PLDownloadOperationStateRunning = 0,
-    /// 已暂停（resumeData 已落盘，可 resumeOperation: 续传）
+    /// 已暂停（异步生成 resumeData；恢复请求会等待取消回调）
     PLDownloadOperationStatePaused,
     /// 已成功完成
     PLDownloadOperationStateCompleted,
@@ -87,10 +87,10 @@ typedef void (^PLDownloadCompletion)(BOOL success, NSError * _Nullable error);
 @interface PLDownloadOperation : NSObject
 
 /// 当前状态（atomic，可从任意线程轮询）
-@property (nonatomic, readonly, assign) PLDownloadOperationState state;
+@property (atomic, readonly, assign) PLDownloadOperationState state;
 
 /// 暂停后可用的 resumeData（未暂停过或服务器不支持续传时为 nil）
-@property (nonatomic, readonly, copy, nullable) NSData *resumeData;
+@property (atomic, readonly, copy, nullable) NSData *resumeData;
 
 /// 创建操作时传入的原始请求
 @property (nonatomic, readonly, strong) PLDownloadRequest *request;

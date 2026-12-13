@@ -301,6 +301,10 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
     // 先显示占位图标（加载期间显示类型对应的 SF Symbol）
     [self applyPlaceholderIconForType:type];
 
+    // A cell can be reconfigured without prepareForReuse (e.g. list refresh).
+    // Invalidate the earlier binding even when the new result has no icon URL.
+    [IconLoader cancelLoadingForImageView:self.iconView];
+    self.currentIconURL = nil;
     if (![iconUrl isKindOfClass:[NSString class]] || iconUrl.length == 0) {
         return;
     }
@@ -659,11 +663,13 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
     }
     [[NSNotificationCenter defaultCenter] removeObserver:self name:@"BackgroundUIEffectChanged" object:nil];
     [[NSNotificationCenter defaultCenter] removeObserver:self name:UIApplicationDidBecomeActiveNotification object:nil];
+    [[NSNotificationCenter defaultCenter] removeObserver:self name:UISceneDidActivateNotification object:nil];
 }
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(retryVisibleIconsAfterForeground) name:UIApplicationDidBecomeActiveNotification object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(retryVisibleIconsAfterForeground:) name:UIApplicationDidBecomeActiveNotification object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(retryVisibleIconsAfterForeground:) name:UISceneDidActivateNotification object:nil];
 
     // 不设置 self.title，避免顶部导航栏出现"下载"标题黑条（参照 FCL 无 title 风格）
     self.view.backgroundColor = [UIColor clearColor];
@@ -5401,8 +5407,14 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
 }
 
 // Resume placeholders cancelled during a background/JIT transition.
-- (void)retryVisibleIconsAfterForeground {
+- (void)retryVisibleIconsAfterForeground:(NSNotification *)notification {
     if (!self.isViewLoaded || !self.view.window) return;
+    UIWindowScene *windowScene = self.view.window.windowScene;
+    if ([notification.name isEqualToString:UISceneDidActivateNotification]) {
+        if (notification.object != windowScene) return;
+    } else if (windowScene) {
+        return; // Scene notification owns this window; avoid duplicate retries.
+    }
     NSInteger tab = self.tabSegment.selectedSegmentIndex;
     if (tab < 1 || tab > 6) return;
     UITableView *table = nil;

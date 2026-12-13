@@ -1,6 +1,7 @@
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import "authenticator/BaseAuthenticator.h"
 #import "AFNetworking.h"
+#import "PLVersionManifest.h"
 #import "ALTServerConnection.h"
 #import "CustomControlsViewController.h"
 #import "DownloadTasksViewController.h"
@@ -210,9 +211,8 @@ static void *ProgressObserverContext = &ProgressObserverContext;
 
 - (BOOL)isVersionInstalled:(NSString *)versionId {
     NSString *localPath = [NSString stringWithFormat:@"%s/versions/%@", getenv("POJAV_GAME_DIR"), versionId];
-    BOOL isDirectory;
-    [NSFileManager.defaultManager fileExistsAtPath:localPath isDirectory:&isDirectory];
-    return isDirectory;
+    BOOL isDirectory = NO;
+    return [NSFileManager.defaultManager fileExistsAtPath:localPath isDirectory:&isDirectory] && isDirectory;
 }
 
 - (void)fetchLocalVersionList {
@@ -234,35 +234,36 @@ static void *ProgressObserverContext = &ProgressObserverContext;
 }
 
 - (void)fetchRemoteVersionList {
-    self.buttonInstall.enabled = NO;
-    remoteVersionList = @[
-        @{@"id": @"latest-release", @"type": @"release"},
-        @{@"id": @"latest-snapshot", @"type": @"snapshot"}
-    ].mutableCopy;
-
-    AFHTTPSessionManager *manager = [AFHTTPSessionManager manager];
-    // 配置响应序列化器以接受application/octet-stream
-    AFJSONResponseSerializer *serializer = [AFJSONResponseSerializer serializer];
-    [serializer setAcceptableContentTypes:[NSSet setWithObjects:@"application/json", @"text/json", @"text/javascript", @"application/octet-stream", nil]];
-    manager.responseSerializer = serializer;
-    NSString *downloadSource = getPrefObject(@"general.download_source");
-    NSString *versionManifestURL;
-    
-    if ([downloadSource isEqualToString:@"bmclapi"]) {
-        versionManifestURL = @"https://bmclapi2.bangbang93.com/mc/game/version_manifest_v2.json";
-    } else {
-        versionManifestURL = @"https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
+    // Use the same validated cache and candidate chain as the main launcher/download page.
+    // Do not destroy a previously loaded version list or disable offline local launches.
+    if (remoteVersionList.count == 0) {
+        remoteVersionList = [@[
+            @{@"id": @"latest-release", @"type": @"release"},
+            @{@"id": @"latest-snapshot", @"type": @"snapshot"}
+        ] mutableCopy];
     }
-    
-    [manager GET:versionManifestURL parameters:nil headers:nil progress:nil success:^(NSURLSessionTask *task, NSDictionary *responseObject) {
-        [remoteVersionList addObjectsFromArray:responseObject[@"versions"]];
-        NSDebugLog(@"[VersionList] Got %d versions", remoteVersionList.count);
-        setPrefObject(@"internal.latest_version", responseObject[@"latest"]);
-        self.buttonInstall.enabled = YES;
-    } failure:^(NSURLSessionTask *operation, NSError *error) {
-        NSDebugLog(@"[VersionList] Warning: Unable to fetch version list: %@", error.localizedDescription);
-        self.buttonInstall.enabled = YES;
+    __weak typeof(self) weakSelf = self;
+    [PLVersionManifest fetchWithCompletion:^(NSDictionary *manifest, NSError *error) {
+        if (manifest) {
+            NSMutableArray *versions = [@[
+                @{@"id": @"latest-release", @"type": @"release"},
+                @{@"id": @"latest-snapshot", @"type": @"snapshot"}
+            ] mutableCopy];
+            [versions addObjectsFromArray:manifest[@"versions"]];
+            remoteVersionList = versions;
+            setPrefObject(@"internal.latest_version", manifest[@"latest"]);
+            NSDebugLog(@"[VersionList] Got %lu versions", (unsigned long)versions.count);
+        } else {
+            NSDebugLog(@"[VersionList] Warning: Unable to fetch version list: %@", error.localizedDescription);
+        }
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (strongSelf && !strongSelf.task) strongSelf.buttonInstall.enabled = YES;
     }];
+    NSString *selectedVersion = PLProfiles.current.selectedProfile[@"lastVersionId"];
+    if (!self.task && (remoteVersionList.count > 2 ||
+        ([selectedVersion isKindOfClass:NSString.class] && [self isVersionInstalled:selectedVersion]))) {
+        self.buttonInstall.enabled = YES;
+    }
 }
 
 - (void)fetchRemoteVersionListForce:(BOOL)force {

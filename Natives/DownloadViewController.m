@@ -12,6 +12,7 @@
 #import "installer/modpack/CurseForgeAPI.h"
 #import "PLPreferences.h"
 #import "PLVersionManifest.h"
+#import "PLCatalogState.h"
 #import "PLMirrorCenter.h"
 #import <CommonCrypto/CommonDigest.h>
 #import "ModService.h"
@@ -482,6 +483,10 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
 @property (nonatomic, strong) UILabel *emptyLabel;
 
 @property (nonatomic, assign) BOOL isLoadingVersionManifest;
+@property (nonatomic, assign) BOOL didAutoApplyProfileFilters;
+@property (nonatomic, strong) NSMutableDictionary<NSNumber *, NSString *> *catalogErrors;
+- (void)restoreCatalogStatusForTab:(NSInteger)index;
+- (void)retryVisibleCatalog;
 @property (nonatomic, strong) NSArray *versionList;
 @property (nonatomic, strong) NSArray *filteredVersions;
 @property (nonatomic, strong) NSMutableArray *modList;
@@ -696,6 +701,7 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
     self.hasMoreDatapacks = YES;
     self.hasMoreWorlds = YES;
     self.currentSortField = @"follows";
+    self.catalogErrors = [NSMutableDictionary dictionary];
     self.isObservingProgress = NO;
 
     // 关键修复（目标实例不一致）：下载页目标实例在打开时快照当前选中 profile。
@@ -1507,13 +1513,36 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
     self.emptyLabel.textAlignment = NSTextAlignmentCenter;
     self.emptyLabel.textColor = [UIColor secondaryLabelColor];
     self.emptyLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    self.emptyLabel.numberOfLines = 0;
     self.emptyLabel.hidden = YES;
+    self.emptyLabel.userInteractionEnabled = YES;
+    [self.emptyLabel addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(retryVisibleCatalog)]];
     [self.view addSubview:self.emptyLabel];
     
     [NSLayoutConstraint activateConstraints:@[
         [self.emptyLabel.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
-        [self.emptyLabel.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor]
+        [self.emptyLabel.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor],
+        [self.emptyLabel.leadingAnchor constraintGreaterThanOrEqualToAnchor:self.view.leadingAnchor constant:16],
+        [self.emptyLabel.trailingAnchor constraintLessThanOrEqualToAnchor:self.view.trailingAnchor constant:-16]
     ]];
+}
+
+- (void)retryVisibleCatalog {
+    NSInteger index = self.tabSegment.selectedSegmentIndex;
+    if (index == 0) {
+        if (!self.versionList && !self.isLoadingVersionManifest) [self loadVersionList];
+        return;
+    }
+    if (!self.catalogErrors[@(index)]) return;
+    switch (index) {
+        case 1: [self loadModList]; break;
+        case 2: [self loadShaderList]; break;
+        case 3: [self loadResourcePackList]; break;
+        case 4: [self loadDataPackList]; break;
+        case 5: [self loadModpackList]; break;
+        case 6: [self loadWorldList]; break;
+        default: break;
+    }
 }
 
 #pragma mark - Tab Switching
@@ -1599,6 +1628,7 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
         [self.view layoutIfNeeded];   // ★ [HOST-BUG-B] 首次进入:直接落位,不播动效
     }
 
+    if (index != 0) [self autoApplyProfileFiltersIfNeeded];
     if (index == 0) {
         // 版本 tab：按版本号前缀过滤版本列表
         self.searchBar.placeholder = localize(@"i18n_str_155", nil);
@@ -1608,42 +1638,37 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
         [self updateSourceSwitchButtonsForType:@"mod"];
         // FCL 风格：首次进入模组 tab 时自动预选当前 profile 的版本和加载器
         // 让搜索结果自动匹配当前游戏环境（如 neoforge + 1.21.1），无需手动筛选
-        [self autoApplyProfileFiltersIfNeeded];
-        if (self.modList.count == 0) {
+        if (PLCatalogShouldAutoLoad(self.modList.count, self.currentModOffset, self.isLoadingMoreMods, self.catalogErrors[@(1)] != nil)) {
             [self loadModList];
         }
     } else if (index == 2) {
         self.searchBar.placeholder = localize(@"i18n_str_166", nil);
         [self updateSourceSwitchButtonsForType:@"shader"];
-        [self autoApplyProfileFiltersIfNeeded];
-        if (self.shaderList.count == 0) {
+        if (PLCatalogShouldAutoLoad(self.shaderList.count, self.currentShaderOffset, self.isLoadingMoreShaders, self.catalogErrors[@(2)] != nil)) {
             [self loadShaderList];
         }
     } else if (index == 3) {
         self.searchBar.placeholder = localize(@"i18n_str_167", nil);
         [self updateSourceSwitchButtonsForType:@"resourcepack"];
-        [self autoApplyProfileFiltersIfNeeded];
-        if (self.resourcepackList.count == 0) {
+        if (PLCatalogShouldAutoLoad(self.resourcepackList.count, self.currentResourcepackOffset, self.isLoadingResourcepacks, self.catalogErrors[@(3)] != nil)) {
             [self loadResourcePackList];
         }
     } else if (index == 4) {
         self.searchBar.placeholder = localize(@"i18n_str_168", nil);
         [self updateSourceSwitchButtonsForType:@"datapack"];
-        [self autoApplyProfileFiltersIfNeeded];
-        if (self.datapackList.count == 0) {
+        if (PLCatalogShouldAutoLoad(self.datapackList.count, self.currentDatapackOffset, self.isLoadingDatapacks, self.catalogErrors[@(4)] != nil)) {
             [self loadDataPackList];
         }
     } else if (index == 5) {
         self.searchBar.placeholder = localize(@"i18n_str_169", nil);
         [self updateSourceSwitchButtonsForType:@"modpack"];
-        [self autoApplyProfileFiltersIfNeeded];
-        if (self.modpackList.count == 0) {
+        if (PLCatalogShouldAutoLoad(self.modpackList.count, self.currentModpackOffset, self.isLoadingModpacks, self.catalogErrors[@(5)] != nil)) {
             [self loadModpackList];
         }
     } else if (index == 6) {
         self.searchBar.placeholder = localize(@"i18n_str_170", nil);
         [self updateSourceSwitchButtonsForType:@"world"];
-        if (self.worldList.count == 0) {
+        if (PLCatalogShouldAutoLoad(self.worldList.count, self.currentWorldOffset, self.isLoadingWorlds, self.catalogErrors[@(6)] != nil)) {
             [self loadWorldList];
         }
     }
@@ -1658,8 +1683,43 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
         case 5: self.searchBar.text = self.modpackSearchQuery; if (self.isLoadingModpacks && self.currentModpackOffset == 0) [self.loadingIndicator startAnimating]; break;
         case 6: self.searchBar.text = self.worldSearchQuery; if (self.isLoadingWorlds && self.currentWorldOffset == 0) [self.loadingIndicator startAnimating]; break;
     }
+    if (index != 0) [self restoreCatalogStatusForTab:index];
     // 更新侧边栏各筛选项的当前值显示
     [self updateSidebarFilterValues];
+}
+
+// Shared label/spinner belong only to the current tab. Preserve the terminal result
+// even when it arrived while another tab was visible.
+- (void)restoreCatalogStatusForTab:(NSInteger)index {
+    if (self.tabSegment.selectedSegmentIndex != index || index == 0) return;
+    NSUInteger count = 0;
+    NSInteger offset = 0;
+    BOOL loading = NO;
+    NSString *emptyKey = nil;
+    switch (index) {
+        case 1: count = self.modList.count; offset = self.currentModOffset; loading = self.isLoadingMoreMods; emptyKey = @"i18n_str_180"; break;
+        case 2: count = self.shaderList.count; offset = self.currentShaderOffset; loading = self.isLoadingMoreShaders; emptyKey = @"i18n_str_181"; break;
+        case 3: count = self.resourcepackList.count; offset = self.currentResourcepackOffset; loading = self.isLoadingResourcepacks; emptyKey = @"i18n_str_183"; break;
+        case 4: count = self.datapackList.count; offset = self.currentDatapackOffset; loading = self.isLoadingDatapacks; emptyKey = @"i18n_str_184"; break;
+        case 5: count = self.modpackList.count; offset = self.currentModpackOffset; loading = self.isLoadingModpacks; emptyKey = @"i18n_str_182"; break;
+        case 6: count = self.worldList.count; offset = self.currentWorldOffset; loading = self.isLoadingWorlds; emptyKey = @"i18n_str_186"; break;
+        default: return;
+    }
+    self.emptyLabel.hidden = YES;
+    if (loading && offset == 0) {
+        [self.loadingIndicator startAnimating];
+        return;
+    }
+    [self.loadingIndicator stopAnimating];
+    if (count > 0) return;
+    NSString *failure = self.catalogErrors[@(index)];
+    if (failure.length) {
+        self.emptyLabel.text = failure;
+        self.emptyLabel.hidden = NO;
+    } else if (offset > 0) {
+        self.emptyLabel.text = localize([self hasActiveListFilter] ? @"resman.download.filter_empty" : emptyKey, nil);
+        self.emptyLabel.hidden = NO;
+    }
 }
 
 #pragma mark - Source Switch
@@ -1928,7 +1988,7 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
             strongSelf.versionList = manifest[@"versions"];
             [strongSelf applyVersionFilter];
         } else if (visible) {
-            strongSelf.emptyLabel.text = error.localizedDescription ?: localize(@"i18n_str_177", nil);
+            strongSelf.emptyLabel.text = [NSString stringWithFormat:@"%@\n%@", localize(@"i18n_str_177", nil), localize(@"i18n_str_21", nil)];
             strongSelf.emptyLabel.hidden = strongSelf.versionList.count > 0;
         }
     }];
@@ -1991,6 +2051,7 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
 
 - (void)refreshModList {
     // Supersede any old page request immediately; its completion is generation-guarded.
+    [self.catalogErrors removeObjectForKey:@(1)];
     self.isLoadingMoreMods = NO;
     self.currentModOffset = 0;
     self.hasMoreMods = YES;
@@ -2041,6 +2102,7 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
             strongSelf.isLoadingMoreMods = NO;
             
             if (results) {
+                [strongSelf.catalogErrors removeObjectForKey:@(1)];
                 if (strongSelf.currentModOffset == 0) {
                     [strongSelf.modList removeAllObjects];
                 }
@@ -2059,10 +2121,15 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
                     strongSelf.emptyLabel.text = localize([strongSelf hasActiveListFilter] ? @"resman.download.filter_empty" : @"i18n_str_180", nil);
                     strongSelf.emptyLabel.hidden = NO;
                 }
-            } else if (error && visible) {
-                strongSelf.emptyLabel.text = error.localizedDescription;
-                strongSelf.emptyLabel.hidden = (strongSelf.modList.count > 0);
-                [strongSelf showError:error.localizedDescription];
+            } else {
+                NSString *message = error.localizedDescription ?: localize(@"i18n_str_42", nil);
+                strongSelf.catalogErrors[@(1)] = message;
+                // The trailing row is now a manual Retry action; automatic pagination stops.
+                [strongSelf.modTableView reloadData];
+                if (visible) {
+                    [strongSelf restoreCatalogStatusForTab:1];
+                    [strongSelf showError:message];
+                }
             }
         });
     }];
@@ -2077,6 +2144,7 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
 
 - (void)refreshShaderList {
     // Supersede any old page request immediately; its completion is generation-guarded.
+    [self.catalogErrors removeObjectForKey:@(2)];
     self.isLoadingMoreShaders = NO;
     self.currentShaderOffset = 0;
     self.hasMoreShaders = YES;
@@ -2126,6 +2194,7 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
             strongSelf.isLoadingMoreShaders = NO;
             
             if (results) {
+                [strongSelf.catalogErrors removeObjectForKey:@(2)];
                 if (strongSelf.currentShaderOffset == 0) {
                     [strongSelf.shaderList removeAllObjects];
                 }
@@ -2144,10 +2213,15 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
                     strongSelf.emptyLabel.text = localize([strongSelf hasActiveListFilter] ? @"resman.download.filter_empty" : @"i18n_str_181", nil);
                     strongSelf.emptyLabel.hidden = NO;
                 }
-            } else if (error && visible) {
-                strongSelf.emptyLabel.text = error.localizedDescription;
-                strongSelf.emptyLabel.hidden = (strongSelf.shaderList.count > 0);
-                [strongSelf showError:error.localizedDescription];
+            } else {
+                NSString *message = error.localizedDescription ?: localize(@"i18n_str_42", nil);
+                strongSelf.catalogErrors[@(2)] = message;
+                // The trailing row is now a manual Retry action; automatic pagination stops.
+                [strongSelf.shaderTableView reloadData];
+                if (visible) {
+                    [strongSelf restoreCatalogStatusForTab:2];
+                    [strongSelf showError:message];
+                }
             }
         });
     }];
@@ -2162,6 +2236,7 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
 
 - (void)refreshModpackList {
     // Supersede any old page request immediately; its completion is generation-guarded.
+    [self.catalogErrors removeObjectForKey:@(5)];
     self.isLoadingModpacks = NO;
     self.currentModpackOffset = 0;
     self.hasMoreModpacks = YES;
@@ -2209,6 +2284,7 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
             strongSelf.isLoadingModpacks = NO;
             
             if (results) {
+                [strongSelf.catalogErrors removeObjectForKey:@(5)];
                 if (strongSelf.currentModpackOffset == 0) {
                     [strongSelf.modpackList removeAllObjects];
                 }
@@ -2227,10 +2303,15 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
                     strongSelf.emptyLabel.text = localize([strongSelf hasActiveListFilter] ? @"resman.download.filter_empty" : @"i18n_str_182", nil);
                     strongSelf.emptyLabel.hidden = NO;
                 }
-            } else if (error && visible) {
-                strongSelf.emptyLabel.text = error.localizedDescription;
-                strongSelf.emptyLabel.hidden = (strongSelf.modpackList.count > 0);
-                [strongSelf showError:error.localizedDescription];
+            } else {
+                NSString *message = error.localizedDescription ?: localize(@"i18n_str_42", nil);
+                strongSelf.catalogErrors[@(5)] = message;
+                // The trailing row is now a manual Retry action; automatic pagination stops.
+                [strongSelf.modpackTableView reloadData];
+                if (visible) {
+                    [strongSelf restoreCatalogStatusForTab:5];
+                    [strongSelf showError:message];
+                }
             }
         });
     }];
@@ -2245,6 +2326,7 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
 
 - (void)refreshResourcepackList {
     // Supersede any old page request immediately; its completion is generation-guarded.
+    [self.catalogErrors removeObjectForKey:@(3)];
     self.isLoadingResourcepacks = NO;
     self.currentResourcepackOffset = 0;
     self.hasMoreResourcepacks = YES;
@@ -2292,6 +2374,7 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
             strongSelf.isLoadingResourcepacks = NO;
 
             if (results) {
+                [strongSelf.catalogErrors removeObjectForKey:@(3)];
                 if (strongSelf.currentResourcepackOffset == 0) {
                     [strongSelf.resourcepackList removeAllObjects];
                 }
@@ -2310,10 +2393,15 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
                     strongSelf.emptyLabel.text = localize([strongSelf hasActiveListFilter] ? @"resman.download.filter_empty" : @"i18n_str_183", nil);
                     strongSelf.emptyLabel.hidden = NO;
                 }
-            } else if (error && visible) {
-                strongSelf.emptyLabel.text = error.localizedDescription;
-                strongSelf.emptyLabel.hidden = (strongSelf.resourcepackList.count > 0);
-                [strongSelf showError:error.localizedDescription];
+            } else {
+                NSString *message = error.localizedDescription ?: localize(@"i18n_str_42", nil);
+                strongSelf.catalogErrors[@(3)] = message;
+                // The trailing row is now a manual Retry action; automatic pagination stops.
+                [strongSelf.resourcepackTableView reloadData];
+                if (visible) {
+                    [strongSelf restoreCatalogStatusForTab:3];
+                    [strongSelf showError:message];
+                }
             }
         });
     }];
@@ -2328,6 +2416,7 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
 
 - (void)refreshDatapackList {
     // Supersede any old page request immediately; its completion is generation-guarded.
+    [self.catalogErrors removeObjectForKey:@(4)];
     self.isLoadingDatapacks = NO;
     self.currentDatapackOffset = 0;
     self.hasMoreDatapacks = YES;
@@ -2375,6 +2464,7 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
             strongSelf.isLoadingDatapacks = NO;
 
             if (results) {
+                [strongSelf.catalogErrors removeObjectForKey:@(4)];
                 if (strongSelf.currentDatapackOffset == 0) {
                     [strongSelf.datapackList removeAllObjects];
                 }
@@ -2393,10 +2483,15 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
                     strongSelf.emptyLabel.text = localize([strongSelf hasActiveListFilter] ? @"resman.download.filter_empty" : @"i18n_str_184", nil);
                     strongSelf.emptyLabel.hidden = NO;
                 }
-            } else if (error && visible) {
-                strongSelf.emptyLabel.text = error.localizedDescription;
-                strongSelf.emptyLabel.hidden = (strongSelf.datapackList.count > 0);
-                [strongSelf showError:error.localizedDescription];
+            } else {
+                NSString *message = error.localizedDescription ?: localize(@"i18n_str_42", nil);
+                strongSelf.catalogErrors[@(4)] = message;
+                // The trailing row is now a manual Retry action; automatic pagination stops.
+                [strongSelf.datapackTableView reloadData];
+                if (visible) {
+                    [strongSelf restoreCatalogStatusForTab:4];
+                    [strongSelf showError:message];
+                }
             }
         });
     }];
@@ -2411,6 +2506,7 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
 
 - (void)refreshWorldList {
     // Supersede any old page request immediately; its completion is generation-guarded.
+    [self.catalogErrors removeObjectForKey:@(6)];
     self.isLoadingWorlds = NO;
     self.currentWorldOffset = 0;
     self.hasMoreWorlds = YES;
@@ -2433,13 +2529,11 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
     // 世界 tab 强制 CurseForge；★ [MODPACK-FIX] 无 key 时由 baseURL 落 MCIM 镜像（免 key 实测 200），
     // 故门控改用 isSourceAvailable；仅当真不可用才落空态并引导去设置页。
     if (![CurseForgeAPI isSourceAvailable]) {
-        [self.loadingIndicator stopAnimating];
         [self.worldTableView.refreshControl endRefreshing];
         self.isLoadingWorlds = NO;
-        [self.worldList removeAllObjects];
+        self.catalogErrors[@(6)] = localize(@"i18n_str_185", nil);
         [self.worldTableView reloadData];
-        self.emptyLabel.text = localize(@"i18n_str_185", nil);
-        self.emptyLabel.hidden = NO;
+        [self restoreCatalogStatusForTab:6];
         return;
     }
 
@@ -2471,6 +2565,7 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
             strongSelf.isLoadingWorlds = NO;
 
             if (results) {
+                [strongSelf.catalogErrors removeObjectForKey:@(6)];
                 if (strongSelf.currentWorldOffset == 0) {
                     [strongSelf.worldList removeAllObjects];
                 }
@@ -2489,10 +2584,15 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
                     strongSelf.emptyLabel.text = localize([strongSelf hasActiveListFilter] ? @"resman.download.filter_empty" : @"i18n_str_186", nil);
                     strongSelf.emptyLabel.hidden = NO;
                 }
-            } else if (error && visible) {
-                strongSelf.emptyLabel.text = error.localizedDescription;
-                strongSelf.emptyLabel.hidden = (strongSelf.worldList.count > 0);
-                [strongSelf showError:error.localizedDescription];
+            } else {
+                NSString *message = error.localizedDescription ?: localize(@"i18n_str_42", nil);
+                strongSelf.catalogErrors[@(6)] = message;
+                // The trailing row is now a manual Retry action; automatic pagination stops.
+                [strongSelf.worldTableView reloadData];
+                if (visible) {
+                    [strongSelf restoreCatalogStatusForTab:6];
+                    [strongSelf showError:message];
+                }
             }
         });
     }];
@@ -2610,8 +2710,7 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
             if (![type isEqualToString:@"release"]) continue;
             NSString *versionId = version[@"id"];
             if (![versionId isKindOfClass:[NSString class]] || versionId.length == 0) continue;
-            // 跳过过于旧的版本（1.8 之前的版本 mod 支持极少）
-            if ([versionId hasPrefix:@"1."] == NO) continue;
+            // Releases are already sorted newest-first by the manifest; do not assume a fixed major prefix.
             // 跳过已经在列表中的（避免 profileMcVersion 重复）
             if ([versions containsObject:versionId]) continue;
             [versions addObject:versionId];
@@ -2666,8 +2765,13 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
     NSString *lastVersionId = profile[@"lastVersionId"];
     if (lastVersionId.length == 0) return nil;
     NSDictionary *parsed = [ModpackExportService parseVersionId:lastVersionId];
-    NSString *mcVersion = parsed[@"minecraft"];
-    return mcVersion;
+    NSString *mcVersion = [parsed[@"minecraft"] isKindOfClass:NSString.class] ? parsed[@"minecraft"] : nil;
+    id releaseValue = getPrefObject(@"internal.latest_version.release");
+    id snapshotValue = getPrefObject(@"internal.latest_version.snapshot");
+    NSString *release = [releaseValue isKindOfClass:NSString.class] ? releaseValue : nil;
+    NSString *snapshot = [snapshotValue isKindOfClass:NSString.class] ? snapshotValue : nil;
+    const char *resolved = PLCatalogResolveAlias(mcVersion.UTF8String, release.UTF8String, snapshot.UTF8String);
+    return resolved ? [NSString stringWithUTF8String:resolved] : nil;
 }
 
 /// 解析当前 profile 的模组加载器（fabric/forge/neoforge/quilt）
@@ -2685,7 +2789,8 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
 /// 让搜索结果自动匹配当前游戏环境（如 neoforge + 1.21.1）
 /// 用户手动改过筛选后不再自动覆盖（通过 hasUserTouchedFilters 标记）
 - (void)autoApplyProfileFiltersIfNeeded {
-    if (self.hasUserTouchedFilters) return;
+    if (self.hasUserTouchedFilters || self.didAutoApplyProfileFilters) return;
+    self.didAutoApplyProfileFilters = YES;
 
     NSString *profileMcVersion = [self currentProfileMinecraftVersion];
     NSString *profileLoader = [self currentProfileLoader];
@@ -2781,6 +2886,7 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
 }
 
 - (void)resetFilters {
+    self.hasUserTouchedFilters = YES;
     self.currentGameVersion = nil;
     self.currentModLoader = nil;
     self.currentSortField = @"follows";
@@ -2788,6 +2894,9 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
     self.shaderSearchQuery = nil;
     self.resourcepackSearchQuery = nil;
     self.datapackSearchQuery = nil;
+    self.modpackSearchQuery = nil;
+    self.worldSearchQuery = nil;
+    self.versionSearchQuery = nil;
     self.searchBar.text = nil;
     [self updateSidebarFilterValues];
     [self reloadCurrentList];
@@ -2798,7 +2907,7 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
 //   始终显示（不隐藏），只切换文案。
 - (BOOL)hasActiveListFilter {
     if (self.currentGameVersion.length > 0) return YES;
-    if (self.currentModLoader.length > 0) return YES;
+    if (self.tabSegment.selectedSegmentIndex == 1 && self.currentModLoader.length > 0) return YES;
     NSString *query = self.searchBar.text ?: @"";
     if (query.length > 0) return YES;
     return NO;
@@ -2809,6 +2918,7 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
     // Filters are shared between resource tabs. Discard inactive cached results without
     // sending more requests until the user opens those tabs again.
     if (selected != 1) {
+        [self.catalogErrors removeObjectForKey:@(1)];
         self.modRequestGeneration += 1;
         self.isLoadingMoreMods = NO;
         self.currentModOffset = 0;
@@ -2818,6 +2928,7 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
         [self.modTableView reloadData];
     }
     if (selected != 2) {
+        [self.catalogErrors removeObjectForKey:@(2)];
         self.shaderRequestGeneration += 1;
         self.isLoadingMoreShaders = NO;
         self.currentShaderOffset = 0;
@@ -2827,6 +2938,7 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
         [self.shaderTableView reloadData];
     }
     if (selected != 3) {
+        [self.catalogErrors removeObjectForKey:@(3)];
         self.resourcepackRequestGeneration += 1;
         self.isLoadingResourcepacks = NO;
         self.currentResourcepackOffset = 0;
@@ -2836,6 +2948,7 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
         [self.resourcepackTableView reloadData];
     }
     if (selected != 4) {
+        [self.catalogErrors removeObjectForKey:@(4)];
         self.datapackRequestGeneration += 1;
         self.isLoadingDatapacks = NO;
         self.currentDatapackOffset = 0;
@@ -2845,6 +2958,7 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
         [self.datapackTableView reloadData];
     }
     if (selected != 5) {
+        [self.catalogErrors removeObjectForKey:@(5)];
         self.modpackRequestGeneration += 1;
         self.isLoadingModpacks = NO;
         self.currentModpackOffset = 0;
@@ -2854,6 +2968,7 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
         [self.modpackTableView reloadData];
     }
     if (selected != 6) {
+        [self.catalogErrors removeObjectForKey:@(6)];
         self.worldRequestGeneration += 1;
         self.isLoadingWorlds = NO;
         self.currentWorldOffset = 0;
@@ -2965,6 +3080,7 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
 }
 
 - (NSString *)formatDate:(NSString *)dateString {
+    if (![dateString isKindOfClass:NSString.class]) return @"";
     if (dateString.length >= 10) {
         return [dateString substringToIndex:10];
     }
@@ -5155,7 +5271,7 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     if (tableView == self.modTableView && indexPath.row == self.modList.count && self.hasMoreMods) {
         UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"LoadingCell"];
-        cell.textLabel.text = localize(@"i18n_str_264", nil);
+        cell.textLabel.text = localize(self.catalogErrors[@(1)] ? @"i18n_str_21" : @"i18n_str_264", nil);
         cell.textLabel.textAlignment = NSTextAlignmentCenter;
         cell.textLabel.textColor = [UIColor secondaryLabelColor];
         cell.backgroundColor = [UIColor clearColor];
@@ -5164,7 +5280,7 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
 
     if (tableView == self.shaderTableView && indexPath.row == self.shaderList.count && self.hasMoreShaders) {
         UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"LoadingCell"];
-        cell.textLabel.text = localize(@"i18n_str_264", nil);
+        cell.textLabel.text = localize(self.catalogErrors[@(2)] ? @"i18n_str_21" : @"i18n_str_264", nil);
         cell.textLabel.textAlignment = NSTextAlignmentCenter;
         cell.textLabel.textColor = [UIColor secondaryLabelColor];
         cell.backgroundColor = [UIColor clearColor];
@@ -5173,7 +5289,7 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
 
     if (tableView == self.modpackTableView && indexPath.row == self.modpackList.count && self.hasMoreModpacks) {
         UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"LoadingCell"];
-        cell.textLabel.text = localize(@"i18n_str_264", nil);
+        cell.textLabel.text = localize(self.catalogErrors[@(5)] ? @"i18n_str_21" : @"i18n_str_264", nil);
         cell.textLabel.textAlignment = NSTextAlignmentCenter;
         cell.textLabel.textColor = [UIColor secondaryLabelColor];
         cell.backgroundColor = [UIColor clearColor];
@@ -5182,7 +5298,7 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
 
     if (tableView == self.resourcepackTableView && indexPath.row == self.resourcepackList.count && self.hasMoreResourcepacks) {
         UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"LoadingCell"];
-        cell.textLabel.text = localize(@"i18n_str_264", nil);
+        cell.textLabel.text = localize(self.catalogErrors[@(3)] ? @"i18n_str_21" : @"i18n_str_264", nil);
         cell.textLabel.textAlignment = NSTextAlignmentCenter;
         cell.textLabel.textColor = [UIColor secondaryLabelColor];
         cell.backgroundColor = [UIColor clearColor];
@@ -5191,7 +5307,7 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
 
     if (tableView == self.datapackTableView && indexPath.row == self.datapackList.count && self.hasMoreDatapacks) {
         UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"LoadingCell"];
-        cell.textLabel.text = localize(@"i18n_str_264", nil);
+        cell.textLabel.text = localize(self.catalogErrors[@(4)] ? @"i18n_str_21" : @"i18n_str_264", nil);
         cell.textLabel.textAlignment = NSTextAlignmentCenter;
         cell.textLabel.textColor = [UIColor secondaryLabelColor];
         cell.backgroundColor = [UIColor clearColor];
@@ -5200,7 +5316,7 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
 
     if (tableView == self.worldTableView && indexPath.row == self.worldList.count && self.hasMoreWorlds) {
         UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"LoadingCell"];
-        cell.textLabel.text = localize(@"i18n_str_264", nil);
+        cell.textLabel.text = localize(self.catalogErrors[@(6)] ? @"i18n_str_21" : @"i18n_str_264", nil);
         cell.textLabel.textAlignment = NSTextAlignmentCenter;
         cell.textLabel.textColor = [UIColor secondaryLabelColor];
         cell.backgroundColor = [UIColor clearColor];
@@ -5249,27 +5365,27 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
 }
 
 - (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
-    if (tableView == self.modTableView && indexPath.row == self.modList.count - 5 && self.hasMoreMods && !self.isLoadingMoreMods) {
+    if (tableView == self.modTableView && PLCatalogShouldPrefetch(indexPath.row, self.modList.count, self.hasMoreMods, self.isLoadingMoreMods, self.catalogErrors[@(1)] != nil, self.tabSegment.selectedSegmentIndex == 1)) {
         [self loadModList];
     }
 
-    if (tableView == self.shaderTableView && indexPath.row == self.shaderList.count - 5 && self.hasMoreShaders && !self.isLoadingMoreShaders) {
+    if (tableView == self.shaderTableView && PLCatalogShouldPrefetch(indexPath.row, self.shaderList.count, self.hasMoreShaders, self.isLoadingMoreShaders, self.catalogErrors[@(2)] != nil, self.tabSegment.selectedSegmentIndex == 2)) {
         [self loadShaderList];
     }
 
-    if (tableView == self.modpackTableView && indexPath.row == self.modpackList.count - 5 && self.hasMoreModpacks && !self.isLoadingModpacks) {
+    if (tableView == self.modpackTableView && PLCatalogShouldPrefetch(indexPath.row, self.modpackList.count, self.hasMoreModpacks, self.isLoadingModpacks, self.catalogErrors[@(5)] != nil, self.tabSegment.selectedSegmentIndex == 5)) {
         [self loadModpackList];
     }
 
-    if (tableView == self.resourcepackTableView && indexPath.row == self.resourcepackList.count - 5 && self.hasMoreResourcepacks && !self.isLoadingResourcepacks) {
+    if (tableView == self.resourcepackTableView && PLCatalogShouldPrefetch(indexPath.row, self.resourcepackList.count, self.hasMoreResourcepacks, self.isLoadingResourcepacks, self.catalogErrors[@(3)] != nil, self.tabSegment.selectedSegmentIndex == 3)) {
         [self loadResourcePackList];
     }
 
-    if (tableView == self.datapackTableView && indexPath.row == self.datapackList.count - 5 && self.hasMoreDatapacks && !self.isLoadingDatapacks) {
+    if (tableView == self.datapackTableView && PLCatalogShouldPrefetch(indexPath.row, self.datapackList.count, self.hasMoreDatapacks, self.isLoadingDatapacks, self.catalogErrors[@(4)] != nil, self.tabSegment.selectedSegmentIndex == 4)) {
         [self loadDataPackList];
     }
 
-    if (tableView == self.worldTableView && indexPath.row == self.worldList.count - 5 && self.hasMoreWorlds && !self.isLoadingWorlds) {
+    if (tableView == self.worldTableView && PLCatalogShouldPrefetch(indexPath.row, self.worldList.count, self.hasMoreWorlds, self.isLoadingWorlds, self.catalogErrors[@(6)] != nil, self.tabSegment.selectedSegmentIndex == 6)) {
         [self loadWorldList];
     }
 

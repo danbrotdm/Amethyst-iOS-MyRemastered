@@ -1,4 +1,5 @@
 #import "utils.h"   // ★ [MODPACK-FIX] missingAPIKeyError 面向用户文案改用 localize()（与 ModrinthAPI.m 同约定：utils.h 置首）
+#import "../../PLCatalogNetwork.h"
 #import "CurseForgeAPI.h"
 #import "AFNetworking.h"
 #import "PLPreferences.h"
@@ -875,11 +876,11 @@ static int CFAFileNextOffset(NSDictionary *json, int offset, NSUInteger count) {
     for (NSString *key in headers) {
         [request setValue:headers[key] forHTTPHeaderField:key];
     }
-    request.timeoutInterval = 20.0;
+    request.timeoutInterval = 10.0;
     NSLog(@"[CurseForgeAPI] ★ [MODSRC-403] try source[%lu/%lu] host=%@ omitKey=%d url=%@",
           (unsigned long)index + 1, (unsigned long)candidates.count, url.host, omitKey, url.absoluteString);
 
-    NSURLSessionDataTask *task = [self.session dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+    NSURLSessionDataTask *task = [PLCatalogSession() dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
         NSHTTPURLResponse *httpResponse = [response isKindOfClass:[NSHTTPURLResponse class]] ? (NSHTTPURLResponse *)response : nil;
         NSInteger status = httpResponse.statusCode;
         NSArray *mapped = nil;

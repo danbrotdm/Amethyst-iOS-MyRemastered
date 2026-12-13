@@ -7,6 +7,7 @@ static dispatch_queue_t manifestQueue;
 static NSMutableArray *manifestWaiters;
 static NSDictionary *recentManifest;
 static NSTimeInterval recentTimestamp;
+static NSTimeInterval recentCacheLifetime = 120.0;
 static NSURLSession *manifestSession;
 
 static NSURL *PLManifestCacheURL(void) {
@@ -26,13 +27,30 @@ static NSDictionary *PLParseManifest(NSData *data) {
         ![latest isKindOfClass:NSDictionary.class]) return nil;
     if (![latest[@"release"] isKindOfClass:NSString.class] ||
         ![latest[@"snapshot"] isKindOfClass:NSString.class]) return nil;
+    if (![latest[@"release"] length] || ![latest[@"snapshot"] length]) return nil;
+    NSMutableSet *ids = [NSMutableSet set];
+    NSMutableArray *normalized = [NSMutableArray arrayWithCapacity:[versions count]];
     for (id version in versions) {
         if (![version isKindOfClass:NSDictionary.class] ||
             ![version[@"id"] isKindOfClass:NSString.class] ||
             ![version[@"type"] isKindOfClass:NSString.class] ||
             ![version[@"url"] isKindOfClass:NSString.class]) return nil;
+        NSString *versionId = version[@"id"];
+        NSURL *url = [NSURL URLWithString:version[@"url"]];
+        if (!versionId.length || ![version[@"type"] length] ||
+            ![url.scheme.lowercaseString isEqualToString:@"https"] || !url.host.length ||
+            [ids containsObject:versionId]) return nil;
+        [ids addObject:versionId];
+        // Optional timestamps from a mirror can be NSNull; the collection view expects strings.
+        NSMutableDictionary *entry = [version mutableCopy];
+        if (entry[@"releaseTime"] && ![entry[@"releaseTime"] isKindOfClass:NSString.class])
+            [entry removeObjectForKey:@"releaseTime"];
+        [normalized addObject:[entry copy]];
     }
-    return manifest;
+    if (![ids containsObject:latest[@"release"]] || ![ids containsObject:latest[@"snapshot"]]) return nil;
+    NSMutableDictionary *result = [manifest mutableCopy];
+    result[@"versions"] = [normalized copy];
+    return [result copy];
 }
 
 // These helpers are only called on manifestQueue.
@@ -52,6 +70,9 @@ static void PLTryManifest(NSArray<NSURL *> *urls, NSUInteger index, NSError *las
         NSDictionary *cached = recentManifest ?: (cache ? PLParseManifest([NSData dataWithContentsOfURL:cache]) : nil);
         if (cached) {
             NSLog(@"[VersionManifest] Network unavailable; using last good manifest");
+            recentManifest = cached;
+            recentTimestamp = NSProcessInfo.processInfo.systemUptime;
+            recentCacheLifetime = 15.0;
             PLFinishManifest(cached, nil);
         } else {
             NSError *error = lastError ?: [NSError errorWithDomain:NSURLErrorDomain
@@ -76,6 +97,7 @@ static void PLTryManifest(NSArray<NSURL *> *urls, NSUInteger index, NSError *las
                 if (manifest) {
                     recentManifest = manifest;
                     recentTimestamp = NSProcessInfo.processInfo.systemUptime;
+                    recentCacheLifetime = 120.0;
                     NSURL *cache = PLManifestCacheURL();
                     if (cache) [data writeToURL:cache atomically:YES];
                     NSLog(@"[VersionManifest] Loaded %lu versions from %@",
@@ -110,7 +132,7 @@ static void PLTryManifest(NSArray<NSURL *> *urls, NSUInteger index, NSError *las
     NSArray<NSURL *> *urls = [PLMirrorCenter candidateURLsForOriginalURL:official
                                                            resourceType:PLMirrorResourceTypeGameFile];
     dispatch_async(manifestQueue, ^{
-        if (recentManifest && NSProcessInfo.processInfo.systemUptime - recentTimestamp < 120.0) {
+        if (recentManifest && NSProcessInfo.processInfo.systemUptime - recentTimestamp < recentCacheLifetime) {
             NSDictionary *manifest = recentManifest;
             dispatch_async(dispatch_get_main_queue(), ^{ completion(manifest, nil); });
             return;

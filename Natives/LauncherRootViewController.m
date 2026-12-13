@@ -203,14 +203,12 @@ static const CGFloat kPortraitCardCorner      = 16.0;   // 竖屏底部卡圆角
     }
     
     // 初始化远程版本列表
-    if (!remoteVersionList) {
-        remoteVersionList = [NSMutableArray new];
+    if (remoteVersionList.count == 0) {
+        remoteVersionList = [@[
+            @{@"id": @"latest-release", @"type": @"release"},
+            @{@"id": @"latest-snapshot", @"type": @"snapshot"}
+        ] mutableCopy];
     }
-    [remoteVersionList removeAllObjects];
-    [remoteVersionList addObjectsFromArray:@[
-        @{@"id": @"latest-release", @"type": @"release"},
-        @{@"id": @"latest-snapshot", @"type": @"snapshot"}
-    ]];
     
     // 异步获取远程版本列表
     [self fetchRemoteVersionList];
@@ -223,12 +221,12 @@ static const CGFloat kPortraitCardCorner      = 16.0;   // 竖屏底部卡圆角
             return;
         }
         // Replace, rather than append, so repeated requests never duplicate entries.
-        [remoteVersionList removeAllObjects];
-        [remoteVersionList addObjectsFromArray:@[
+        NSMutableArray *versions = [@[
             @{@"id": @"latest-release", @"type": @"release"},
             @{@"id": @"latest-snapshot", @"type": @"snapshot"}
-        ]];
-        [remoteVersionList addObjectsFromArray:manifest[@"versions"]];
+        ] mutableCopy];
+        [versions addObjectsFromArray:manifest[@"versions"]];
+        remoteVersionList = versions;
         setPrefObject(@"internal.latest_version", manifest[@"latest"]);
         NSDebugLog(@"[LauncherRootVC] Loaded %lu remote versions", (unsigned long)remoteVersionList.count);
     }];

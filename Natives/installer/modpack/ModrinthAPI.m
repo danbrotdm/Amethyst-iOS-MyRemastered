@@ -1,4 +1,5 @@
 #import "utils.h"
+#import "../../PLCatalogNetwork.h"
 #import "ModrinthAPI.h"
 #import "PLMirrorCenter.h"
 #import "PLDownloadAPIContract.h"
@@ -488,12 +489,12 @@ static NSString *ameLocalizedSearchKeyword(NSString *query) {
     }
 
     NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
-    request.timeoutInterval = 20.0;
+    request.timeoutInterval = 10.0;
     [request setValue:@"application/json" forHTTPHeaderField:@"Accept"];
     [request setValue:@"Amethyst-iOS/1.0" forHTTPHeaderField:@"User-Agent"];
 
     NSLog(@"[ModrinthAPI] MODSRC-LIST: try source[%lu/%lu] %@", (unsigned long)index + 1, (unsigned long)candidates.count, base);
-    NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithRequest:request
+    NSURLSessionDataTask *task = [PLCatalogSession() dataTaskWithRequest:request
         completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
         NSInteger status = [response isKindOfClass:[NSHTTPURLResponse class]] ? ((NSHTTPURLResponse *)response).statusCode : 0;
         NSArray *mapped = nil;

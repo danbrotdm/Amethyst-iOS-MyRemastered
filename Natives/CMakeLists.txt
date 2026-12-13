@@ -460,6 +460,7 @@ add_executable(AngelAuraAmethyst
   DownloadHistoryStore.m
   PLDownloadClient.m
   PLMirrorCenter.m
+  PLVersionManifest.m
   AppDelegate.m
   CustomControlsViewController.m
   CustomControlsViewController+UndoManager.m

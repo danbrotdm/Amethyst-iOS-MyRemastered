@@ -8,6 +8,7 @@
 #import "LauncherPreferencesViewController.h"
 #import "LauncherNavigationController.h"
 #import "LauncherPreferences.h"
+#import "PLVersionManifest.h"
 #import "BackgroundManager.h"
 #import "PLProfiles.h"
 #import "utils.h"
@@ -216,32 +217,21 @@ static const CGFloat kPortraitCardCorner      = 16.0;   // 竖屏底部卡圆角
 }
 
 - (void)fetchRemoteVersionList {
-    NSString *downloadSource = getPrefObject(@"general.download_source");
-    NSString *versionManifestURL;
-    
-    if ([downloadSource isEqualToString:@"bmclapi"]) {
-        versionManifestURL = @"https://bmclapi2.bangbang93.com/mc/game/version_manifest_v2.json";
-    } else {
-        versionManifestURL = @"https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
-    }
-    
-    NSURL *url = [NSURL URLWithString:versionManifestURL];
-    NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithURL:url completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
-        if (data && !error) {
-            NSError *jsonError;
-            NSDictionary *json = [NSJSONSerialization JSONObjectWithData:data options:0 error:&jsonError];
-            if (json && json[@"versions"]) {
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    [remoteVersionList addObjectsFromArray:json[@"versions"]];
-                    setPrefObject(@"internal.latest_version", json[@"latest"]);
-                    NSDebugLog(@"[LauncherRootVC] Loaded %d remote versions", remoteVersionList.count);
-                });
-            }
-        } else {
+    [PLVersionManifest fetchWithCompletion:^(NSDictionary *manifest, NSError *error) {
+        if (!manifest) {
             NSDebugLog(@"[LauncherRootVC] Failed to fetch version list: %@", error.localizedDescription);
+            return;
         }
+        // Replace, rather than append, so repeated requests never duplicate entries.
+        [remoteVersionList removeAllObjects];
+        [remoteVersionList addObjectsFromArray:@[
+            @{@"id": @"latest-release", @"type": @"release"},
+            @{@"id": @"latest-snapshot", @"type": @"snapshot"}
+        ]];
+        [remoteVersionList addObjectsFromArray:manifest[@"versions"]];
+        setPrefObject(@"internal.latest_version", manifest[@"latest"]);
+        NSDebugLog(@"[LauncherRootVC] Loaded %lu remote versions", (unsigned long)remoteVersionList.count);
     }];
-    [task resume];
 }
 
 - (void)viewWillAppear:(BOOL)animated {

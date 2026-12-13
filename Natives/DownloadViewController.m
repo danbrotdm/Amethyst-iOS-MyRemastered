@@ -11,6 +11,7 @@
 #import "installer/modpack/ModrinthAPI.h"
 #import "installer/modpack/CurseForgeAPI.h"
 #import "PLPreferences.h"
+#import "PLVersionManifest.h"
 #import "ModService.h"
 #import "ModDependencyResolver.h"
 #import "ShaderService.h"
@@ -478,6 +479,7 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
 @property (nonatomic, strong) UIActivityIndicatorView *loadingIndicator;
 @property (nonatomic, strong) UILabel *emptyLabel;
 
+@property (nonatomic, assign) BOOL isLoadingVersionManifest;
 @property (nonatomic, strong) NSArray *versionList;
 @property (nonatomic, strong) NSArray *filteredVersions;
 @property (nonatomic, strong) NSMutableArray *modList;
@@ -492,7 +494,9 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
 // isLoadingMore、搜索共用一个 currentSearchQuery。Mod 分页未完成时切到 Shader 分页会被
 // return 拦截，或一个分类的旧响应把另一个分类的查询状态覆盖。参照 ZL2 按分类隔离状态。
 @property (nonatomic, assign) BOOL isLoadingMoreMods;
+@property (nonatomic, assign) NSUInteger modRequestGeneration;
 @property (nonatomic, assign) BOOL isLoadingMoreShaders;
+@property (nonatomic, assign) NSUInteger shaderRequestGeneration;
 @property (nonatomic, assign) BOOL hasMoreMods;
 @property (nonatomic, assign) BOOL hasMoreShaders;
 @property (nonatomic, strong) NSString *modSearchQuery;
@@ -514,6 +518,7 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
 @property (nonatomic, assign) NSInteger currentModpackOffset;
 @property (nonatomic, assign) BOOL hasMoreModpacks;
 @property (nonatomic, assign) BOOL isLoadingModpacks;
+@property (nonatomic, assign) NSUInteger modpackRequestGeneration;
 @property (nonatomic, strong) NSString *modpackSearchQuery;
 
 // 资源包相关属性
@@ -522,6 +527,7 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
 @property (nonatomic, assign) NSInteger currentResourcepackOffset;
 @property (nonatomic, assign) BOOL hasMoreResourcepacks;
 @property (nonatomic, assign) BOOL isLoadingResourcepacks;
+@property (nonatomic, assign) NSUInteger resourcepackRequestGeneration;
 @property (nonatomic, strong) NSString *resourcepackSearchQuery;
 
 // 数据包相关属性
@@ -530,6 +536,7 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
 @property (nonatomic, assign) NSInteger currentDatapackOffset;
 @property (nonatomic, assign) BOOL hasMoreDatapacks;
 @property (nonatomic, assign) BOOL isLoadingDatapacks;
+@property (nonatomic, assign) NSUInteger datapackRequestGeneration;
 @property (nonatomic, strong) NSString *datapackSearchQuery;
 
 // 世界相关属性（仿 FCL 安卓新增世界下载分类）
@@ -538,6 +545,7 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
 @property (nonatomic, assign) NSInteger currentWorldOffset;
 @property (nonatomic, assign) BOOL hasMoreWorlds;
 @property (nonatomic, assign) BOOL isLoadingWorlds;
+@property (nonatomic, assign) NSUInteger worldRequestGeneration;
 @property (nonatomic, strong) NSString *worldSearchQuery;
 
 // 源切换 UI（仿 FCL 安卓风格的圆角胶囊切换器：Modrinth 绿 / CurseForge 橙）
@@ -1517,6 +1525,9 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
 //   与其它四个标签页(无进场动效)保持一致。原实现 viewDidLoad 也走这里 ⇒ 整页 cross-dissolve
 //   进场,用户报「打开下载页面时的动效与其他四个页面不一致」。
 - (void)switchToTab:(NSInteger)index animated:(BOOL)animated {
+    // The spinner and empty label are shared; never leave the previous tab's state visible.
+    [self.loadingIndicator stopAnimating];
+    self.emptyLabel.hidden = YES;
     void (^applyVisibility)(void) = ^{
         self.versionFilterSegment.hidden = (index != 0);
         self.versionCollectionView.hidden = (index != 0);
@@ -1635,6 +1646,16 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
         }
     }
 
+    // Restore only the selected tab's activity and search text.
+    switch (index) {
+        case 0: self.searchBar.text = self.versionSearchQuery; if (self.isLoadingVersionManifest) [self.loadingIndicator startAnimating]; else if (self.versionList) [self applyVersionFilter]; else [self loadVersionList]; break;
+        case 1: self.searchBar.text = self.modSearchQuery; if (self.isLoadingMoreMods && self.currentModOffset == 0) [self.loadingIndicator startAnimating]; break;
+        case 2: self.searchBar.text = self.shaderSearchQuery; if (self.isLoadingMoreShaders && self.currentShaderOffset == 0) [self.loadingIndicator startAnimating]; break;
+        case 3: self.searchBar.text = self.resourcepackSearchQuery; if (self.isLoadingResourcepacks && self.currentResourcepackOffset == 0) [self.loadingIndicator startAnimating]; break;
+        case 4: self.searchBar.text = self.datapackSearchQuery; if (self.isLoadingDatapacks && self.currentDatapackOffset == 0) [self.loadingIndicator startAnimating]; break;
+        case 5: self.searchBar.text = self.modpackSearchQuery; if (self.isLoadingModpacks && self.currentModpackOffset == 0) [self.loadingIndicator startAnimating]; break;
+        case 6: self.searchBar.text = self.worldSearchQuery; if (self.isLoadingWorlds && self.currentWorldOffset == 0) [self.loadingIndicator startAnimating]; break;
+    }
     // 更新侧边栏各筛选项的当前值显示
     [self updateSidebarFilterValues];
 }
@@ -1888,42 +1909,27 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
 #pragma mark - Data Loading
 
 - (void)loadVersionList {
-    [self.loadingIndicator startAnimating];
-    
-    NSString *downloadSource = getPrefObject(@"general.download_source");
-    NSString *versionManifestURL;
-    
-    if ([downloadSource isEqualToString:@"bmclapi"]) {
-        versionManifestURL = @"https://bmclapi2.bangbang93.com/mc/game/version_manifest_v2.json";
-    } else {
-        versionManifestURL = @"https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
+    if (self.isLoadingVersionManifest) return;
+    self.isLoadingVersionManifest = YES;
+    if (self.tabSegment.selectedSegmentIndex == 0) {
+        self.emptyLabel.hidden = YES;
+        [self.loadingIndicator startAnimating];
     }
-    
-    NSURL *url = [NSURL URLWithString:versionManifestURL];
     __weak typeof(self) weakSelf = self;
-    NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithURL:url completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            __strong typeof(weakSelf) strongSelf = weakSelf;
-            if (!strongSelf) return;
-            [strongSelf.loadingIndicator stopAnimating];
-            
-            if (data && !error) {
-                NSError *jsonError;
-                NSDictionary *json = [NSJSONSerialization JSONObjectWithData:data options:0 error:&jsonError];
-                if (json && !jsonError) {
-                    strongSelf.versionList = json[@"versions"];
-                    [strongSelf applyVersionFilter];
-                } else {
-                    strongSelf.emptyLabel.text = localize(@"i18n_str_176", nil);
-                    strongSelf.emptyLabel.hidden = NO;
-                }
-            } else {
-                strongSelf.emptyLabel.text = localize(@"i18n_str_177", nil);
-                strongSelf.emptyLabel.hidden = NO;
-            }
-        });
+    [PLVersionManifest fetchWithCompletion:^(NSDictionary *manifest, NSError *error) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf) return;
+        strongSelf.isLoadingVersionManifest = NO;
+        BOOL visible = strongSelf.tabSegment.selectedSegmentIndex == 0;
+        if (visible) [strongSelf.loadingIndicator stopAnimating];
+        if (manifest) {
+            strongSelf.versionList = manifest[@"versions"];
+            [strongSelf applyVersionFilter];
+        } else if (visible) {
+            strongSelf.emptyLabel.text = error.localizedDescription ?: localize(@"i18n_str_177", nil);
+            strongSelf.emptyLabel.hidden = strongSelf.versionList.count > 0;
+        }
     }];
-    [task resume];
 }
 
 - (void)versionFilterChanged:(UISegmentedControl *)sender {
@@ -1969,6 +1975,7 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
     self.filteredVersions = filtered;
     [self.versionCollectionView reloadData];
     
+    if (self.tabSegment.selectedSegmentIndex != 0) return;
     self.emptyLabel.hidden = (self.filteredVersions.count > 0);
     if (self.filteredVersions.count == 0) {
         self.emptyLabel.text = hasQuery ? localize(@"i18n_str_2034", nil) : localize(@"i18n_str_179", nil);
@@ -1981,6 +1988,8 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
 #pragma mark - Mod Search & Loading
 
 - (void)refreshModList {
+    // Supersede any old page request immediately; its completion is generation-guarded.
+    self.isLoadingMoreMods = NO;
     self.currentModOffset = 0;
     self.hasMoreMods = YES;
     [self.modList removeAllObjects];
@@ -1991,12 +2000,12 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
 - (void)loadModList {
     if (self.isLoadingMoreMods) return;
     self.isLoadingMoreMods = YES;
+    self.modRequestGeneration += 1;
+    const NSUInteger requestGeneration = self.modRequestGeneration;
 
-    // 快照发起时的搜索词：响应返回后若搜索词已变化（用户又搜了新词或切走），
-    // 丢弃该旧响应，避免"旧响应覆盖新结果"（问题4 反馈点之一）
-    NSString *requestedQuery = self.modSearchQuery ?: @"";
     
-    if (self.currentModOffset == 0) {
+    if (self.currentModOffset == 0 && self.tabSegment.selectedSegmentIndex == 1) {
+        self.emptyLabel.hidden = YES;
         [self.loadingIndicator startAnimating];
     }
     
@@ -2022,15 +2031,10 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
     [api searchModWithFilters:filters completion:^(NSArray * _Nullable results, NSError * _Nullable error) {
         dispatch_async(dispatch_get_main_queue(), ^{
             __strong typeof(weakSelf) strongSelf = weakSelf;
-            if (!strongSelf) return;
+            if (!strongSelf || strongSelf.modRequestGeneration != requestGeneration) return;
+            BOOL visible = (strongSelf.tabSegment.selectedSegmentIndex == 1);
 
-            // 旧响应防护：发起后搜索词已变更的过期响应直接丢弃，不写列表/状态
-            if (![(strongSelf.modSearchQuery ?: @"") isEqualToString:requestedQuery]) {
-                strongSelf.isLoadingMoreMods = NO;
-                return;
-            }
-
-            [strongSelf.loadingIndicator stopAnimating];
+            if (visible) [strongSelf.loadingIndicator stopAnimating];
             [strongSelf.modTableView.refreshControl endRefreshing];
             strongSelf.isLoadingMoreMods = NO;
             
@@ -2047,13 +2051,15 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
                 strongSelf.currentModOffset += 30;
                 
                 [strongSelf.modTableView reloadData];
-                strongSelf.emptyLabel.hidden = (strongSelf.modList.count > 0);
-                if (strongSelf.modList.count == 0) {
+                if (visible) strongSelf.emptyLabel.hidden = (strongSelf.modList.count > 0);
+                if (visible && strongSelf.modList.count == 0) {
                     // ★ [MODSRC-GAMEVER] 有激活筛选时显示「筛选无结果」，否则「暂无」
                     strongSelf.emptyLabel.text = localize([strongSelf hasActiveListFilter] ? @"resman.download.filter_empty" : @"i18n_str_180", nil);
                     strongSelf.emptyLabel.hidden = NO;
                 }
-            } else if (error) {
+            } else if (error && visible) {
+                strongSelf.emptyLabel.text = error.localizedDescription;
+                strongSelf.emptyLabel.hidden = (strongSelf.modList.count > 0);
                 [strongSelf showError:error.localizedDescription];
             }
         });
@@ -2062,16 +2068,14 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
 
 - (void)searchMods:(NSString *)query {
     self.modSearchQuery = query;
-    self.currentModOffset = 0;
-    self.hasMoreMods = YES;
-    [self.modList removeAllObjects];
-    [self.modTableView reloadData];
-    [self loadModList];
+    [self refreshModList];
 }
 
 #pragma mark - Shader Search & Loading
 
 - (void)refreshShaderList {
+    // Supersede any old page request immediately; its completion is generation-guarded.
+    self.isLoadingMoreShaders = NO;
     self.currentShaderOffset = 0;
     self.hasMoreShaders = YES;
     [self.shaderList removeAllObjects];
@@ -2082,11 +2086,12 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
 - (void)loadShaderList {
     if (self.isLoadingMoreShaders) return;
     self.isLoadingMoreShaders = YES;
+    self.shaderRequestGeneration += 1;
+    const NSUInteger requestGeneration = self.shaderRequestGeneration;
 
-    // 快照发起时的搜索词：响应返回后若搜索词已变化，丢弃该旧响应（问题4 修复，同 loadModList）
-    NSString *requestedQuery = self.shaderSearchQuery ?: @"";
     
-    if (self.currentShaderOffset == 0) {
+    if (self.currentShaderOffset == 0 && self.tabSegment.selectedSegmentIndex == 2) {
+        self.emptyLabel.hidden = YES;
         [self.loadingIndicator startAnimating];
     }
     
@@ -2107,15 +2112,10 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
     [api searchModWithFilters:filters completion:^(NSArray * _Nullable results, NSError * _Nullable error) {
         dispatch_async(dispatch_get_main_queue(), ^{
             __strong typeof(weakSelf) strongSelf = weakSelf;
-            if (!strongSelf) return;
+            if (!strongSelf || strongSelf.shaderRequestGeneration != requestGeneration) return;
+            BOOL visible = (strongSelf.tabSegment.selectedSegmentIndex == 2);
 
-            // 旧响应防护：发起后搜索词已变更的过期响应直接丢弃，不写列表/状态
-            if (![(strongSelf.shaderSearchQuery ?: @"") isEqualToString:requestedQuery]) {
-                strongSelf.isLoadingMoreShaders = NO;
-                return;
-            }
-
-            [strongSelf.loadingIndicator stopAnimating];
+            if (visible) [strongSelf.loadingIndicator stopAnimating];
             [strongSelf.shaderTableView.refreshControl endRefreshing];
             strongSelf.isLoadingMoreShaders = NO;
             
@@ -2132,13 +2132,15 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
                 strongSelf.currentShaderOffset += 30;
                 
                 [strongSelf.shaderTableView reloadData];
-                strongSelf.emptyLabel.hidden = (strongSelf.shaderList.count > 0);
-                if (strongSelf.shaderList.count == 0) {
+                if (visible) strongSelf.emptyLabel.hidden = (strongSelf.shaderList.count > 0);
+                if (visible && strongSelf.shaderList.count == 0) {
                     // ★ [MODSRC-GAMEVER] 有激活筛选时显示「筛选无结果」，否则「暂无」
                     strongSelf.emptyLabel.text = localize([strongSelf hasActiveListFilter] ? @"resman.download.filter_empty" : @"i18n_str_181", nil);
                     strongSelf.emptyLabel.hidden = NO;
                 }
-            } else if (error) {
+            } else if (error && visible) {
+                strongSelf.emptyLabel.text = error.localizedDescription;
+                strongSelf.emptyLabel.hidden = (strongSelf.shaderList.count > 0);
                 [strongSelf showError:error.localizedDescription];
             }
         });
@@ -2147,16 +2149,14 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
 
 - (void)searchShaders:(NSString *)query {
     self.shaderSearchQuery = query;
-    self.currentShaderOffset = 0;
-    self.hasMoreShaders = YES;
-    [self.shaderList removeAllObjects];
-    [self.shaderTableView reloadData];
-    [self loadShaderList];
+    [self refreshShaderList];
 }
 
 #pragma mark - Modpack Search & Loading
 
 - (void)refreshModpackList {
+    // Supersede any old page request immediately; its completion is generation-guarded.
+    self.isLoadingModpacks = NO;
     self.currentModpackOffset = 0;
     self.hasMoreModpacks = YES;
     [self.modpackList removeAllObjects];
@@ -2167,8 +2167,11 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
 - (void)loadModpackList {
     if (self.isLoadingModpacks) return;
     self.isLoadingModpacks = YES;
+    self.modpackRequestGeneration += 1;
+    const NSUInteger requestGeneration = self.modpackRequestGeneration;
     
-    if (self.currentModpackOffset == 0) {
+    if (self.currentModpackOffset == 0 && self.tabSegment.selectedSegmentIndex == 5) {
+        self.emptyLabel.hidden = YES;
         [self.loadingIndicator startAnimating];
     }
     
@@ -2189,8 +2192,9 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
     [api searchModWithFilters:filters completion:^(NSArray * _Nullable results, NSError * _Nullable error) {
         dispatch_async(dispatch_get_main_queue(), ^{
             __strong typeof(weakSelf) strongSelf = weakSelf;
-            if (!strongSelf) return;
-            [strongSelf.loadingIndicator stopAnimating];
+            if (!strongSelf || strongSelf.modpackRequestGeneration != requestGeneration) return;
+            BOOL visible = (strongSelf.tabSegment.selectedSegmentIndex == 5);
+            if (visible) [strongSelf.loadingIndicator stopAnimating];
             [strongSelf.modpackTableView.refreshControl endRefreshing];
             strongSelf.isLoadingModpacks = NO;
             
@@ -2207,13 +2211,15 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
                 strongSelf.currentModpackOffset += 30;
                 
                 [strongSelf.modpackTableView reloadData];
-                strongSelf.emptyLabel.hidden = (strongSelf.modpackList.count > 0);
-                if (strongSelf.modpackList.count == 0) {
+                if (visible) strongSelf.emptyLabel.hidden = (strongSelf.modpackList.count > 0);
+                if (visible && strongSelf.modpackList.count == 0) {
                     // ★ [MODSRC-GAMEVER] 有激活筛选时显示「筛选无结果」，否则「暂无」
                     strongSelf.emptyLabel.text = localize([strongSelf hasActiveListFilter] ? @"resman.download.filter_empty" : @"i18n_str_182", nil);
                     strongSelf.emptyLabel.hidden = NO;
                 }
-            } else if (error) {
+            } else if (error && visible) {
+                strongSelf.emptyLabel.text = error.localizedDescription;
+                strongSelf.emptyLabel.hidden = (strongSelf.modpackList.count > 0);
                 [strongSelf showError:error.localizedDescription];
             }
         });
@@ -2222,16 +2228,14 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
 
 - (void)searchModpacks:(NSString *)query {
     self.modpackSearchQuery = query;
-    self.currentModpackOffset = 0;
-    self.hasMoreModpacks = YES;
-    [self.modpackList removeAllObjects];
-    [self.modpackTableView reloadData];
-    [self loadModpackList];
+    [self refreshModpackList];
 }
 
 #pragma mark - Resourcepack Search & Loading
 
 - (void)refreshResourcepackList {
+    // Supersede any old page request immediately; its completion is generation-guarded.
+    self.isLoadingResourcepacks = NO;
     self.currentResourcepackOffset = 0;
     self.hasMoreResourcepacks = YES;
     [self.resourcepackList removeAllObjects];
@@ -2242,8 +2246,11 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
 - (void)loadResourcePackList {
     if (self.isLoadingResourcepacks) return;
     self.isLoadingResourcepacks = YES;
+    self.resourcepackRequestGeneration += 1;
+    const NSUInteger requestGeneration = self.resourcepackRequestGeneration;
 
-    if (self.currentResourcepackOffset == 0) {
+    if (self.currentResourcepackOffset == 0 && self.tabSegment.selectedSegmentIndex == 3) {
+        self.emptyLabel.hidden = YES;
         [self.loadingIndicator startAnimating];
     }
 
@@ -2264,8 +2271,9 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
     [api searchModWithFilters:filters completion:^(NSArray * _Nullable results, NSError * _Nullable error) {
         dispatch_async(dispatch_get_main_queue(), ^{
             __strong typeof(weakSelf) strongSelf = weakSelf;
-            if (!strongSelf) return;
-            [strongSelf.loadingIndicator stopAnimating];
+            if (!strongSelf || strongSelf.resourcepackRequestGeneration != requestGeneration) return;
+            BOOL visible = (strongSelf.tabSegment.selectedSegmentIndex == 3);
+            if (visible) [strongSelf.loadingIndicator stopAnimating];
             [strongSelf.resourcepackTableView.refreshControl endRefreshing];
             strongSelf.isLoadingResourcepacks = NO;
 
@@ -2282,13 +2290,15 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
                 strongSelf.currentResourcepackOffset += 30;
 
                 [strongSelf.resourcepackTableView reloadData];
-                strongSelf.emptyLabel.hidden = (strongSelf.resourcepackList.count > 0);
-                if (strongSelf.resourcepackList.count == 0) {
+                if (visible) strongSelf.emptyLabel.hidden = (strongSelf.resourcepackList.count > 0);
+                if (visible && strongSelf.resourcepackList.count == 0) {
                     // ★ [MODSRC-GAMEVER] 有激活筛选时显示「筛选无结果」，否则「暂无」
                     strongSelf.emptyLabel.text = localize([strongSelf hasActiveListFilter] ? @"resman.download.filter_empty" : @"i18n_str_183", nil);
                     strongSelf.emptyLabel.hidden = NO;
                 }
-            } else if (error) {
+            } else if (error && visible) {
+                strongSelf.emptyLabel.text = error.localizedDescription;
+                strongSelf.emptyLabel.hidden = (strongSelf.resourcepackList.count > 0);
                 [strongSelf showError:error.localizedDescription];
             }
         });
@@ -2297,16 +2307,14 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
 
 - (void)searchResourcepacks:(NSString *)query {
     self.resourcepackSearchQuery = query;
-    self.currentResourcepackOffset = 0;
-    self.hasMoreResourcepacks = YES;
-    [self.resourcepackList removeAllObjects];
-    [self.resourcepackTableView reloadData];
-    [self loadResourcePackList];
+    [self refreshResourcepackList];
 }
 
 #pragma mark - Datapack Search & Loading
 
 - (void)refreshDatapackList {
+    // Supersede any old page request immediately; its completion is generation-guarded.
+    self.isLoadingDatapacks = NO;
     self.currentDatapackOffset = 0;
     self.hasMoreDatapacks = YES;
     [self.datapackList removeAllObjects];
@@ -2317,8 +2325,11 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
 - (void)loadDataPackList {
     if (self.isLoadingDatapacks) return;
     self.isLoadingDatapacks = YES;
+    self.datapackRequestGeneration += 1;
+    const NSUInteger requestGeneration = self.datapackRequestGeneration;
 
-    if (self.currentDatapackOffset == 0) {
+    if (self.currentDatapackOffset == 0 && self.tabSegment.selectedSegmentIndex == 4) {
+        self.emptyLabel.hidden = YES;
         [self.loadingIndicator startAnimating];
     }
 
@@ -2339,8 +2350,9 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
     [api searchModWithFilters:filters completion:^(NSArray * _Nullable results, NSError * _Nullable error) {
         dispatch_async(dispatch_get_main_queue(), ^{
             __strong typeof(weakSelf) strongSelf = weakSelf;
-            if (!strongSelf) return;
-            [strongSelf.loadingIndicator stopAnimating];
+            if (!strongSelf || strongSelf.datapackRequestGeneration != requestGeneration) return;
+            BOOL visible = (strongSelf.tabSegment.selectedSegmentIndex == 4);
+            if (visible) [strongSelf.loadingIndicator stopAnimating];
             [strongSelf.datapackTableView.refreshControl endRefreshing];
             strongSelf.isLoadingDatapacks = NO;
 
@@ -2357,13 +2369,15 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
                 strongSelf.currentDatapackOffset += 30;
 
                 [strongSelf.datapackTableView reloadData];
-                strongSelf.emptyLabel.hidden = (strongSelf.datapackList.count > 0);
-                if (strongSelf.datapackList.count == 0) {
+                if (visible) strongSelf.emptyLabel.hidden = (strongSelf.datapackList.count > 0);
+                if (visible && strongSelf.datapackList.count == 0) {
                     // ★ [MODSRC-GAMEVER] 有激活筛选时显示「筛选无结果」，否则「暂无」
                     strongSelf.emptyLabel.text = localize([strongSelf hasActiveListFilter] ? @"resman.download.filter_empty" : @"i18n_str_184", nil);
                     strongSelf.emptyLabel.hidden = NO;
                 }
-            } else if (error) {
+            } else if (error && visible) {
+                strongSelf.emptyLabel.text = error.localizedDescription;
+                strongSelf.emptyLabel.hidden = (strongSelf.datapackList.count > 0);
                 [strongSelf showError:error.localizedDescription];
             }
         });
@@ -2372,16 +2386,14 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
 
 - (void)searchDatapacks:(NSString *)query {
     self.datapackSearchQuery = query;
-    self.currentDatapackOffset = 0;
-    self.hasMoreDatapacks = YES;
-    [self.datapackList removeAllObjects];
-    [self.datapackTableView reloadData];
-    [self loadDataPackList];
+    [self refreshDatapackList];
 }
 
 #pragma mark - World 加载
 
 - (void)refreshWorldList {
+    // Supersede any old page request immediately; its completion is generation-guarded.
+    self.isLoadingWorlds = NO;
     self.currentWorldOffset = 0;
     self.hasMoreWorlds = YES;
     [self.worldList removeAllObjects];
@@ -2392,8 +2404,11 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
 - (void)loadWorldList {
     if (self.isLoadingWorlds) return;
     self.isLoadingWorlds = YES;
+    self.worldRequestGeneration += 1;
+    const NSUInteger requestGeneration = self.worldRequestGeneration;
 
-    if (self.currentWorldOffset == 0) {
+    if (self.currentWorldOffset == 0 && self.tabSegment.selectedSegmentIndex == 6) {
+        self.emptyLabel.hidden = YES;
         [self.loadingIndicator startAnimating];
     }
 
@@ -2427,8 +2442,9 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
     [api searchModWithFilters:filters completion:^(NSArray * _Nullable results, NSError * _Nullable error) {
         dispatch_async(dispatch_get_main_queue(), ^{
             __strong typeof(weakSelf) strongSelf = weakSelf;
-            if (!strongSelf) return;
-            [strongSelf.loadingIndicator stopAnimating];
+            if (!strongSelf || strongSelf.worldRequestGeneration != requestGeneration) return;
+            BOOL visible = (strongSelf.tabSegment.selectedSegmentIndex == 6);
+            if (visible) [strongSelf.loadingIndicator stopAnimating];
             [strongSelf.worldTableView.refreshControl endRefreshing];
             strongSelf.isLoadingWorlds = NO;
 
@@ -2445,13 +2461,15 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
                 strongSelf.currentWorldOffset += 30;
 
                 [strongSelf.worldTableView reloadData];
-                strongSelf.emptyLabel.hidden = (strongSelf.worldList.count > 0);
-                if (strongSelf.worldList.count == 0) {
+                if (visible) strongSelf.emptyLabel.hidden = (strongSelf.worldList.count > 0);
+                if (visible && strongSelf.worldList.count == 0) {
                     // ★ [MODSRC-GAMEVER] 有激活筛选时显示「筛选无结果」，否则「暂无」
                     strongSelf.emptyLabel.text = localize([strongSelf hasActiveListFilter] ? @"resman.download.filter_empty" : @"i18n_str_186", nil);
                     strongSelf.emptyLabel.hidden = NO;
                 }
-            } else if (error) {
+            } else if (error && visible) {
+                strongSelf.emptyLabel.text = error.localizedDescription;
+                strongSelf.emptyLabel.hidden = (strongSelf.worldList.count > 0);
                 [strongSelf showError:error.localizedDescription];
             }
         });
@@ -2460,11 +2478,7 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
 
 - (void)searchWorlds:(NSString *)query {
     self.worldSearchQuery = query;
-    self.currentWorldOffset = 0;
-    self.hasMoreWorlds = YES;
-    [self.worldList removeAllObjects];
-    [self.worldTableView reloadData];
-    [self loadWorldList];
+    [self refreshWorldList];
 }
 
 #pragma mark - Filter Options
@@ -2769,51 +2783,72 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
 }
 
 - (void)reloadCurrentList {
-    NSInteger tabIndex = self.tabSegment.selectedSegmentIndex;
-    // 切换 API 源时对当前列表做淡出→加载→淡入，避免瞬间清空的生硬感
-    UITableView *targetTable = nil;
-    if (tabIndex == 1) {
-        targetTable = self.modTableView;
+    NSInteger selected = self.tabSegment.selectedSegmentIndex;
+    // Filters are shared between resource tabs. Discard inactive cached results without
+    // sending more requests until the user opens those tabs again.
+    if (selected != 1) {
+        self.modRequestGeneration += 1;
+        self.isLoadingMoreMods = NO;
         self.currentModOffset = 0;
+        self.hasMoreMods = YES;
         [self.modList removeAllObjects];
-    } else if (tabIndex == 2) {
-        targetTable = self.shaderTableView;
-        self.currentShaderOffset = 0;
-        [self.shaderList removeAllObjects];
-    } else if (tabIndex == 3) {
-        targetTable = self.resourcepackTableView;
-        self.currentResourcepackOffset = 0;
-        [self.resourcepackList removeAllObjects];
-    } else if (tabIndex == 4) {
-        targetTable = self.datapackTableView;
-        self.currentDatapackOffset = 0;
-        [self.datapackList removeAllObjects];
-    } else if (tabIndex == 5) {
-        targetTable = self.modpackTableView;
-        self.currentModpackOffset = 0;
-        [self.modpackList removeAllObjects];
-    } else if (tabIndex == 6) {
-        targetTable = self.worldTableView;
-        self.currentWorldOffset = 0;
-        [self.worldList removeAllObjects];
+        [self.modTableView.refreshControl endRefreshing];
+        [self.modTableView reloadData];
     }
-    [targetTable reloadData];
-
-    [UIView animateWithDuration:0.15 animations:^{
-        targetTable.alpha = 0;
-    } completion:^(BOOL finished) {
-        switch (tabIndex) {
-            case 1: [self loadModList]; break;
-            case 2: [self loadShaderList]; break;
-            case 3: [self loadResourcePackList]; break;
-            case 4: [self loadDataPackList]; break;
-            case 5: [self loadModpackList]; break;
-            case 6: [self loadWorldList]; break;
-        }
-        [UIView animateWithDuration:0.2 animations:^{
-            targetTable.alpha = 1;
-        }];
-    }];
+    if (selected != 2) {
+        self.shaderRequestGeneration += 1;
+        self.isLoadingMoreShaders = NO;
+        self.currentShaderOffset = 0;
+        self.hasMoreShaders = YES;
+        [self.shaderList removeAllObjects];
+        [self.shaderTableView.refreshControl endRefreshing];
+        [self.shaderTableView reloadData];
+    }
+    if (selected != 3) {
+        self.resourcepackRequestGeneration += 1;
+        self.isLoadingResourcepacks = NO;
+        self.currentResourcepackOffset = 0;
+        self.hasMoreResourcepacks = YES;
+        [self.resourcepackList removeAllObjects];
+        [self.resourcepackTableView.refreshControl endRefreshing];
+        [self.resourcepackTableView reloadData];
+    }
+    if (selected != 4) {
+        self.datapackRequestGeneration += 1;
+        self.isLoadingDatapacks = NO;
+        self.currentDatapackOffset = 0;
+        self.hasMoreDatapacks = YES;
+        [self.datapackList removeAllObjects];
+        [self.datapackTableView.refreshControl endRefreshing];
+        [self.datapackTableView reloadData];
+    }
+    if (selected != 5) {
+        self.modpackRequestGeneration += 1;
+        self.isLoadingModpacks = NO;
+        self.currentModpackOffset = 0;
+        self.hasMoreModpacks = YES;
+        [self.modpackList removeAllObjects];
+        [self.modpackTableView.refreshControl endRefreshing];
+        [self.modpackTableView reloadData];
+    }
+    if (selected != 6) {
+        self.worldRequestGeneration += 1;
+        self.isLoadingWorlds = NO;
+        self.currentWorldOffset = 0;
+        self.hasMoreWorlds = YES;
+        [self.worldList removeAllObjects];
+        [self.worldTableView.refreshControl endRefreshing];
+        [self.worldTableView reloadData];
+    }
+    switch (selected) {
+        case 0: [self applyVersionFilter]; break;
+        case 1: [self refreshModList]; break;
+        case 2: [self refreshShaderList]; break;
+        case 3: [self refreshResourcepackList]; break;
+        case 4: [self refreshDatapackList]; break;
+        case 5: [self refreshModpackList]; break;
+        case 6: [self refreshWorldList]; break;
+    }
 }
 
 - (void)showError:(NSString *)message {

@@ -40,10 +40,12 @@ NSString *const PREF_MOD_MIRROR = @"general.mod_mirror";
             // setter 会静默失败，用户关掉开关也存不住，下次启动又会被
             // +autoCheckEnabled 当作"缺省"写回 @YES（本仓已知的坑）。
             @"auto_check_update": @YES,
+            @"last_update_check": @0,
+            @"translation_notice_dismissed": @NO,
             @"cosmetica": @YES,
             @"debug_logging": @(!CONFIG_RELEASE),
             @"news_url": @"https://air-api.vercel.app/api/announcements.php",
-            @"download_source": @"bmclapi",
+            @"download_source": @"auto",
             // 各资源类型独立下载源（未显式设置时回退到 modrinth）
             @"download_source_mod": @"modrinth",
             @"download_source_shader": @"modrinth",

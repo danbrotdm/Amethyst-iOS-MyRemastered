@@ -49,7 +49,7 @@ static void PLFinishManifest(NSDictionary *manifest, NSError *error) {
 static void PLTryManifest(NSArray<NSURL *> *urls, NSUInteger index, NSError *lastError) {
     if (index >= urls.count) {
         NSURL *cache = PLManifestCacheURL();
-        NSDictionary *cached = cache ? PLParseManifest([NSData dataWithContentsOfURL:cache]) : nil;
+        NSDictionary *cached = recentManifest ?: (cache ? PLParseManifest([NSData dataWithContentsOfURL:cache]) : nil);
         if (cached) {
             NSLog(@"[VersionManifest] Network unavailable; using last good manifest");
             PLFinishManifest(cached, nil);

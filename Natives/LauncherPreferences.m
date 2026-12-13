@@ -145,7 +145,7 @@ void migrateDownloadSourcePreferences(void) {
 
     // bmclapi / mcim 均视为镜像意图，其余值（official / 未知）按官方优先处理
     BOOL mirrorFirst = [legacy isEqualToString:@"bmclapi"] || [legacy isEqualToString:@"mcim"];
-    NSString *value = mirrorFirst ? @"mirror_first" : @"official_first";
+    NSString *value = [legacy isEqualToString:@"auto"] ? @"auto" : (mirrorFirst ? @"mirror_first" : @"official_first");
 
     NSArray<NSString *> *newKeys = @[
         @"download.fileSource",
@@ -154,7 +154,11 @@ void migrateDownloadSourcePreferences(void) {
         @"download.modLoaderSource"
     ];
     for (NSString *key in newKeys) {
-        setPrefObject(key, value);
+        // Preserve an already selected per-category policy.
+        NSString *current = getPrefObject(key);
+        if (![current isEqualToString:@"official_first"] && ![current isEqualToString:@"mirror_first"]) {
+            setPrefObject(key, value);
+        }
     }
     setPrefObject(@"download.sourceMigrated", @YES);
     NSLog(@"[Preferences] Migrated general.download_source(%@) -> %@ for 4 mirror policy keys", legacy, value);

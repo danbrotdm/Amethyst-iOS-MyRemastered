@@ -12,6 +12,8 @@
 #import "installer/modpack/CurseForgeAPI.h"
 #import "PLPreferences.h"
 #import "PLVersionManifest.h"
+#import "PLMirrorCenter.h"
+#import <CommonCrypto/CommonDigest.h>
 #import "ModService.h"
 #import "ModDependencyResolver.h"
 #import "ShaderService.h"
@@ -3113,125 +3115,79 @@ typedef NS_ENUM(NSInteger, ModernAssetType) {
 
     NSLog(@"[DownloadVC] Vanilla version JSON missing, downloading: %@", versionId);
 
-    // 2. 在后台线程拉取 Mojang 版本清单并下载 version JSON
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        NSString *downloadSource = getPrefObject(@"general.download_source") ?: @"official";
-        BOOL useBMCLAPI = [downloadSource isEqualToString:@"bmclapi"];
-        NSString *manifestURL = useBMCLAPI
-            ? @"https://bmclapi2.bangbang93.com/mc/game/version_manifest_v2.json"
-            : @"https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
-
-        NSURL *url = [NSURL URLWithString:manifestURL];
-        if (!url) {
-            if (completion) dispatch_async(dispatch_get_main_queue(), ^{ completion(NO); });
-            return;
-        }
-
-        NSMutableURLRequest *manifestRequest = [NSMutableURLRequest requestWithURL:url];
-        manifestRequest.timeoutInterval = 30.0;
-        manifestRequest.cachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
-        [manifestRequest setValue:@"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15" forHTTPHeaderField:@"User-Agent"];
-
-        // 使用 NSURLSession 替代已废弃的 NSURLConnection sendSynchronousRequest
-        dispatch_semaphore_t manifestSem = dispatch_semaphore_create(0);
-        __block NSData *manifestData = nil;
-        NSURLSessionDataTask *manifestTask = [[NSURLSession sharedSession] dataTaskWithRequest:manifestRequest
-                                                                              completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
-            manifestData = data;
-            dispatch_semaphore_signal(manifestSem);
-        }];
-        [manifestTask resume];
-        dispatch_semaphore_wait(manifestSem, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(30 * NSEC_PER_SEC)));
-
-        if (!manifestData) {
-            NSLog(@"[DownloadVC] Failed to download version manifest");
-            if (completion) dispatch_async(dispatch_get_main_queue(), ^{ completion(NO); });
-            return;
-        }
-
-        NSDictionary *manifest = [NSJSONSerialization JSONObjectWithData:manifestData options:0 error:nil];
-        NSArray *versions = [manifest isKindOfClass:[NSDictionary class]] ? manifest[@"versions"] : nil;
-        if (![versions isKindOfClass:[NSArray class]]) {
-            NSLog(@"[DownloadVC] Invalid version manifest format");
-            if (completion) dispatch_async(dispatch_get_main_queue(), ^{ completion(NO); });
-            return;
-        }
-
-        // 3. 查找匹配的版本条目，获取 version JSON URL
-        NSString *versionJSONURL = nil;
-        for (NSDictionary *v in versions) {
-            if ([v isKindOfClass:[NSDictionary class]] && [v[@"id"] isEqualToString:versionId]) {
-                versionJSONURL = [v[@"url"] isKindOfClass:[NSString class]] ? v[@"url"] : nil;
+    // Use the shared, validated manifest and mirror policy (including cached fallback).
+    [PLVersionManifest fetchWithCompletion:^(NSDictionary *manifest, NSError *error) {
+        NSDictionary *entry = nil;
+        for (NSDictionary *version in manifest[@"versions"]) {
+            if ([version[@"id"] isEqualToString:versionId]) {
+                entry = version;
                 break;
             }
         }
-        if (!versionJSONURL) {
-            NSLog(@"[DownloadVC] Version %@ not found in manifest", versionId);
-            if (completion) dispatch_async(dispatch_get_main_queue(), ^{ completion(NO); });
+        NSString *address = entry[@"url"];
+        NSURL *url = [address isKindOfClass:NSString.class] ? [NSURL URLWithString:address] : nil;
+        if (!url.host.length || ![url.scheme.lowercaseString isEqualToString:@"https"]) {
+            NSLog(@"[DownloadVC] Version %@ unavailable in manifest: %@", versionId, error.localizedDescription);
+            if (completion) completion(NO);
             return;
         }
+        NSArray<NSURL *> *candidates = [PLMirrorCenter candidateURLsForOriginalURL:url resourceType:PLMirrorResourceTypeGameFile];
+        NSString *sha = [entry[@"sha1"] isKindOfClass:NSString.class] ? entry[@"sha1"] : nil;
+        [self downloadVanillaVersionJSON:versionId candidates:candidates index:0 expectedSHA:sha destination:versionJsonPath completion:completion];
+    }];
+}
 
-        // BMCLAPI 镜像：替换 Mojang 官方域名
-        if (useBMCLAPI) {
-            versionJSONURL = [versionJSONURL stringByReplacingOccurrencesOfString:@"piston-meta.mojang.com"
-                                                                        withString:@"bmclapi2.bangbang93.com"];
-            versionJSONURL = [versionJSONURL stringByReplacingOccurrencesOfString:@"launchermeta.mojang.com"
-                                                                        withString:@"bmclapi2.bangbang93.com"];
-        }
+// Try each source asynchronously; never write an HTTP error page or mismatched version as JSON.
+- (void)downloadVanillaVersionJSON:(NSString *)versionId
+                        candidates:(NSArray<NSURL *> *)candidates
+                             index:(NSUInteger)index
+                       expectedSHA:(NSString *)expectedSHA
+                       destination:(NSString *)destination
+                        completion:(void (^)(BOOL success))completion {
+    if (index >= candidates.count) {
+        NSLog(@"[DownloadVC] All version JSON sources failed for %@", versionId);
+        if (completion) dispatch_async(dispatch_get_main_queue(), ^{ completion(NO); });
+        return;
+    }
 
-        // 4. 下载 version JSON（使用 NSURLSession 替代已废弃的 NSURLConnection）
-        NSURL *jsonURL = [NSURL URLWithString:versionJSONURL];
-        if (!jsonURL) {
-            if (completion) dispatch_async(dispatch_get_main_queue(), ^{ completion(NO); });
-            return;
-        }
-
-        NSMutableURLRequest *jsonRequest = [NSMutableURLRequest requestWithURL:jsonURL];
-        jsonRequest.timeoutInterval = 30.0;
-        jsonRequest.cachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
-        [jsonRequest setValue:@"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15" forHTTPHeaderField:@"User-Agent"];
-
-        // 使用 NSURLSession dataTaskWithCompletionHandler 替代已废弃的 NSURLConnection sendSynchronousRequest
-        // 已在外层 dispatch_async 到后台队列，此处用信号量等待结果
-        dispatch_semaphore_t sem = dispatch_semaphore_create(0);
-        __block NSData *jsonData = nil;
-        NSURLSessionDataTask *jsonTask = [[NSURLSession sharedSession] dataTaskWithRequest:jsonRequest
-                                                                          completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
-            jsonData = data;
-            dispatch_semaphore_signal(sem);
-        }];
-        [jsonTask resume];
-        // 等待最多 30 秒（与 timeoutInterval 一致）
-        dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(30 * NSEC_PER_SEC)));
-
-        if (!jsonData) {
-            NSLog(@"[DownloadVC] Failed to download version JSON for %@", versionId);
-            if (completion) dispatch_async(dispatch_get_main_queue(), ^{ completion(NO); });
-            return;
-        }
-
-        // 5. 创建版本目录并写入 JSON
-        NSError *dirError = nil;
-        [NSFileManager.defaultManager createDirectoryAtPath:versionDir
-                                withIntermediateDirectories:YES
-                                                 attributes:nil
-                                                      error:&dirError];
-        if (dirError) {
-            NSLog(@"[DownloadVC] Failed to create version dir: %@", dirError.localizedDescription);
-            if (completion) dispatch_async(dispatch_get_main_queue(), ^{ completion(NO); });
-            return;
-        }
-
-        NSError *writeErr = nil;
-        if (![jsonData writeToFile:versionJsonPath options:NSDataWritingAtomic error:&writeErr]) {
-            NSLog(@"[DownloadVC] Failed to write version JSON: %@", writeErr.localizedDescription);
-            if (completion) dispatch_async(dispatch_get_main_queue(), ^{ completion(NO); });
-            return;
-        }
-
-        NSLog(@"[DownloadVC] Vanilla version JSON saved: %@ (%lu bytes)", versionJsonPath, (unsigned long)jsonData.length);
-        if (completion) dispatch_async(dispatch_get_main_queue(), ^{ completion(YES); });
+    static NSURLSession *session;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        NSURLSessionConfiguration *configuration = NSURLSessionConfiguration.ephemeralSessionConfiguration;
+        configuration.timeoutIntervalForRequest = 12.0;
+        configuration.timeoutIntervalForResource = 20.0;
+        session = [NSURLSession sessionWithConfiguration:configuration];
     });
+
+    NSURL *url = candidates[index];
+    NSURLRequest *request = [NSURLRequest requestWithURL:url cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:12.0];
+    [[session dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        NSInteger status = [response isKindOfClass:NSHTTPURLResponse.class] ? ((NSHTTPURLResponse *)response).statusCode : 0;
+        id value = (!error && status >= 200 && status < 300 && data.length && data.length <= 16 * 1024 * 1024)
+            ? [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL] : nil;
+        BOOL valid = [value isKindOfClass:NSDictionary.class] && [value[@"id"] isKindOfClass:NSString.class]
+            && [value[@"id"] isEqualToString:versionId];
+        if (valid && expectedSHA.length > 0) {
+            unsigned char digest[CC_SHA1_DIGEST_LENGTH];
+            CC_SHA1(data.bytes, (CC_LONG)data.length, digest);
+            NSMutableString *actual = [NSMutableString stringWithCapacity:CC_SHA1_DIGEST_LENGTH * 2];
+            for (NSUInteger i = 0; i < CC_SHA1_DIGEST_LENGTH; i++) [actual appendFormat:@"%02x", digest[i]];
+            valid = [actual caseInsensitiveCompare:expectedSHA] == NSOrderedSame;
+        }
+        if (!valid) {
+            NSLog(@"[DownloadVC] Invalid version JSON from %@ (HTTP %ld): %@", url.host, (long)status, error.localizedDescription);
+            [self downloadVanillaVersionJSON:versionId candidates:candidates index:index + 1 expectedSHA:expectedSHA destination:destination completion:completion];
+            return;
+        }
+
+        NSError *writeError = nil;
+        BOOL saved = [NSFileManager.defaultManager createDirectoryAtPath:destination.stringByDeletingLastPathComponent
+                                            withIntermediateDirectories:YES attributes:nil error:&writeError];
+        if (saved) saved = [data writeToFile:destination options:NSDataWritingAtomic error:&writeError];
+        if (!saved) NSLog(@"[DownloadVC] Failed to save version JSON: %@", writeError.localizedDescription);
+        if (completion) dispatch_async(dispatch_get_main_queue(), ^{ completion(saved); });
+    }] resume];
+
 }
 
 /// 参照 FCL：安装模组加载器前，先完整安装对应的原版（version JSON + libraries + assets）。

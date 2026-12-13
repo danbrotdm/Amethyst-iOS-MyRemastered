@@ -2357,10 +2357,10 @@ int launchJVM(NSString *accountId, id launchTarget, int width, int height, int m
     // stub-surface-manager.jar 已删除（见上方注释）。不再使用 --patch-module。
     // CTCPreloadClassLoader.<clinit> 抛出的 ClassNotFoundException 被吞掉，不影响启动。
 
-    if (!getEntitlementValue(@"com.apple.developer.kernel.extended-virtual-addressing")) {
-        // In jailed environment, where extended virtual addressing entitlement isn't
-        // present (for free dev account), allocating compressed space fails.
-        // FIXME: does extended VA allow allocating compressed class space?
+    // The bundled Java 25 build can reject compressed class space even with extended VA.
+    if ([javaHome.lastPathComponent isEqualToString:@"java-25-openjdk"] ||
+        !getEntitlementValue(@"com.apple.developer.kernel.extended-virtual-addressing")) {
+        NSLog(@"[JavaLauncher] Disabling compressed class pointers for runtime %@", javaHome.lastPathComponent);
         PUSH_MARGV_LITERAL("-XX:-UseCompressedClassPointers");
     }
 
@@ -3163,7 +3163,9 @@ int launchHeadlessJVM(NSString *mainClass, NSArray<NSString *> *args, int minJav
             NSLog(@"[ISSUE-FIX] #70: (headless) Java 8 runtime -> skip -XX:+MirrorMappedCodeCache");
         }
     }
-    if (!getEntitlementValue(@"com.apple.developer.kernel.extended-virtual-addressing")) {
+    // The bundled Java 25 build can reject compressed class space even with extended VA.
+    if ([javaHome.lastPathComponent isEqualToString:@"java-25-openjdk"] ||
+        !getEntitlementValue(@"com.apple.developer.kernel.extended-virtual-addressing")) {
         PUSH_HARGV_LITERAL("-XX:-UseCompressedClassPointers");
     }
 

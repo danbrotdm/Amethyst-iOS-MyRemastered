@@ -357,15 +357,22 @@ NSString *const PREF_MOD_MIRROR = @"general.mod_mirror";
     } else {
         NSDebugLog(@"[PLPreferences] Migrating to %@", self.globalPath.lastPathComponent);
         // Perform migration from v1 layout
-        self.globalPref = [NSMutableDictionary new];
-        for (NSString *section in self.globalPref.allKeys) {
-            for (NSString *key in self.globalPref[section].allKeys) {
-                id value = [PLPreferences getOldLayoutPreference:key from:oldPref];
-                if (value) {
-                    self.globalPref[section][key] = value;
-                }
+        NSMutableDictionary *migrated = [PLPreferences defaultPrefForGlobal:YES];
+        for (NSString *section in migrated.allKeys) {
+            NSDictionary *legacySection = [oldPref[section] isKindOfClass:NSDictionary.class] ? oldPref[section] : nil;
+            for (NSString *key in [migrated[section] allKeys]) {
+                id value = legacySection[key] ?: [PLPreferences getOldLayoutPreference:key from:oldPref];
+                id expected = migrated[section][key];
+                // Only copy compatible property-list types, preserving NO, 0 and empty strings.
+                BOOL compatible = ([expected isKindOfClass:NSNumber.class] && [value isKindOfClass:NSNumber.class]) ||
+                                  ([expected isKindOfClass:NSString.class] && [value isKindOfClass:NSString.class]) ||
+                                  ([expected isKindOfClass:NSDictionary.class] && [value isKindOfClass:NSDictionary.class]) ||
+                                  ([expected isKindOfClass:NSArray.class] && [value isKindOfClass:NSArray.class]);
+                if (compatible) migrated[section][key] = value;
             }
         }
+        // Use the normal setter after migration so subsequent migration rules still run.
+        self.globalPref = migrated;
     }
 
     [self saveGlobalPref];
@@ -380,7 +387,7 @@ NSString *const PREF_MOD_MIRROR = @"general.mod_mirror";
     }
 
     for (NSString *section in defaults.allKeys) {
-        if (!pref[section]) {
+        if (![pref[section] isKindOfClass:[NSDictionary class]]) {
             NSDebugLog(@"[PLPreferences] Set default values for section %@", section);
             pref[section] = defaults[section];
             continue;
@@ -480,7 +487,8 @@ NSString *const PREF_MOD_MIRROR = @"general.mod_mirror";
 
 - (void)toggleIsolationForced:(BOOL)force {
     NSMutableDictionary *instancePref = [NSMutableDictionary dictionaryWithContentsOfFile:self.instancePath];
-    if (force || [instancePref[@"internal"][@"isolated"] boolValue]) {
+    NSDictionary *internal = [instancePref[@"internal"] isKindOfClass:NSDictionary.class] ? instancePref[@"internal"] : nil;
+    if (force || [internal[@"isolated"] boolValue]) {
         NSLog(@"[PLPreferences] Using isolated preferences from %@", self.instancePath.stringByResolvingSymlinksInPath);
         self.instancePref = instancePref;
         if (!instancePref) {
@@ -601,3 +609,4 @@ NSString *const PREF_MOD_MIRROR = @"general.mod_mirror";
 }
 
 @end
+

@@ -7,6 +7,7 @@
 //
 
 #import "BackgroundManager.h"
+#import "PLBackgroundPolicy.h"
 #import "UIKit+GlassSurface.h"   // ★ 液态玻璃材质 + 玻璃质感(高光边)
 #import "AMEGlassStyle.h"        // ★ [GLASS-STYLE] 界面风格解析层(原生 / 液态玻璃)
 #import <Photos/Photos.h>
@@ -158,6 +159,12 @@ static BOOL gAmeGlassRimApplyScheduled = NO;
 
 @interface BackgroundManager ()
 @property (nonatomic, strong) AVPlayer *videoPlayer;
+@property (nonatomic) BOOL videoManuallyPaused;
+@property (nonatomic) BackgroundType appliedType;
+@property (nonatomic, copy) NSString *appliedPath;
+@property (nonatomic) uint64_t backgroundImportGeneration;
+@property (nonatomic, strong) dispatch_queue_t backgroundFileQueue;
+@property (nonatomic) BOOL refreshScheduled;
 @property (nonatomic, strong) AVPlayerLayer *videoPlayerLayer;
 @property (nonatomic, weak) UIView *currentBackgroundView;
 @property (nonatomic, readwrite) BackgroundType currentType;
@@ -169,6 +176,9 @@ static BOOL gAmeGlassRimApplyScheduled = NO;
 @property (nonatomic, weak) UIView *ameDefaultGradientHost;
 // ★ [E3] 私有:把默认渐变背景挂到宿主(window / splitVC.view)
 - (void)ame_applyDefaultGradientToHost:(UIView *)host;
+- (void)updateVideoPlayback;
+- (BOOL)canReuseBackgroundOnHost:(UIView *)host;
+- (void)ensureBackgroundBehindContent:(UIView *)host;
 // ★ [GLASSUI] 私有:玻璃高光设置即时生效(设置页接入用)
 - (void)applyGlassRimSettingsNow;
 - (void)ameApplyGlassRimSettingsToViewTree:(UIView *)root;
@@ -192,6 +202,7 @@ static BOOL gAmeGlassRimApplyScheduled = NO;
 - (instancetype)init {
     self = [super init];
     if (self) {
+        _backgroundFileQueue = dispatch_queue_create("com.angelaura.background.files", DISPATCH_QUEUE_SERIAL);
         [self loadSavedBackground];
         [self loadUISettings];
         [self setupNotifications];
@@ -203,14 +214,19 @@ static BOOL gAmeGlassRimApplyScheduled = NO;
     // App lifecycle
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(appDidEnterBackground)
-                                                 name:UIApplicationDidEnterBackgroundNotification
+                                                 name:UIApplicationWillResignActiveNotification
                                                object:nil];
     
     [[NSNotificationCenter defaultCenter] addObserver:self
-                                             selector:@selector(appWillEnterForeground)
-                                                 name:UIApplicationWillEnterForegroundNotification
+                                             selector:@selector(appBecameActive)
+                                                 name:UIApplicationDidBecomeActiveNotification
                                                object:nil];
     
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(appDidEnterBackground) name:UIApplicationDidEnterBackgroundNotification object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(sceneDeactivated:) name:UISceneWillDeactivateNotification object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(sceneActivated:) name:UISceneDidActivateNotification object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(sceneDeactivated:) name:UISceneDidEnterBackgroundNotification object:nil];
+
     // Video loop
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(playerItemDidReachEnd:)
@@ -262,8 +278,19 @@ static BOOL gAmeGlassRimApplyScheduled = NO;
     self.currentType = [defaults integerForKey:kBackgroundTypeKey];
     self.currentBackgroundPath = [defaults stringForKey:kBackgroundPathKey];
     
-    // Validate path exists
-    if (self.currentBackgroundPath && ![[NSFileManager defaultManager] fileExistsAtPath:self.currentBackgroundPath]) {
+    // Recover managed wallpapers if iOS has relocated the app data container.
+    if (self.currentBackgroundPath.length && ![NSFileManager.defaultManager fileExistsAtPath:self.currentBackgroundPath]) {
+        if ([self.currentBackgroundPath.stringByDeletingLastPathComponent.lastPathComponent isEqualToString:kBackgroundsFolder]) {
+            NSString *candidate = [[self backgroundsFolderPath] stringByAppendingPathComponent:self.currentBackgroundPath.lastPathComponent];
+            if ([NSFileManager.defaultManager fileExistsAtPath:candidate]) {
+                self.currentBackgroundPath = candidate;
+                [self saveBackgroundSettings];
+            }
+        }
+    }
+    if (self.currentType == BackgroundTypeNone && !self.currentBackgroundPath.length) return;
+    if ((self.currentType != BackgroundTypeImage && self.currentType != BackgroundTypeVideo) ||
+        !self.currentBackgroundPath.length || ![NSFileManager.defaultManager fileExistsAtPath:self.currentBackgroundPath]) {
         self.currentBackgroundPath = nil;
         self.currentType = BackgroundTypeNone;
         [self saveBackgroundSettings];
@@ -273,7 +300,7 @@ static BOOL gAmeGlassRimApplyScheduled = NO;
 - (void)saveBackgroundSettings {
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
     [defaults setInteger:self.currentType forKey:kBackgroundTypeKey];
-    // ★ [AUDIT] currentBackgroundPath 是 nullable(见头文件),clearBackgroundInternal /
+    // ★ [AUDIT] currentBackgroundPath 是 nullable(见头文件),clearBackground /
     //   loadSavedBackground 都会把它置为 nil;而 setObject:forKey: 传 nil 会抛
     //   NSInvalidArgumentException(object cannot be nil)→ 崩溃(与
     //   「setTitleTextAttributes:nil」属同一类「把 nil 传给非空参数」的崩法)。
@@ -283,7 +310,6 @@ static BOOL gAmeGlassRimApplyScheduled = NO;
     } else {
         [defaults removeObjectForKey:kBackgroundPathKey];
     }
-    [defaults synchronize];
 }
 
 - (void)loadUISettings {
@@ -310,17 +336,8 @@ static BOOL gAmeGlassRimApplyScheduled = NO;
         _blurIntensity = 0.7; // 默认模糊程度
     }
 
-    // ★ [GLASS-MIGRATE] 一次性迁移:老版本"键不存在 => 0 => 半透明"的 bug 会把第一次运行写成
-    //   "半透明",于是 applyEffectToView: 永远走 else 分支 ⇒ 用户现场"主界面绝对没有玻璃"。
-    //   这里只做【一次】:若当前是半透明且从未迁移过,改成毛玻璃并打标记(用户仍可在设置里改回)。
-    static NSString * const kGlassMigratedKey = @"background.glass_migrated_v1";
-    if (_uiEffect == BackgroundUIEffectTranslucent && ![defaults boolForKey:kGlassMigratedKey]) {
-        _uiEffect = BackgroundUIEffectBlur;
-        [defaults setInteger:_uiEffect forKey:kBackgroundUIEffectKey];
-        [defaults setBool:YES forKey:kGlassMigratedKey];
-        [defaults synchronize];
-        NSLog(@"[glass] migrated uiEffect: Translucent -> Blur (一次性,可在设置里改回)");
-    }
+    // An existing translucent choice is valid. The missing-key default above
+    // already handles new installations without overriding a saved selection.
     // ★ [RIM-UI] 高光开关 / 强度(默认:开、1.0)
     id ameRimObj  = [defaults objectForKey:kGlassRimEnabledKey];
     _glassRimEnabled  = ameRimObj ? [defaults boolForKey:kGlassRimEnabledKey] : YES;
@@ -349,21 +366,25 @@ static BOOL gAmeGlassRimApplyScheduled = NO;
     [defaults setFloat:self.blurIntensity forKey:kBackgroundBlurIntensityKey];
     [defaults setBool:self.glassRimEnabled forKey:kGlassRimEnabledKey];      // ★ [RIM-UI]
     [defaults setFloat:self.glassRimStrength forKey:kGlassRimStrengthKey];   // ★ [RIM-UI]
-    [defaults synchronize];
 }
 
 - (void)setUiEffect:(BackgroundUIEffect)uiEffect {
+    if (_uiEffect == uiEffect) return;
     _uiEffect = uiEffect;
     [self saveUISettings];
 }
 
 - (void)setUiOpacity:(CGFloat)uiOpacity {
-    _uiOpacity = MAX(0.1, MIN(1.0, uiOpacity));
+    CGFloat clamped = MAX(0.1, MIN(1.0, uiOpacity));
+    if (_uiOpacity == clamped) return;
+    _uiOpacity = clamped;
     [self saveUISettings];
 }
 
 - (void)setBlurIntensity:(CGFloat)blurIntensity {
-    _blurIntensity = MAX(0.0, MIN(1.0, blurIntensity));
+    CGFloat clamped = MAX(0.0, MIN(1.0, blurIntensity));
+    if (_blurIntensity == clamped) return;
+    _blurIntensity = clamped;
     [self saveUISettings];
 }
 
@@ -392,17 +413,36 @@ static BOOL gAmeGlassRimApplyScheduled = NO;
 
 #pragma mark - Global Background Application
 
+- (BOOL)canReuseBackgroundOnHost:(UIView *)host {
+    UIView *installedHost = self.currentSplitVC ? self.currentSplitVC.viewIfLoaded : self.currentWindow;
+    BOOL samePath = self.appliedPath == self.currentBackgroundPath || [self.appliedPath isEqualToString:self.currentBackgroundPath];
+    BOOL attached = self.currentType == BackgroundTypeNone
+        ? self.ameDefaultGradientHost == host && [host viewWithTag:kDefaultBackgroundTag] != nil
+        : self.globalBackgroundContainer.superview == host;
+    return PLBackgroundCanReuse(installedHost == host, self.appliedType == self.currentType, samePath, attached);
+}
+
+- (void)ensureBackgroundBehindContent:(UIView *)host {
+    UIView *background = self.currentType == BackgroundTypeNone ? [host viewWithTag:kDefaultBackgroundTag] : self.globalBackgroundContainer;
+    if (background.superview == host && host.subviews.firstObject != background) [host sendSubviewToBack:background];
+}
+
 - (void)applyBackgroundToWindow:(UIWindow *)window {
     if (!window) {
         [self removeGlobalBackground];
         return;
     }
     
-    self.currentWindow = window;
-    self.currentSplitVC = nil;
-    
-    // Remove existing
+    if ([self canReuseBackgroundOnHost:window]) {
+        [self ensureBackgroundBehindContent:window];
+        [self updateBackgroundFrame];
+        [self updateVideoPlayback];
+        return;
+    }
     [self removeGlobalBackground];
+    self.currentWindow = window;
+    self.appliedType = self.currentType;
+    self.appliedPath = self.currentBackgroundPath;
 
     // For default background, just set the window's background color
     // No need for container
@@ -421,6 +461,7 @@ static BOOL gAmeGlassRimApplyScheduled = NO;
     // Create container (for custom backgrounds)
     UIView *container = [[UIView alloc] initWithFrame:window.bounds];
     container.tag = kGlobalBackgroundTag;
+    container.userInteractionEnabled = NO;
     container.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     container.backgroundColor = [UIColor clearColor];
     
@@ -447,11 +488,16 @@ static BOOL gAmeGlassRimApplyScheduled = NO;
         return;
     }
     
-    self.currentSplitVC = splitVC;
-    self.currentWindow = nil;
-    
-    // Remove existing
+    if ([self canReuseBackgroundOnHost:splitVC.view]) {
+        [self ensureBackgroundBehindContent:splitVC.view];
+        [self updateBackgroundFrame];
+        [self updateVideoPlayback];
+        return;
+    }
     [self removeGlobalBackground];
+    self.currentSplitVC = splitVC;
+    self.appliedType = self.currentType;
+    self.appliedPath = self.currentBackgroundPath;
     
     // For default background, just set the view's background color
     // No need for container or transparency
@@ -465,6 +511,7 @@ static BOOL gAmeGlassRimApplyScheduled = NO;
     // Create container that covers entire split view (for custom backgrounds)
     UIView *container = [[UIView alloc] initWithFrame:splitVC.view.bounds];
     container.tag = kGlobalBackgroundTag;
+    container.userInteractionEnabled = NO;
     container.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     container.backgroundColor = [UIColor clearColor];
     
@@ -489,6 +536,7 @@ static BOOL gAmeGlassRimApplyScheduled = NO;
 }
 
 - (void)removeGlobalBackground {
+    [self.globalBackgroundContainer removeFromSuperview];
     // Remove from window
     if (self.currentWindow) {
         UIView *existing = [self.currentWindow viewWithTag:kGlobalBackgroundTag];
@@ -522,6 +570,8 @@ static BOOL gAmeGlassRimApplyScheduled = NO;
     self.globalBackgroundContainer = nil;
     self.currentWindow = nil;
     self.currentSplitVC = nil;
+    self.appliedPath = nil;
+    self.appliedType = BackgroundTypeNone;
 }
 
 - (void)updateBackgroundFrame {
@@ -638,8 +688,7 @@ static BOOL gAmeGlassRimApplyScheduled = NO;
     // Add blur effect
     [self addBlurEffectToContainer:container];
     
-    // Start playing
-    [self.videoPlayer play];
+    [self updateVideoPlayback];
 }
 
 - (void)addBlurEffectToContainer:(UIView *)container {
@@ -998,17 +1047,25 @@ static BOOL gAmeGlassRimApplyScheduled = NO;
 }
 
 - (void)refreshUIEffect {
-    if (self.currentSplitVC && self.currentType != BackgroundTypeNone) {
-        [self makeSplitViewControllerTransparent:self.currentSplitVC];
-    }
-    
-    // Re-apply blur intensity to background container
-    if (self.globalBackgroundContainer) {
-        [self addBlurEffectToContainer:self.globalBackgroundContainer];
-    }
-    
-    // Post notification for other views to refresh
-    [[NSNotificationCenter defaultCenter] postNotificationName:@"BackgroundUIEffectChanged" object:nil];
+    if (self.refreshScheduled) return;
+    self.refreshScheduled = YES;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        self.refreshScheduled = NO;
+        if (self.currentSplitVC && self.currentType != BackgroundTypeNone) {
+            [self makeSplitViewControllerTransparent:self.currentSplitVC];
+        }
+        if (self.globalBackgroundContainer) {
+            UIView *blur = [self.globalBackgroundContainer viewWithTag:kBackgroundBlurTag];
+            UIView *dim = [self.globalBackgroundContainer viewWithTag:kBackgroundDimTag];
+            if (blur && dim) {
+                blur.alpha = self.blurIntensity * 0.5;
+                dim.alpha = self.blurIntensity * 0.2;
+            } else {
+                [self addBlurEffectToContainer:self.globalBackgroundContainer];
+            }
+        }
+        [[NSNotificationCenter defaultCenter] postNotificationName:@"BackgroundUIEffectChanged" object:nil];
+    });
 }
 
 #pragma mark - Unified View Effect Application
@@ -1266,152 +1323,175 @@ static BOOL gAmeGlassRimApplyScheduled = NO;
 
 - (void)playerItemDidReachEnd:(NSNotification *)notification {
     AVPlayerItem *playerItem = notification.object;
-    [playerItem seekToTime:kCMTimeZero completionHandler:nil];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (playerItem != self.videoPlayer.currentItem) return;
+        [playerItem seekToTime:kCMTimeZero completionHandler:^(BOOL finished) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (finished && playerItem == self.videoPlayer.currentItem) [self updateVideoPlayback];
+            });
+        }];
+    });
 }
 
 #pragma mark - App Lifecycle
 
-- (void)appDidEnterBackground {
-    [self pauseVideo];
+- (UIWindow *)backgroundWindow {
+    return self.globalBackgroundContainer.window ?: self.currentWindow;
 }
 
-- (void)appWillEnterForeground {
-    [self resumeVideo];
+- (void)updateVideoPlayback {
+    if (!NSThread.isMainThread) {
+        dispatch_async(dispatch_get_main_queue(), ^{ [self updateVideoPlayback]; });
+        return;
+    }
+    UIWindow *window = [self backgroundWindow];
+    BOOL active = window.windowScene ? window.windowScene.activationState == UISceneActivationStateForegroundActive
+                                     : UIApplication.sharedApplication.applicationState == UIApplicationStateActive;
+    BOOL attached = window != nil && !window.hidden && self.videoPlayerLayer.superlayer == self.globalBackgroundContainer.layer;
+    if (PLBackgroundCanPlay(self.videoPlayer != nil, self.currentType == BackgroundTypeVideo, attached, active, self.videoManuallyPaused)) {
+        [self.videoPlayer play];
+    } else {
+        [self.videoPlayer pause];
+    }
+}
+
+- (void)appDidEnterBackground {
+    [self.videoPlayer pause];
+}
+
+- (void)appBecameActive {
+    [self updateVideoPlayback];
+}
+
+- (void)sceneDeactivated:(NSNotification *)notification {
+    if (notification.object == [self backgroundWindow].windowScene) [self.videoPlayer pause];
+}
+
+- (void)sceneActivated:(NSNotification *)notification {
+    if (notification.object == [self backgroundWindow].windowScene) [self updateVideoPlayback];
 }
 
 - (void)pauseVideo {
-    if (self.videoPlayer) [self.videoPlayer pause];
+    self.videoManuallyPaused = YES;
+    [self.videoPlayer pause];
 }
 
 - (void)resumeVideo {
-    if (self.videoPlayer && self.currentType == BackgroundTypeVideo) {
-        [self.videoPlayer play];
-    }
+    self.videoManuallyPaused = NO;
+    [self updateVideoPlayback];
 }
 
 #pragma mark - Set Background
 
-- (void)setImageBackground:(UIImage *)image completion:(void (^)(BOOL success, NSError * _Nullable error))completion {
-    if (!image) {
-        if (completion) {
-            completion(NO, [NSError errorWithDomain:@"BackgroundManager" code:1 userInfo:@{NSLocalizedDescriptionKey: localize(@"i18n_str_48", nil)}]);
-        }
+// State and UI are main-thread owned. Only file preparation runs on the worker.
+- (void)deleteManagedBackgroundAtPath:(NSString *)path {
+    if (!path.length) return;
+    NSString *folder = [self backgroundsFolderPath].stringByStandardizingPath;
+    if (![path.stringByStandardizingPath.stringByDeletingLastPathComponent isEqualToString:folder]) return;
+    dispatch_async(self.backgroundFileQueue, ^{
+        [NSFileManager.defaultManager removeItemAtPath:path error:nil];
+    });
+}
+
+- (void)reapplyToCurrentHost {
+    UISplitViewController *split = self.currentSplitVC;
+    UIWindow *window = self.currentWindow;
+    if (split) [self applyBackgroundToSplitViewController:split];
+    else if (window) [self applyBackgroundToWindow:window];
+    else [self removeGlobalBackground];
+}
+
+- (void)commitImportedBackground:(NSString *)path type:(BackgroundType)type
+                      generation:(uint64_t)generation error:(NSError *)error
+                      completion:(void (^)(BOOL, NSError *))completion {
+    // A clear or a newer import wins. Never publish a stale file to preferences.
+    if (!PLBackgroundImportIsCurrent(generation, self.backgroundImportGeneration)) {
+        [self deleteManagedBackgroundAtPath:path];
+        if (completion) completion(NO, [NSError errorWithDomain:NSCocoaErrorDomain code:NSUserCancelledError userInfo:nil]);
         return;
     }
-    
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        // Clear existing
-        [self clearBackgroundInternal];
-        
-        // Save image
-        NSString *fileName = [NSString stringWithFormat:@"background_image_%ld.jpg", (long)[[NSDate date] timeIntervalSince1970]];
-        NSString *filePath = [[self backgroundsFolderPath] stringByAppendingPathComponent:fileName];
-        
-        NSData *imageData = UIImageJPEGRepresentation(image, 0.85);
-        if (!imageData) {
+    if (error || !path.length) {
+        [self deleteManagedBackgroundAtPath:path];
+        if (completion) completion(NO, error ?: [NSError errorWithDomain:@"BackgroundManager" code:3 userInfo:nil]);
+        return;
+    }
+    NSString *oldPath = self.currentBackgroundPath;
+    self.currentType = type;
+    self.currentBackgroundPath = path;
+    [self saveBackgroundSettings];
+    [self reapplyToCurrentHost];
+    if (![oldPath isEqualToString:path]) [self deleteManagedBackgroundAtPath:oldPath];
+    if (completion) completion(YES, nil);
+}
+
+- (void)setImageBackground:(UIImage *)image completion:(void (^)(BOOL success, NSError * _Nullable error))completion {
+    if (!NSThread.isMainThread) {
+        dispatch_async(dispatch_get_main_queue(), ^{ [self setImageBackground:image completion:completion]; });
+        return;
+    }
+    if (!image) {
+        if (completion) completion(NO, [NSError errorWithDomain:@"BackgroundManager" code:1 userInfo:@{NSLocalizedDescriptionKey: localize(@"i18n_str_48", nil)}]);
+        return;
+    }
+    uint64_t generation = ++self.backgroundImportGeneration;
+    dispatch_async(self.backgroundFileQueue, ^{
+        @autoreleasepool {
+            NSString *fileName = [NSString stringWithFormat:@"background_image_%@.jpg", NSUUID.UUID.UUIDString];
+            NSString *filePath = [[self backgroundsFolderPath] stringByAppendingPathComponent:fileName];
+            NSData *data = UIImageJPEGRepresentation(image, 0.85);
+            NSError *error = nil;
+            if (!data) {
+                error = [NSError errorWithDomain:@"BackgroundManager" code:2 userInfo:@{NSLocalizedDescriptionKey: localize(@"i18n_str_49", nil)}];
+            } else if (![data writeToFile:filePath options:NSDataWritingAtomic error:&error] && !error) {
+                error = [NSError errorWithDomain:@"BackgroundManager" code:3 userInfo:@{NSLocalizedDescriptionKey: localize(@"i18n_str_50", nil)}];
+            }
             dispatch_async(dispatch_get_main_queue(), ^{
-                if (completion) completion(NO, [NSError errorWithDomain:@"BackgroundManager" code:2 userInfo:@{NSLocalizedDescriptionKey: localize(@"i18n_str_49", nil)}]);
-            });
-            return;
-        }
-        
-        BOOL saved = [imageData writeToFile:filePath atomically:YES];
-        
-        if (saved) {
-            self.currentType = BackgroundTypeImage;
-            self.currentBackgroundPath = filePath;
-            [self saveBackgroundSettings];
-            
-            dispatch_async(dispatch_get_main_queue(), ^{
-                // Reapply if needed
-                if (self.currentSplitVC) {
-                    [self applyBackgroundToSplitViewController:self.currentSplitVC];
-                } else if (self.currentWindow) {
-                    [self applyBackgroundToWindow:self.currentWindow];
-                }
-                
-                if (completion) completion(YES, nil);
-            });
-        } else {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                if (completion) completion(NO, [NSError errorWithDomain:@"BackgroundManager" code:3 userInfo:@{NSLocalizedDescriptionKey: localize(@"i18n_str_50", nil)}]);
+                [self commitImportedBackground:filePath type:BackgroundTypeImage generation:generation error:error completion:completion];
             });
         }
     });
 }
 
 - (void)setVideoBackgroundWithURL:(NSURL *)videoURL completion:(void (^)(BOOL success, NSError * _Nullable error))completion {
-    if (!videoURL) {
-        if (completion) {
-            completion(NO, [NSError errorWithDomain:@"BackgroundManager" code:4 userInfo:@{NSLocalizedDescriptionKey: localize(@"i18n_str_51", nil)}]);
-        }
+    if (!NSThread.isMainThread) {
+        dispatch_async(dispatch_get_main_queue(), ^{ [self setVideoBackgroundWithURL:videoURL completion:completion]; });
         return;
     }
-    // ★ [ISSUE-FIX] #92：从「文件」App（UIDocumentPickerViewController）选出的视频是
-    //   security-scoped URL，未 startAccessingSecurityScopedResource 时
-    //   fileExistsAtPath: / copyItemAtURL: 都会失败 ⇒ 用户看到「视频文件不存在」
-    //   （i18n_str_51）。这里在读取/复制期间持有安全作用域，复制完成后立即释放；
-    //   相册(UIImagePickerController)返回的临时 URL 无作用域：start 返回 NO，无需释放。
-    BOOL ame92Scoped = videoURL.isFileURL ? [videoURL startAccessingSecurityScopedResource] : NO;
-    if (![[NSFileManager defaultManager] fileExistsAtPath:videoURL.path]) {
-        if (ame92Scoped) [videoURL stopAccessingSecurityScopedResource];
-        if (completion) {
-            completion(NO, [NSError errorWithDomain:@"BackgroundManager" code:4 userInfo:@{NSLocalizedDescriptionKey: localize(@"i18n_str_51", nil)}]);
-        }
+    if (!videoURL.isFileURL) {
+        if (completion) completion(NO, [NSError errorWithDomain:@"BackgroundManager" code:4 userInfo:@{NSLocalizedDescriptionKey: localize(@"i18n_str_51", nil)}]);
         return;
     }
-    
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        // Clear existing
-        [self clearBackgroundInternal];
-        
-        // Copy video
-        NSString *fileName = [NSString stringWithFormat:@"background_video_%ld.mp4", (long)[[NSDate date] timeIntervalSince1970]];
-        NSString *filePath = [[self backgroundsFolderPath] stringByAppendingPathComponent:fileName];
-        
-        NSError *copyError = nil;
-        BOOL copied = [[NSFileManager defaultManager] copyItemAtURL:videoURL toURL:[NSURL fileURLWithPath:filePath] error:&copyError];
-        // ★ [ISSUE-FIX] #92：复制完成，安全作用域即可释放（后续只操作已复制到沙盒的副本）。
-        if (ame92Scoped) [videoURL stopAccessingSecurityScopedResource];
-        
-        if (copied) {
-            self.currentType = BackgroundTypeVideo;
-            self.currentBackgroundPath = filePath;
-            [self saveBackgroundSettings];
-            
+    uint64_t generation = ++self.backgroundImportGeneration;
+    // Keep the document-picker security scope alive for the full copy.
+    BOOL scoped = [videoURL startAccessingSecurityScopedResource];
+    dispatch_async(self.backgroundFileQueue, ^{
+        @autoreleasepool {
+            NSString *extension = videoURL.pathExtension.length ? videoURL.pathExtension : @"mp4";
+            NSString *fileName = [NSString stringWithFormat:@"background_video_%@.%@", NSUUID.UUID.UUIDString, extension];
+            NSString *filePath = [[self backgroundsFolderPath] stringByAppendingPathComponent:fileName];
+            NSError *error = nil;
+            if (![NSFileManager.defaultManager copyItemAtURL:videoURL toURL:[NSURL fileURLWithPath:filePath] error:&error] && !error)
+                error = [NSError errorWithDomain:@"BackgroundManager" code:5 userInfo:@{NSLocalizedDescriptionKey: localize(@"i18n_str_52", nil)}];
+            if (scoped) [videoURL stopAccessingSecurityScopedResource];
             dispatch_async(dispatch_get_main_queue(), ^{
-                // Reapply if needed
-                if (self.currentSplitVC) {
-                    [self applyBackgroundToSplitViewController:self.currentSplitVC];
-                } else if (self.currentWindow) {
-                    [self applyBackgroundToWindow:self.currentWindow];
-                }
-                
-                if (completion) completion(YES, nil);
-            });
-        } else {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                if (completion) completion(NO, copyError ?: [NSError errorWithDomain:@"BackgroundManager" code:5 userInfo:@{NSLocalizedDescriptionKey: localize(@"i18n_str_52", nil)}]);
+                [self commitImportedBackground:filePath type:BackgroundTypeVideo generation:generation error:error completion:completion];
             });
         }
     });
 }
 
 - (void)clearBackground {
-    [self clearBackgroundInternal];
-    [self removeGlobalBackground];
-    [self saveBackgroundSettings];
-}
-
-- (void)clearBackgroundInternal {
-    [self cleanupVideoPlayer];
-    
-    if (self.currentBackgroundPath) {
-        [[NSFileManager defaultManager] removeItemAtPath:self.currentBackgroundPath error:nil];
+    if (!NSThread.isMainThread) {
+        dispatch_async(dispatch_get_main_queue(), ^{ [self clearBackground]; });
+        return;
     }
-    
+    ++self.backgroundImportGeneration;
+    NSString *oldPath = self.currentBackgroundPath;
     self.currentType = BackgroundTypeNone;
     self.currentBackgroundPath = nil;
+    [self saveBackgroundSettings];
+    [self reapplyToCurrentHost];
+    [self deleteManagedBackgroundAtPath:oldPath];
 }
 
 #pragma mark - Check Background

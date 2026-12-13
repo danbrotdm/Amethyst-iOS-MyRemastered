@@ -297,6 +297,7 @@ extern UIWindow *mainWindow;
 
 - (void)sceneDidDisconnect:(UIScene *)scene {
     [[NSNotificationCenter defaultCenter] removeObserver:self name:@"UIThemeChanged" object:nil];
+    [[NSNotificationCenter defaultCenter] removeObserver:self name:AmeLauncherLanguageChangedNotification object:nil];
 }
 
 - (void)sceneDidBecomeActive:(UIScene *)scene {

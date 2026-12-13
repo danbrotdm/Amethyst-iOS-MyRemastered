@@ -629,7 +629,6 @@
         manager.uiEffect = BackgroundUIEffectBlur;
         [manager refreshUIEffect];
         [self.tableView reloadData];
-        [[NSNotificationCenter defaultCenter] postNotificationName:@"BackgroundUIEffectChanged" object:nil];
     }]];
     
     [alert addAction:[UIAlertAction actionWithTitle:localize(@"i18n_str_68", nil)
@@ -638,7 +637,6 @@
         manager.uiEffect = BackgroundUIEffectTranslucent;
         [manager refreshUIEffect];
         [self.tableView reloadData];
-        [[NSNotificationCenter defaultCenter] postNotificationName:@"BackgroundUIEffectChanged" object:nil];
     }]];
     
     [alert addAction:[UIAlertAction actionWithTitle:localize(@"resman.common.cancel", nil)

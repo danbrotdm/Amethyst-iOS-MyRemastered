@@ -19,20 +19,22 @@ jobs:
           - platform: 2
             platform_name: ios
 
-    runs-on: macos-15
+    runs-on: macos-26
 
     # 发布 nightly release 需要 contents: write
     permissions:
       contents: write
 
     steps:
-      - name: Select Xcode (prefer 26+ for iOS 26 Liquid Glass, fallback 15.4)
+      - name: Select and verify Xcode 26+ on Apple Silicon
+        id: toolchain
         run: |
+          test "$(uname -m)" = arm64 || { echo "::error::Expected an Apple Silicon runner"; exit 1; }
           echo "== 可用 Xcode =="
           ls -d /Applications/Xcode*.app 2>/dev/null || true
           echo "== 默认 =="
           xcodebuild -version || true
-          # 选最新的 Xcode ≥ 26(液态玻璃需要 iOS 26 SDK);找不到就退 15.4。
+          # Select Xcode 26+; do not silently build without the required iOS SDK.
           PICK=""
           for app in $(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V -r); do
             PICK="$app"; break
@@ -47,12 +49,17 @@ jobs:
             sudo xcode-select -s "$PICK/Contents/Developer"
             echo "★ 选用 $PICK"
           else
-            sudo xcode-select -s /Applications/Xcode_15.4.app/Contents/Developer
-            echo "★ 未找到 Xcode 26,回退 15.4(本包不含 iOS 26 新外观)"
+            echo "::error::Xcode 26 or newer is required on the selected runner"
+            exit 1
           fi
           xcodebuild -version || true
           SDK=$(xcrun --sdk iphoneos --show-sdk-version 2>/dev/null || echo '?')
           SDKPATH_REAL=$(xcrun --sdk iphoneos --show-sdk-path 2>/dev/null || echo '')
+          case "$SDK" in
+            2[6-9].*|[3-9][0-9].*) ;;
+            *) echo "::error::Expected iOS SDK 26 or newer, found $SDK"; exit 1 ;;
+          esac
+          test -d "$SDKPATH_REAL"
           echo "★ iPhoneOS SDK = $SDK"
           echo "★ SDKPATH = $SDKPATH_REAL"
           # ★ 关键:Makefile 里是 SDKPATH ?= ...(?= 不覆盖已有值),
@@ -61,6 +68,9 @@ jobs:
           #   这里显式写入 GITHUB_ENV,强制后续所有步骤用同一个 SDK。
           echo "SDKPATH=$SDKPATH_REAL" >> "$GITHUB_ENV"
           echo "DEVELOPER_DIR=$(xcode-select -p)" >> "$GITHUB_ENV"
+          XCODE_BUILD=$(xcodebuild -version | awk '/Build version/{print $3; exit}')
+          test -n "$XCODE_BUILD"
+          echo "cache-id=$XCODE_BUILD-ios$SDK" >> "$GITHUB_OUTPUT"
           echo "★ 已写入 GITHUB_ENV:SDKPATH / DEVELOPER_DIR"
 
       - name: Fix Homebrew openssl link (openssl@1.1 vs openssl@3)
@@ -89,6 +99,23 @@ jobs:
       - name: Install ldid
         run: |
           brew install ldid || true
+
+      - name: Verify host build dependencies
+        run: |
+          set -euo pipefail
+          export PATH=/opt/homebrew/bin:$PATH
+          for tool in gmake cmake ldid wget python3; do
+            command -v "$tool" || { echo "::error::Missing build dependency: $tool"; exit 1; }
+          done
+          JAVA8=$(/usr/libexec/java_home -F -v 1.8)
+          "$JAVA8/bin/javac" -version 2>&1 | grep -E '^javac 1\.8\.0'
+          xcrun --sdk iphoneos --find clang
+          xcrun --sdk iphoneos --find swiftc
+          TMP=$(mktemp -d)
+          trap 'rm -rf "$TMP"' EXIT
+          printf 'int air_ci_probe(void) { return 0; }\n' > "$TMP/probe.c"
+          xcrun --sdk iphoneos clang -target arm64-apple-ios14.0 -isysroot "$SDKPATH" -c "$TMP/probe.c" -o "$TMP/probe.o"
+          test "$(xcrun lipo -archs "$TMP/probe.o")" = arm64
 
       - name: Remove work folders
         run: |
@@ -185,9 +212,9 @@ jobs:
             Natives/build/mobileglues/3rdparty
             Natives/build/sfpew
             Natives/external/LTW/ltw/src/main/tinywrapper
-          key: dep3rd-${{ runner.os }}-xcodeauto-${{ hashFiles('Makefile') }}
+          key: dep3rd-macos26-${{ runner.arch }}-${{ steps.toolchain.outputs.cache-id }}-xcodeauto-${{ hashFiles('Makefile') }}
           restore-keys: |
-            dep3rd-${{ runner.os }}-
+            dep3rd-macos26-${{ runner.arch }}-${{ steps.toolchain.outputs.cache-id }}-
 
       - name: Cache JRE and game assets downloads
         uses: actions/cache@v4
@@ -196,9 +223,9 @@ jobs:
             Natives/build/java_runtimes
             Natives/build/assets
             ~/Library/Caches/Amethyst
-          key: jre-assets-${{ runner.os }}-xcodeauto-${{ hashFiles('Makefile') }}
+          key: jre-assets-macos26-${{ runner.arch }}-${{ steps.toolchain.outputs.cache-id }}-xcodeauto-${{ hashFiles('Makefile') }}
           restore-keys: |
-            jre-assets-${{ runner.os }}-
+            jre-assets-macos26-${{ runner.arch }}-${{ steps.toolchain.outputs.cache-id }}-
 
       # ==== [cache-proof] 缓存命中证据(每次打印)====
       - name: Cache evidence

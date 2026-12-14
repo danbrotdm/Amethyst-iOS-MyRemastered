@@ -1,6 +1,7 @@
 """Check the native JNA dependency at source and in final Air installation archives."""
 import argparse
 import hashlib
+import shutil
 from pathlib import Path
 import struct
 import subprocess
@@ -68,10 +69,43 @@ def verify_macho(data):
     assert len(exports) == 69, f"Expected 69 JNI exports, found {len(exports)}"
     return len(exports)
 
+def verify_codesign(dylib):
+    # Apple verifies the actual code directory/page hashes, not just a blob header.
+    subprocess.run(["codesign", "--verify", "--strict", "--verbose=2", str(dylib)], check=True)
+
+
+def sign_staged(dylib):
+    # vtool and ldid have already run in the packaging pipeline. Replace the
+    # staged dylib's signature with Apple's ad-hoc signature. Sideloading still
+    # requires the installer's normal signing/provisioning step.
+    subprocess.run(["codesign", "--force", "--sign", "-", "--timestamp=none",
+                    str(dylib)], check=True)
+    verify_macho(dylib.read_bytes())
+    verify_codesign(dylib)
+    print(f"JNA staged signature verified: {dylib}")
+
+
+def test_signing_sequence():
+    # Reproduce the packaging sequence before the expensive native build.
+    # Never touch the checked-in input; all mutations are on a temporary copy.
+    with tempfile.TemporaryDirectory() as directory:
+        dylib = Path(directory) / "libjnidispatch.dylib"
+        shutil.copy2(ROOT / LIBRARY, dylib)
+        dylib.chmod(0o755)
+        subprocess.run(["ldid", "-S", str(dylib)], check=True)
+        subprocess.run(["vtool", "-arch", "arm64", "-set-build-version", "2",
+                        "14.0", "26.2", "-replace", "-output", str(dylib), str(dylib)], check=True)
+        subprocess.run(["ldid", "-S", "-M", str(dylib)], check=True)
+        sign_staged(dylib)
+    print("JNA signing preflight passed")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--archive", action="append", type=Path, default=[])
     parser.add_argument("--verify-codesign", action="store_true")
+    parser.add_argument("--test-signing", action="store_true", help="Test the real macOS packaging signing sequence")
+    parser.add_argument("--sign-staged", type=Path, help="Re-sign and verify the staged JNA dylib on macOS")
     args = parser.parse_args()
     launcher = (ROOT / "Natives/JavaLauncher.m").read_text()
     assert 'if (!launchJar) {\n        PUSH_MARGV_FORMAT(@"-Djna.boot.library.path=%@", frameworksPath);' in launcher
@@ -82,6 +116,10 @@ def main():
     assert hashlib.sha256(source).hexdigest() == SHA256, "Bundled JNA changed; review provenance and ABI before updating checksum"
     exports = verify_macho(source)
     print(f"JNA source: iOS ARM64, ABI 6.1.6, {exports} JNI exports, expected dependencies and signature")
+    if args.test_signing:
+        test_signing_sequence()
+    if args.sign_staged:
+        sign_staged(args.sign_staged)
     for archive in args.archive:
         with zipfile.ZipFile(archive) as ipa:
             assert ipa.namelist().count(MEMBER) == 1, f"Missing or duplicate JNA library in {archive}"
@@ -93,7 +131,7 @@ def main():
                 dylib = Path(directory) / "libjnidispatch.dylib"
                 dylib.write_bytes(data)
                 dylib.chmod(0o755)
-                subprocess.run(["codesign", "--verify", "--strict", str(dylib)], check=True)
+                verify_codesign(dylib)
         print(f"JNA package verified: {archive}")
 
 if __name__ == "__main__":

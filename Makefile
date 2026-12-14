@@ -1204,6 +1204,11 @@ payload: native dep_mg dep_shader_shims dep_openal_shim dep_angle_freeze dep_sdl
 	# 这个假设在同步 Ynnyny 顶层 dylib 时被打破。
 	$(call METHOD_MACHO,$(OUTPUTDIR)/Payload/AngelAuraAmethyst.app,$(call METHOD_CHANGE_PLAT,$(PLATFORM),$$file)); \
 	$(call METHOD_MACHO,$(OUTPUTDIR)/java_runtimes,$(call METHOD_CHANGE_PLAT,$(PLATFORM),$$file));
+	# JNA is an iOS ARM64 library; vtool/ldid above may leave a signature Apple rejects.
+	# Re-sign only this dependency after the last Mach-O edit, before zip/provisioning.
+	if [ '$(PLATFORM)' = '2' ] && [ '$(DETECTPLAT)' = 'Darwin' ]; then \
+		python3 "$(SOURCEDIR)/scripts/verify_air_jna.py" --sign-staged "$(OUTPUTDIR)/Payload/AngelAuraAmethyst.app/Frameworks/libjnidispatch.dylib" || exit 1; \
+	fi
 	echo '[Amethyst v$(VERSION)] payload - end'
 
 deploy:

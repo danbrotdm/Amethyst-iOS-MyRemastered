@@ -19,15 +19,19 @@ claim that Minecraft 26.4 has been tested or works end to end.
 - Upstream git blob: bfa55a3b786eedc0ad9d8b0da7d4add6408cc190
 - Original SHA256: b8b877ddd332a737e5b30ea4a7c8ec09828dc4ba6ba720c04ec94c4684728d6c
 
-The existing package recipe copies the dylib to the app's Frameworks and
-includes it in the normal native signing/re-signing flow. The sideload signer
-must sign it along with the other Mach-O files. We do not enable the dyld
+The package recipe copies the dylib to the app's Frameworks. Build #6 passed
+Xcode compilation and created an IPA, but Apple codesign rejected JNA after
+the generic vtool/ldid platform-retagging sequence. On macOS iOS builds the
+recipe now explicitly ad-hoc signs the staged dylib with Apple codesign after
+the last Mach-O edit, then verifies its ABI and signature before packaging.
+The sideload signer must still sign it along with the other Mach-O files. We do not enable the dyld
 validation hook or alter entitlements to make JNA work. Arbitrary Execute JAR
 tasks are not forced to use the fixed Minecraft JNA version.
 
 The workflow runs the portable Air tests and a real Objective-C compiler probe
 of the launch selection method before expensive compilation. It verifies the
-source JNA binary and checks both the final IPA and TIPA for the expected
+source JNA binary, exercises the complete signing sequence on a temporary copy
+before compilation, and checks both the final IPA and TIPA for the expected
 platform, ABI, dependency list, native exports and signature. On macOS it also
 runs codesign verification on the extracted library. CI signature validation
 cannot prove the final device-specific signing or provisioning is correct.

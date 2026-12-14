@@ -148,7 +148,7 @@ jobs:
             cc -std=c11 -Wall -Wextra -Werror "$test" -o "$TEMP_TEST_DIR/test"
             "$TEMP_TEST_DIR/test"
           done
-          python3 scripts/verify_air_jna.py
+          python3 scripts/verify_air_jna.py --test-signing
 
       - name: Verify 26.4 SPV shim (coverage / ABI / zero-deref)
         # [26.4-SPV] 两次装机病历的回归护栏：

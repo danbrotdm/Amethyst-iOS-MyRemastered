@@ -1260,11 +1260,12 @@ extern void setPrefInt(NSString *key, NSInteger value);
 }
 
 - (BOOL)launchSelectionIsCurrent {
-    NSString *accountId = [BaseAuthenticator.current.authData[@"accountId"] description];
+    BaseAuthenticator *currentAuth = BaseAuthenticator.current;
+    NSString *accountId = [currentAuth.authData[@"accountId"] description];
     const char *gameDir = getenv("POJAV_GAME_DIR");
     NSString *directory = gameDir ? [@(gameDir) stringByResolvingSymlinksInPath] : nil;
     NSString *profile = PLProfiles.current.selectedProfileName;
-    return BaseAuthenticator.current && [profile isEqualToString:self.launchProfileName]
+    return currentAuth && [profile isEqualToString:self.launchProfileName]
         && [PLProfiles.current.profiles[profile][@"lastVersionId"] isEqual:self.launchVersionId]
         && (accountId == self.launchAccountId || [accountId isEqualToString:self.launchAccountId])
         && (directory == self.launchGameDirectory || [directory isEqualToString:self.launchGameDirectory]);

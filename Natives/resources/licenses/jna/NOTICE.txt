@@ -1,0 +1,14 @@
+Java Native Access (JNA) 5.13.0, native JNI ABI 6.1.6
+Source: https://github.com/java-native-access/jna/tree/5.13.0
+JNA is distributed under the Apache License 2.0 (included here) or LGPL 2.1.
+libffi is included under its own license (libffi-LICENSE.txt).
+
+The bundled iOS ARM64 dylib was contributed by RuriMeiko in:
+https://github.com/herbrine8403/Amethyst-iOS-MyRemastered/pull/178
+Upstream blob: bfa55a3b786eedc0ad9d8b0da7d4add6408cc190
+SHA-256: b8b877ddd332a737e5b30ea4a7c8ec09828dc4ba6ba720c04ec94c4684728d6c
+
+Reproduction script: scripts/build_jnidispatch_ios.sh in the Air source tree.
+The upstream PR reports on-device testing of this library on a stock iPhone
+with normal sideload signing. The library is subsequently re-signed as part
+of Air packaging and installation. This does not alter device signature policy.

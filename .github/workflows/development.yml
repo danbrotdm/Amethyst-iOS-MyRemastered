@@ -128,6 +128,22 @@ jobs:
           GIT_LFS_SKIP_SMUDGE: "1"
         run: git submodule update --init --recursive
 
+      - name: Verify Air launch, UI, download, memory and JNA preflight
+        if: matrix.platform_name == 'ios'
+        run: |
+          set -euo pipefail
+          for test in scripts/test_air_*.py; do
+            python3 "$test"
+          done
+          python3 scripts/test_air_launch_selection.py --compile
+          TEMP_TEST_DIR=$(mktemp -d)
+          trap 'rm -rf "$TEMP_TEST_DIR"' EXIT
+          for test in scripts/test_air_*.c; do
+            cc -std=c11 -Wall -Wextra -Werror "$test" -o "$TEMP_TEST_DIR/test"
+            "$TEMP_TEST_DIR/test"
+          done
+          python3 scripts/verify_air_jna.py
+
       - name: Verify 26.4 SPV shim (coverage / ABI / zero-deref)
         # [26.4-SPV] 两次装机病历的回归护栏：
         #   599db03  SPV.Functions.<clinit> requiredFunctionMissing（缺符号）
@@ -226,9 +242,13 @@ jobs:
           gmake --version 2>&1 | head -1 || echo "[ci] WARNING: gmake --version failed"
 
           if [ "${{ matrix.platform_name }}" == "ios" ]; then
+            AIR_BUILD_VERSION=$(awk '$1 == "VERSION" && $2 == ":=" {print $3; exit}' Makefile)
+            test -n "$AIR_BUILD_VERSION"
             gmake -j$(sysctl -n hw.ncpu) dsym package PLATFORM=${{ matrix.platform }} 2>&1 | tee ci-logs/ios-build.log
+            python3 scripts/verify_air_jna.py --verify-codesign --archive "artifacts/com.air-devs.air-$AIR_BUILD_VERSION-ios.ipa"
 
             gmake -j$(sysctl -n hw.ncpu) dsym package PLATFORM=${{ matrix.platform }} TROLLSTORE_JIT_ENT=1 2>&1 | tee ci-logs/ios-build-trollstore.log
+            python3 scripts/verify_air_jna.py --verify-codesign --archive "artifacts/com.air-devs.air-$AIR_BUILD_VERSION-ios-trollstore.tipa"
 
           elif [ "${{ matrix.platform_name }}" == "tvos" ]; then
             gmake -j$(sysctl -n hw.ncpu) dsym package PLATFORM=${{ matrix.platform }} TROLLSTORE_JIT_ENT=1 2>&1 | tee ci-logs/tvos-build.log
@@ -243,11 +263,11 @@ jobs:
         # 这里把日志里的 error 行以 workflow command 写成 check annotation：
         # 之后经 check-runs annotations API 就能直接读到出错的文件与行号。
         # 单条 annotation 用 %0A 拼接多行，避免被"每级 10 条"的上限截断。
-        if: matrix.platform_name == 'ios' && always()
+        if: matrix.platform_name == 'ios' && failure()
         continue-on-error: true
         run: |
-          LOG=ci-logs/ios-build.log
-          [ -f "$LOG" ] || LOG=ci-logs/ios-build-trollstore.log
+          LOG=ci-logs/ios-build-trollstore.log
+          [ -f "$LOG" ] || LOG=ci-logs/ios-build.log
           if [ ! -f "$LOG" ]; then echo "[ci] no ios build log captured"; exit 0; fi
           echo "[ci] build log: $LOG ($(wc -l < "$LOG") lines)"
           esc() { sed -e 's/%/%25/g' -e 's/\r/%0D/g'; }

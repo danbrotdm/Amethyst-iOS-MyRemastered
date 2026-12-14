@@ -364,6 +364,8 @@ static GameSurfaceView* pojavWindow;
 @property(nonatomic, strong) UILabel *launchStageLabel;
 @property(nonatomic, strong) NSMutableArray<UIView *> *launchStepDots;
 @property(nonatomic, strong) NSMutableArray<UILabel *> *launchStepLabels;
+@property(nonatomic, weak) UIStackView *launchChecklist;
+@property(nonatomic, weak) NSLayoutConstraint *launchPreferredWidth;
 
 // ★ [LAUNCH-PROGRESS] 方法前置声明：两者定义在文件后部，而 setupLaunchOverlay
 //   里用 @selector 引用 onLaunchProgressChanged —— 先声明避免 undeclared selector 告警。
@@ -1331,8 +1333,24 @@ static UIView *findSDL_uikitview(UIView *root);
     return UIInterfaceOrientationMaskLandscape;   // ★ [GAME-LANDSCAPE] 仅横屏
 }
 
+- (void)airFitLaunchChecklist {
+    UIStackView *stack = self.launchChecklist;
+    if (!stack || !self.launchOverlayView) return;
+    CGSize size = self.view.safeAreaLayoutGuide.layoutFrame.size;
+    BOOL columns = size.width >= 500 && size.height < 390;
+    UILayoutConstraintAxis axis = columns ? UILayoutConstraintAxisHorizontal : UILayoutConstraintAxisVertical;
+    if (stack.axis != axis) {
+        stack.axis = axis;
+        stack.spacing = columns ? 20 : 4;
+        stack.distribution = columns ? UIStackViewDistributionFillEqually : UIStackViewDistributionFill;
+    }
+    CGFloat width = columns ? 520 : 300;
+    if (self.launchPreferredWidth.constant != width) self.launchPreferredWidth.constant = width;
+}
+
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
+    [self airFitLaunchChecklist];
     // 更新启动遮罩层渐变背景的 frame（旋转/尺寸变化时）
     if (self.launchGradientLayer && self.launchOverlayView) {
         self.launchGradientLayer.frame = self.launchOverlayView.bounds;
@@ -1801,11 +1819,14 @@ static BOOL ame87_mcVersionRequiresTextureBuffer(NSString *mcVersionId) {
     UIStackView *stepsStack = [[UIStackView alloc] init];
     stepsStack.translatesAutoresizingMaskIntoConstraints = NO;
     stepsStack.axis = UILayoutConstraintAxisVertical;
-    stepsStack.alignment = UIStackViewAlignmentLeading;
-    stepsStack.spacing = 6.0;
+    stepsStack.alignment = UIStackViewAlignmentFill;
+    stepsStack.spacing = 4;
+    self.launchChecklist = stepsStack;
     [centerContainer addSubview:stepsStack];
 
     NSInteger stageCount = AmeLaunchProgressStageCount();
+    UIStackView *column = nil;
+    NSInteger split = (stageCount + 1) / 2;
     for (NSInteger i = 0; i < stageCount; i++) {
         UIView *dot = [[UIView alloc] init];
         dot.translatesAutoresizingMaskIntoConstraints = NO;
@@ -1824,7 +1845,16 @@ static BOOL ame87_mcVersionRequiresTextureBuffer(NSString *mcVersionId) {
         row.alignment = UIStackViewAlignmentCenter;
         row.spacing = 8.0;
 
-        [stepsStack addArrangedSubview:row];
+        // Keep the stage order and the existing progress update arrays intact.
+        if (i == 0 || i == split) {
+            column = [[UIStackView alloc] init];
+            column.axis = UILayoutConstraintAxisVertical;
+            column.spacing = 4;
+            [stepsStack addArrangedSubview:column];
+        }
+        rowLabel.numberOfLines = 2;
+        rowLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+        [column addArrangedSubview:row];
         [self.launchStepDots addObject:dot];
         [self.launchStepLabels addObject:rowLabel];
     }
@@ -1853,43 +1883,62 @@ static BOOL ame87_mcVersionRequiresTextureBuffer(NSString *mcVersionId) {
     // ========================================================================
     // 布局约束
     // ========================================================================
+    // Center in the space above Cancel, not in the full screen. Keep the
+    // button outside the touch-through overlay so it remains interactive.
+    UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
+    UILayoutGuide *available = [[UILayoutGuide alloc] init];
+    [self.launchOverlayView addLayoutGuide:available];
+    NSLayoutConstraint *preferredWidth = [centerContainer.widthAnchor constraintEqualToConstant:300];
+    preferredWidth.priority = 999;
+    self.launchPreferredWidth = preferredWidth;
+    self.launchCancelButton.contentEdgeInsets = UIEdgeInsetsMake(0, 16, 0, 16);
+    self.launchCancelButton.titleLabel.adjustsFontSizeToFitWidth = YES;
+    self.launchCancelButton.titleLabel.minimumScaleFactor = 0.8;
+    [self.launchSpinner setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisVertical];
+    self.launchSpinner.clipsToBounds = YES;
     [NSLayoutConstraint activateConstraints:@[
-        // 中央容器：水平居中，垂直居中
-        [centerContainer.centerXAnchor constraintEqualToAnchor:self.launchOverlayView.centerXAnchor],
-        [centerContainer.centerYAnchor constraintEqualToAnchor:self.launchOverlayView.centerYAnchor],
-        // ★ [LAUNCH-PROGRESS] 固定卡片宽度：给进度条/步骤骨架一个稳定的版心(容器尺寸由它撑出)
-        [centerContainer.widthAnchor constraintEqualToConstant:280],
+        [available.topAnchor constraintEqualToAnchor:safe.topAnchor constant:8],
+        [available.bottomAnchor constraintEqualToAnchor:self.launchCancelButton.topAnchor constant:-14],
+        [available.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16],
+        [available.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16],
+        [centerContainer.centerXAnchor constraintEqualToAnchor:available.centerXAnchor],
+        [centerContainer.centerYAnchor constraintEqualToAnchor:available.centerYAnchor],
+        [centerContainer.widthAnchor constraintLessThanOrEqualToAnchor:available.widthAnchor],
+        [centerContainer.heightAnchor constraintLessThanOrEqualToAnchor:available.heightAnchor],
+        preferredWidth,
 
         // 旋转指示器：容器顶部居中
         [self.launchSpinner.topAnchor constraintEqualToAnchor:centerContainer.topAnchor],
         [self.launchSpinner.centerXAnchor constraintEqualToAnchor:centerContainer.centerXAnchor],
 
         // 标题：转圈下方
-        [self.launchTitleLabel.topAnchor constraintEqualToAnchor:self.launchSpinner.bottomAnchor constant:16],
+        [self.launchTitleLabel.topAnchor constraintEqualToAnchor:self.launchSpinner.bottomAnchor constant:8],
         [self.launchTitleLabel.leadingAnchor constraintEqualToAnchor:centerContainer.leadingAnchor],
         [self.launchTitleLabel.trailingAnchor constraintEqualToAnchor:centerContainer.trailingAnchor],
 
         // ★ [LAUNCH-PROGRESS] 阶段文字 → 进度条 → 步骤骨架(自上而下串起来，撑出容器底部)
-        [self.launchStageLabel.topAnchor constraintEqualToAnchor:self.launchTitleLabel.bottomAnchor constant:6],
+        [self.launchStageLabel.topAnchor constraintEqualToAnchor:self.launchTitleLabel.bottomAnchor constant:4],
         [self.launchStageLabel.leadingAnchor constraintEqualToAnchor:centerContainer.leadingAnchor],
         [self.launchStageLabel.trailingAnchor constraintEqualToAnchor:centerContainer.trailingAnchor],
 
-        [self.launchProgressView.topAnchor constraintEqualToAnchor:self.launchStageLabel.bottomAnchor constant:14],
+        [self.launchProgressView.topAnchor constraintEqualToAnchor:self.launchStageLabel.bottomAnchor constant:8],
         [self.launchProgressView.leadingAnchor constraintEqualToAnchor:centerContainer.leadingAnchor],
         [self.launchProgressView.trailingAnchor constraintEqualToAnchor:centerContainer.trailingAnchor],
         [self.launchProgressView.heightAnchor constraintEqualToConstant:6],
 
-        [stepsStack.topAnchor constraintEqualToAnchor:self.launchProgressView.bottomAnchor constant:16],
+        [stepsStack.topAnchor constraintEqualToAnchor:self.launchProgressView.bottomAnchor constant:10],
         [stepsStack.leadingAnchor constraintEqualToAnchor:centerContainer.leadingAnchor],
         [stepsStack.trailingAnchor constraintEqualToAnchor:centerContainer.trailingAnchor],
         [stepsStack.bottomAnchor constraintEqualToAnchor:centerContainer.bottomAnchor],
 
         // 取消按钮：底部安全区域上方
-        [self.launchCancelButton.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-24],
-        [self.launchCancelButton.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
-        [self.launchCancelButton.widthAnchor constraintEqualToConstant:120],
-        [self.launchCancelButton.heightAnchor constraintEqualToConstant:36],
+        [self.launchCancelButton.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-10],
+        [self.launchCancelButton.centerXAnchor constraintEqualToAnchor:safe.centerXAnchor],
+        [self.launchCancelButton.widthAnchor constraintGreaterThanOrEqualToConstant:120],
+        [self.launchCancelButton.widthAnchor constraintLessThanOrEqualToAnchor:available.widthAnchor],
+        [self.launchCancelButton.heightAnchor constraintEqualToConstant:44],
     ]];
+    [self airFitLaunchChecklist];
 
     // 注册首帧渲染通知（egl_bridge.m 中 pojavSwapBuffers 首次调用时发送）
     [[NSNotificationCenter defaultCenter] addObserver:self

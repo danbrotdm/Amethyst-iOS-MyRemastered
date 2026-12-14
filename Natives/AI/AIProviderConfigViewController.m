@@ -40,7 +40,7 @@ NS_ASSUME_NONNULL_END
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.title = localize(@"ai.provider_config.title", @"提供商配置");   // ★ [HOST-BUG-A]
+    self.title = localize(@"ai.provider_config.title", @"Provider Settings");   // ★ [HOST-BUG-A]
     self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
     self.view.backgroundColor = [[UIColor labelColor] colorWithAlphaComponent:0.04];
     [[BackgroundManager sharedManager] makeViewControllerTransparent:self];
@@ -63,7 +63,7 @@ NS_ASSUME_NONNULL_END
         UIBarButtonItem *landBugCloseItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemClose
                                                                                           target:self
                                                                                           action:@selector(landBugCloseTapped)];
-        landBugCloseItem.accessibilityLabel = @"关闭";
+        landBugCloseItem.accessibilityLabel = @"Close";
         self.navigationItem.leftBarButtonItem = landBugCloseItem;
     }
 }
@@ -115,7 +115,7 @@ NS_ASSUME_NONNULL_END
 
     UILabel *infoLabel = [[UILabel alloc] init];
     infoLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    infoLabel.text = @"支持 OpenAI / DeepSeek / Kimi / GLM / Ollama 等任意 OpenAI 兼容接口。填写 Base URL 与模型名即可使用。";
+    infoLabel.text = @"Add an OpenAI-compatible provider. Enter the base URL (including /v1 if required), model ID and API key if needed. Air adds /chat/completions.";
     infoLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightRegular];
     infoLabel.textColor = [UIColor secondaryLabelColor];
     infoLabel.numberOfLines = 0;
@@ -124,7 +124,7 @@ NS_ASSUME_NONNULL_END
     // 新增按钮
     UIButton *addButton = [UIButton buttonWithType:UIButtonTypeSystem];
     addButton.translatesAutoresizingMaskIntoConstraints = NO;
-    [addButton setTitle:@"＋ 新增提供商" forState:UIControlStateNormal];
+    [addButton setTitle:@"+ Add Provider" forState:UIControlStateNormal];
     addButton.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
     [addButton setTitleColor:accentColor() forState:UIControlStateNormal];
     addButton.backgroundColor = [accentColor() colorWithAlphaComponent:0.15];
@@ -236,7 +236,7 @@ NS_ASSUME_NONNULL_END
     // 名称
     UILabel *nameLabel = [[UILabel alloc] init];
     nameLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    nameLabel.text = provider.name.length > 0 ? provider.name : @"未命名提供商";
+    nameLabel.text = provider.name.length > 0 ? provider.name : @"Unnamed provider";
     nameLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
     nameLabel.textColor = [UIColor labelColor];
     nameLabel.numberOfLines = 1;
@@ -245,7 +245,7 @@ NS_ASSUME_NONNULL_END
     // 模型
     UILabel *modelLabel = [[UILabel alloc] init];
     modelLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    modelLabel.text = provider.model.length > 0 ? provider.model : @"未设置模型";
+    modelLabel.text = provider.model.length > 0 ? provider.model : @"No model selected";
     modelLabel.font = [UIFont monospacedSystemFontOfSize:12 weight:UIFontWeightRegular];
     modelLabel.textColor = [UIColor secondaryLabelColor];
     modelLabel.numberOfLines = 1;
@@ -255,7 +255,7 @@ NS_ASSUME_NONNULL_END
     // Base URL
     UILabel *urlLabel = [[UILabel alloc] init];
     urlLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    urlLabel.text = provider.baseURL.length > 0 ? provider.baseURL : @"未设置 Base URL";
+    urlLabel.text = provider.baseURL.length > 0 ? provider.baseURL : @"No base URL";
     urlLabel.font = [UIFont systemFontOfSize:12];
     urlLabel.textColor = [UIColor secondaryLabelColor];
     urlLabel.numberOfLines = 1;
@@ -341,7 +341,7 @@ NS_ASSUME_NONNULL_END
 - (nullable NSArray<UITableViewRowAction *> *)tableView:(UITableView *)tableView editActionsForRowAtIndexPath:(NSIndexPath *)indexPath {
     __weak typeof(self) weakSelf = self;
     UITableViewRowAction *deleteAction = [UITableViewRowAction rowActionWithStyle:UITableViewRowActionStyleDestructive
-                                                                           title:@"删除"
+                                                                           title:@"Delete"
                                                                          handler:^(UITableViewRowAction * _Nonnull action, NSIndexPath * _Nonnull ip) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
         AiProvider *provider = [AiProviderStore sharedStore].providers[ip.row];
@@ -382,12 +382,12 @@ NS_ASSUME_NONNULL_END
 - (void)viewDidLoad {
     [super viewDidLoad];
     _isEditing = (self.provider != nil);
-    self.title = _isEditing ? localize(@"ai.provider_config.edit", @"编辑提供商") : localize(@"ai.provider_config.add", @"新增提供商");   // ★ [HOST-BUG-A]
+    self.title = _isEditing ? localize(@"ai.provider_config.edit", @"Edit Provider") : localize(@"ai.provider_config.add", @"Add Provider");   // ★ [HOST-BUG-A]
     self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
     self.view.backgroundColor = [[UIColor labelColor] colorWithAlphaComponent:0.04];
     [[BackgroundManager sharedManager] makeViewControllerTransparent:self];
 
-    UIBarButtonItem *saveItem = [[UIBarButtonItem alloc] initWithTitle:@"保存"
+    UIBarButtonItem *saveItem = [[UIBarButtonItem alloc] initWithTitle:@"Save"
                                                                  style:UIBarButtonItemStyleDone
                                                                 target:self
                                                                 action:@selector(saveAction)];
@@ -412,12 +412,12 @@ NS_ASSUME_NONNULL_END
 }
 
 - (void)buildFields {
-    _nameField = [self makeTextField:@"例如 DeepSeek / OpenAI / Ollama" keyboard:UIKeyboardTypeDefault secure:NO];
+    _nameField = [self makeTextField:@"e.g. DeepSeek" keyboard:UIKeyboardTypeDefault secure:NO];
     _baseURLField = [self makeTextField:@"https://api.deepseek.com/v1" keyboard:UIKeyboardTypeURL secure:NO];
     _apiKeyField = [self makeTextField:@"API Key" keyboard:UIKeyboardTypeDefault secure:YES];
-    _modelField = [self makeTextField:@"例如 deepseek-chat" keyboard:UIKeyboardTypeDefault secure:NO];
-    _maxTokensField = [self makeTextField:@"留空使用默认 4096" keyboard:UIKeyboardTypeNumberPad secure:NO];
-    _contextWindowField = [self makeTextField:@"留空使用默认 8192" keyboard:UIKeyboardTypeNumberPad secure:NO];
+    _modelField = [self makeTextField:@"e.g. deepseek-chat" keyboard:UIKeyboardTypeDefault secure:NO];
+    _maxTokensField = [self makeTextField:@"Default: 4096" keyboard:UIKeyboardTypeNumberPad secure:NO];
+    _contextWindowField = [self makeTextField:@"Default: 8192" keyboard:UIKeyboardTypeNumberPad secure:NO];
 
     _temperatureSlider = [[UISlider alloc] init];
     _temperatureSlider.minimumValue = 0;
@@ -444,7 +444,7 @@ NS_ASSUME_NONNULL_END
     _baseURLField.text = self.provider.baseURL;
     // API Key 已存在时不回显明文，仅显示占位提示，留空表示保留原密钥
     if (self.provider.apiKey.length > 0) {
-        _apiKeyField.placeholder = @"已保存（重新输入以修改）";
+        _apiKeyField.placeholder = @"Saved • Type to replace";
     }
     _modelField.text = self.provider.model;
     _temperatureSlider.value = self.provider.temperature;
@@ -478,8 +478,8 @@ NS_ASSUME_NONNULL_END
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
-    if (section == 0) return @"连接信息";
-    if (section == 1) return @"参数";
+    if (section == 0) return @"Connection";
+    if (section == 1) return @"Parameters";
     return nil;
 }
 
@@ -492,7 +492,7 @@ NS_ASSUME_NONNULL_END
     if (indexPath.section == 0) {
         switch (indexPath.row) {
             case 0:
-                [self configureInputCell:cell label:@"名称" field:_nameField];
+                [self configureInputCell:cell label:@"Name" field:_nameField];
                 break;
             case 1:
                 [self configureInputCell:cell label:@"Base URL" field:_baseURLField];
@@ -501,13 +501,13 @@ NS_ASSUME_NONNULL_END
                 [self configureInputCell:cell label:@"API Key" field:_apiKeyField];
                 break;
             case 3:
-                [self configureInputCell:cell label:@"模型" field:_modelField];
+                [self configureInputCell:cell label:@"Model" field:_modelField];
                 break;
         }
     } else if (indexPath.section == 1) {
         switch (indexPath.row) {
             case 0: {
-                cell.textLabel.text = @"温度";
+                cell.textLabel.text = @"Temperature";
                 if (!_temperatureLabel) {
                     _temperatureLabel = [[UILabel alloc] init];
                     _temperatureLabel.font = [UIFont monospacedSystemFontOfSize:15 weight:UIFontWeightRegular];
@@ -527,14 +527,14 @@ NS_ASSUME_NONNULL_END
                 break;
             }
             case 1:
-                [self configureInputCell:cell label:@"最大 Token 上限" field:_maxTokensField];
+                [self configureInputCell:cell label:@"Max tokens" field:_maxTokensField];
                 break;
             case 2:
-                [self configureInputCell:cell label:@"上下文窗口" field:_contextWindowField];
+                [self configureInputCell:cell label:@"Context size" field:_contextWindowField];
                 break;
         }
     } else {
-        cell.textLabel.text = @"测试连接";
+        cell.textLabel.text = @"Test Connection";
         cell.textLabel.textAlignment = NSTextAlignmentCenter;
         cell.textLabel.textColor = accentColor();
     }
@@ -565,7 +565,7 @@ NS_ASSUME_NONNULL_END
         footer.textColor = [UIColor secondaryLabelColor];
         footer.textAlignment = NSTextAlignmentCenter;
         footer.numberOfLines = 0;
-        footer.text = @"测试连接会向此提供商发送一条极短的 \"ping\" 请求以验证可用性。";
+        footer.text = @"This sends a short ping to the provider.";
         return footer;
     }
     return nil;
@@ -619,15 +619,15 @@ NS_ASSUME_NONNULL_END
     AiProvider *provider = [self providerFromForm];
     NSString *name = [provider.name stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
     if (name.length == 0) {
-        [self showMessage:@"提示" body:@"请填写提供商名称"];
+        [self showMessage:@"Check Settings" body:@"Enter a provider name."];
         return;
     }
     if (provider.baseURL.length == 0) {
-        [self showMessage:@"提示" body:@"请填写 Base URL"];
+        [self showMessage:@"Check Settings" body:@"Enter a base URL."];
         return;
     }
     if (provider.model.length == 0) {
-        [self showMessage:@"提示" body:@"请填写模型名称"];
+        [self showMessage:@"Check Settings" body:@"Enter a model ID."];
         return;
     }
 
@@ -653,11 +653,11 @@ NS_ASSUME_NONNULL_END
 - (void)testConnectionAction {
     AiProvider *provider = [self providerFromForm];
     if (provider.baseURL.length == 0 || provider.model.length == 0) {
-        [self showMessage:@"无法测试" body:@"请先填写 Base URL 与模型名称。"];
+        [self showMessage:@"Cannot Test Connection" body:@"Enter a base URL and model ID first."];
         return;
     }
 
-    UIAlertController *loading = [UIAlertController alertControllerWithTitle:@"测试连接" message:@"正在测试，请稍候…" preferredStyle:UIAlertControllerStyleAlert];
+    UIAlertController *loading = [UIAlertController alertControllerWithTitle:@"Test Connection" message:@"Testing connection…" preferredStyle:UIAlertControllerStyleAlert];
     [self presentViewController:loading animated:YES completion:nil];
 
     AiAPIClient *client = [[AiAPIClient alloc] init];
@@ -665,9 +665,9 @@ NS_ASSUME_NONNULL_END
         dispatch_async(dispatch_get_main_queue(), ^{
             [loading dismissViewControllerAnimated:YES completion:^{
                 if (error) {
-                    [self showMessage:@"连接失败" body:error.localizedDescription ?: @"未知错误"];
+                    [self showMessage:@"Connection Failed" body:error.localizedDescription ?: @"Unknown error"];
                 } else {
-                    [self showMessage:@"连接成功" body:successMessage ?: @"连接成功"];
+                    [self showMessage:@"Connected" body:successMessage ?: @"Connected"];
                 }
             }];
         });
@@ -678,7 +678,7 @@ NS_ASSUME_NONNULL_END
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:title
                                                                    message:body
                                                             preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
     [self presentViewController:alert animated:YES completion:nil];
 }
 

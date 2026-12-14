@@ -28,7 +28,7 @@
     UIBarButtonItem *landBugCloseItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemClose
                                                                                       target:self
                                                                                       action:@selector(landBugCloseTapped)];
-    landBugCloseItem.accessibilityLabel = @"关闭";
+    landBugCloseItem.accessibilityLabel = @"Close";
     NSMutableArray<UIBarButtonItem *> *items = [NSMutableArray arrayWithObject:landBugCloseItem];
     if (self.navigationItem.leftBarButtonItem) {
         [items addObject:self.navigationItem.leftBarButtonItem];   // 保留「恢复默认」
@@ -38,19 +38,19 @@
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.title = localize(@"ai.system_prompt.title", @"系统提示词");   // ★ [HOST-BUG-A]
+    self.title = localize(@"ai.system_prompt.title", @"System Prompt");   // ★ [HOST-BUG-A]
     self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
     self.view.backgroundColor = [[UIColor labelColor] colorWithAlphaComponent:0.04];
     [[BackgroundManager sharedManager] makeViewControllerTransparent:self];
 
     // 恢复默认
-    UIBarButtonItem *resetItem = [[UIBarButtonItem alloc] initWithTitle:@"恢复默认"
+    UIBarButtonItem *resetItem = [[UIBarButtonItem alloc] initWithTitle:@"Reset"
                                                                   style:UIBarButtonItemStylePlain
                                                                  target:self
                                                                  action:@selector(resetAction)];
     self.navigationItem.leftBarButtonItem = resetItem;
     // 保存
-    UIBarButtonItem *saveItem = [[UIBarButtonItem alloc] initWithTitle:@"保存"
+    UIBarButtonItem *saveItem = [[UIBarButtonItem alloc] initWithTitle:@"Save"
                                                                  style:UIBarButtonItemStyleDone
                                                                 target:self
                                                                 action:@selector(saveAction)];
@@ -81,7 +81,7 @@
     // 提示文案
     UILabel *hintLabel = [[UILabel alloc] init];
     hintLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    hintLabel.text = @"这会注入到每次对话的最前面，用于约定 Air 助手的行为方式。";
+    hintLabel.text = @"These instructions guide Air at the start of every conversation.";
     hintLabel.font = [UIFont systemFontOfSize:12];
     hintLabel.textColor = [UIColor secondaryLabelColor];
     hintLabel.numberOfLines = 0;

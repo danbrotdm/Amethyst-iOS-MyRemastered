@@ -21,6 +21,7 @@ static const NSTimeInterval kChunkThrottleInterval = 0.2;
 @property (nonatomic, strong) NSMutableString *pendingDelta;     // 待节流刷新的增量
 @property (nonatomic, assign) NSTimeInterval lastChunkFlushTime;
 @property (nonatomic, assign) BOOL streamDone;
+@property (nonatomic, assign) BOOL receivedToolCalls;
 @property (nonatomic, assign) NSInteger statusCode;
 @end
 
@@ -50,7 +51,7 @@ static const NSTimeInterval kChunkThrottleInterval = 0.2;
                     onComplete:(void (^)(NSDictionary * _Nullable fullResponse, NSError * _Nullable error))onComplete {
     if (!provider || provider.baseURL.length == 0 || provider.model.length == 0) {
         NSError *err = [NSError errorWithDomain:@"AiAPIClient" code:100
-                                        userInfo:@{NSLocalizedDescriptionKey: @"AI 提供商配置不完整（缺少 baseURL 或 model）"}];
+                                        userInfo:@{NSLocalizedDescriptionKey: @"Enter a base URL and model ID."}];
         if (onComplete) {
             dispatch_async(dispatch_get_main_queue(), ^{ onComplete(nil, err); });
         }
@@ -64,6 +65,7 @@ static const NSTimeInterval kChunkThrottleInterval = 0.2;
     [self.fullResponseText setString:@""];
     [self.pendingDelta setString:@""];
     self.streamDone = NO;
+    self.receivedToolCalls = NO;
     self.statusCode = 0;
 
     // 构造 URL：baseURL 末尾不是 / 则补 /，再拼 chat/completions
@@ -75,7 +77,7 @@ static const NSTimeInterval kChunkThrottleInterval = 0.2;
     NSURL *url = [NSURL URLWithString:urlString];
     if (!url) {
         NSError *err = [NSError errorWithDomain:@"AiAPIClient" code:101
-                                        userInfo:@{NSLocalizedDescriptionKey: @"无效的 API 地址"}];
+                                        userInfo:@{NSLocalizedDescriptionKey: @"Invalid API address."}];
         if (onComplete) {
             dispatch_async(dispatch_get_main_queue(), ^{ onComplete(nil, err); });
         }
@@ -183,7 +185,7 @@ static const NSTimeInterval kChunkThrottleInterval = 0.2;
                         completion:(void (^)(NSString * _Nullable successMessage, NSError * _Nullable error))completion {
     if (!provider || provider.baseURL.length == 0 || provider.model.length == 0) {
         NSError *err = [NSError errorWithDomain:@"AiAPIClient" code:100
-                                        userInfo:@{NSLocalizedDescriptionKey: @"AI 提供商配置不完整（缺少 baseURL 或 model）"}];
+                                        userInfo:@{NSLocalizedDescriptionKey: @"Enter a base URL and model ID."}];
         if (completion) {
             dispatch_async(dispatch_get_main_queue(), ^{ completion(nil, err); });
         }
@@ -201,7 +203,7 @@ static const NSTimeInterval kChunkThrottleInterval = 0.2;
             if (error) {
                 completion(nil, error);
             } else {
-                completion(@"连接成功", nil);
+                completion(@"Connected", nil);
             }
         }
     }];
@@ -283,6 +285,7 @@ static const NSTimeInterval kChunkThrottleInterval = 0.2;
     NSDictionary *choice = choices[0];
     if (![choice isKindOfClass:[NSDictionary class]]) return;
     NSDictionary *delta = choice[@"delta"];
+    if (![delta isKindOfClass:[NSDictionary class]]) delta = choice[@"message"];
     if (![delta isKindOfClass:[NSDictionary class]]) return;
 
     id content = delta[@"content"];
@@ -295,7 +298,8 @@ static const NSTimeInterval kChunkThrottleInterval = 0.2;
 
     // tool_calls（Phase 3 使用，本期仅透传）
     NSArray *toolCallArr = delta[@"tool_calls"];
-    if ([toolCallArr isKindOfClass:[NSArray class]]) {
+    if ([toolCallArr isKindOfClass:[NSArray class]] && toolCallArr.count > 0) {
+        self.receivedToolCalls = YES;
         NSDictionary *toolCallsInfo = @{@"tool_calls": toolCallArr};
         void (^chunk)(NSString *, NSDictionary *) = self.onChunk;
         if (chunk) {
@@ -327,10 +331,10 @@ static const NSTimeInterval kChunkThrottleInterval = 0.2;
 #pragma mark - 错误构造
 
 - (NSError *)errorFromResponseBody {
-    NSString *body = self.fullResponseText.length > 0 ? self.fullResponseText : @"";
-    NSString *message = [NSString stringWithFormat:@"请求失败（HTTP %ld）", (long)self.statusCode];
+
+    NSString *message = [NSString stringWithFormat:@"Request failed (HTTP %ld)", (long)self.statusCode];
     NSError *jsonError = nil;
-    NSDictionary *json = [NSJSONSerialization JSONObjectWithData:[body dataUsingEncoding:NSUTF8StringEncoding]
+    NSDictionary *json = [NSJSONSerialization JSONObjectWithData:self.streamData
                                                          options:0 error:&jsonError];
     if (json && [json isKindOfClass:[NSDictionary class]]) {
         NSDictionary *errorObj = json[@"error"];
@@ -358,6 +362,12 @@ static const NSTimeInterval kChunkThrottleInterval = 0.2;
 - (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)dataTask didReceiveData:(NSData *)data {
     if (self.streamDone) return;
     if (data.length == 0) return;
+    if (self.statusCode >= 400) {
+        // Error responses are JSON, not SSE. Bound the diagnostic buffer.
+        NSUInteger room = 65536 - MIN(self.streamData.length, (NSUInteger)65536);
+        if (room) [self.streamData appendBytes:data.bytes length:MIN(room, data.length)];
+        return;
+    }
     // 关键修复（AI 说话说不全/好话说一半）：不能把每块 data 直接按 UTF8 解码成字符串，
     // 否则中文/emoji 等多字节字符恰落在两块 data 切分边界时，前一块解码损坏，
     // 导致该 SSE 行 JSON 解析失败被整行丢弃，输出表现为被截断/少字/空白。
@@ -367,53 +377,46 @@ static const NSTimeInterval kChunkThrottleInterval = 0.2;
 }
 
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error {
-    self.streamDone = YES;
-
-    void (^complete)(NSDictionary *, NSError *) = self.onComplete;
-    self.onComplete = nil;
-    self.onChunk = nil;
-
-    if (error) {
-        NSError *outError = error;
-        if (error.code == NSURLErrorCancelled) {
-            outError = [NSError errorWithDomain:@"AiAPIClient" code:NSURLErrorCancelled
-                                       userInfo:@{NSLocalizedDescriptionKey: @"已停止生成"}];
-        }
-        [self flushPendingDelta];
-        if (complete) {
-            dispatch_async(dispatch_get_main_queue(), ^{ complete(nil, outError); });
-        }
-        return;
+    NSError *failure = error;
+    if (error && error.code == NSURLErrorCancelled) {
+        failure = [NSError errorWithDomain:@"AiAPIClient" code:NSURLErrorCancelled
+                                  userInfo:@{NSLocalizedDescriptionKey: @"Reply stopped."}];
+    } else if (!error && self.statusCode != 0 && self.statusCode != 200) {
+        failure = [self errorFromResponseBody];
     }
-
-    if (self.statusCode != 0 && self.statusCode != 200) {
-        [self flushPendingDelta];
-        NSError *apiError = [self errorFromResponseBody];
-        if (complete) {
-            dispatch_async(dispatch_get_main_queue(), ^{ complete(nil, apiError); });
+    if (!failure && !self.streamDone) {
+        // 处理末尾没有换行的最后一块字节（避免丢失最后几个字/整块结尾内容）
+        if (self.streamData.length > 0) {
+            NSString *tail = [[NSString alloc] initWithData:self.streamData encoding:NSUTF8StringEncoding];
+            if (tail.length > 0) {
+                [self processStreamText:tail];
+            }
+            [self.streamData setLength:0];
         }
-        return;
-    }
-
-    // 处理末尾没有换行的最后一块字节（避免丢失最后几个字/整块结尾内容）
-    if (self.streamData.length > 0) {
-        NSString *tail = [[NSString alloc] initWithData:self.streamData encoding:NSUTF8StringEncoding];
-        if (tail.length > 0) {
-            [self processStreamText:tail];
+        // 兜底：streamBuffer 里若仍有未以 \n 结尾的残行（内容最后一行或 data: [DONE] 无尾换行），
+        // 复制后清空 buffer，作为最后一个完整行解析一次，确保末尾 delta 刷出
+        if (self.streamBuffer.length > 0) {
+            NSString *tailLine = [self.streamBuffer copy];
+            [self.streamBuffer setString:@""];
+            [self processStreamLine:tailLine];
         }
-        [self.streamData setLength:0];
     }
-    // 兜底：streamBuffer 里若仍有未以 \n 结尾的残行（内容最后一行或 data: [DONE] 无尾换行），
-    // 复制后清空 buffer，作为最后一个完整行解析一次，确保末尾 delta 刷出
-    if (self.streamBuffer.length > 0) {
-        NSString *tailLine = [self.streamBuffer copy];
-        [self.streamBuffer setString:@""];
-        [self processStreamLine:tailLine];
-    }
+    // Queue the final text before completion, even when [DONE] arrived first.
     [self flushPendingDelta];
-    NSDictionary *fullResponse = @{@"content": [self.fullResponseText copy] ?: @""};
+    self.streamDone = YES;
+    if (!failure && !self.fullResponseText.length && !self.receivedToolCalls) {
+        failure = [NSError errorWithDomain:@"AiAPIClient" code:102
+                                  userInfo:@{NSLocalizedDescriptionKey: @"No readable reply. Check the provider URL, model and chat API compatibility."}];
+    }
+    NSDictionary *result = failure ? nil : @{@"content": [self.fullResponseText copy]};
+    void (^complete)(NSDictionary *, NSError *) = self.onComplete;
+    self.onChunk = nil;
+    self.onComplete = nil;
+    self.currentTask = nil;
+    self.session = nil;
+    [session finishTasksAndInvalidate];
     if (complete) {
-        dispatch_async(dispatch_get_main_queue(), ^{ complete(fullResponse, nil); });
+        dispatch_async(dispatch_get_main_queue(), ^{ complete(result, failure); });
     }
 }
 

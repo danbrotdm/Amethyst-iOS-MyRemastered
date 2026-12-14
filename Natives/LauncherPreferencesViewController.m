@@ -1409,7 +1409,7 @@
             // AI 助手 settings（Air AI Agent Phase 2）
             @{@"icon": @"sparkles"},
             @{@"key": @"provider_config",
-              @"title": @"提供商配置",
+              @"title": @"Provider Settings",
               @"icon": @"globe.asia.australia.fill",
               @"type": self.typeButton,
               @"action": ^void(){
@@ -1420,7 +1420,7 @@
               }
             },
             @{@"key": @"session_list",
-              @"title": @"会话列表",
+              @"title": @"Chats",
               @"icon": @"rectangle.stack.badge.person.crop",
               @"type": self.typeButton,
               @"action": ^void(){
@@ -1431,7 +1431,7 @@
               }
             },
             @{@"key": @"safety_mode",
-              @"title": @"默认安全模式",
+              @"title": @"Default Safety Mode",
               @"icon": @"hand.raised.fill",
               @"type": self.typePickField,
               @"pickKeys": @[
@@ -1440,18 +1440,18 @@
                   @"自动批准（YOLO）"
               ],
               @"pickList": @[
-                  @"只读自动执行（Safe）",
-                  @"写操作逐次确认（Ask）",
-                  @"自动批准（YOLO）"
+                  @"Safe",
+                  @"Ask before changes",
+                  @"Auto-approve (YOLO)"
               ]
             },
             @{@"key": @"markdown_enabled",
-              @"title": @"Markdown 渲染",
+              @"title": @"Render Markdown",
               @"icon": @"textformat",
               @"type": self.typeSwitch
             },
             @{@"key": @"system_prompt",
-              @"title": @"系统提示词",
+              @"title": @"System Prompt",
               @"icon": @"text.book.closed.fill",
               @"type": self.typeButton,
               @"action": ^void(){

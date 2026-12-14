@@ -162,7 +162,7 @@
         if (completion) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 NSError *err = [NSError errorWithDomain:@"AiTool" code:404
-                                               userInfo:@{NSLocalizedDescriptionKey: [NSString stringWithFormat:@"未知工具 %@", name ?: @""]}];
+                                               userInfo:@{NSLocalizedDescriptionKey: [NSString stringWithFormat:@"Unknown tool: %@", name ?: @""]}];
                 completion(nil, err);
             });
         }

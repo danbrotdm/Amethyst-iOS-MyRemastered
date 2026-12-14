@@ -91,12 +91,12 @@ static NSString * const kAiSafetyModeKey = @"ai.safety_mode";
         }
 
         UIAlertController *alert = [UIAlertController
-            alertControllerWithTitle:title ?: @"AI 操作确认"
+            alertControllerWithTitle:title ?: @"Confirm AI Action"
                              message:message
                       preferredStyle:UIAlertControllerStyleAlert];
 
         // 「允许」（危险操作显示为「仍要执行」），点击 → 批准
-        NSString *actionTitle = (self.currentMode == AiSafetyModeSafe) ? @"仍要执行" : @"允许";
+        NSString *actionTitle = (self.currentMode == AiSafetyModeSafe) ? @"Proceed Anyway" : @"Allow";
         UIAlertAction *allowAction = [UIAlertAction actionWithTitle:actionTitle
                                                               style:UIAlertActionStyleDefault
                                                             handler:^(UIAlertAction *action) {
@@ -105,7 +105,7 @@ static NSString * const kAiSafetyModeKey = @"ai.safety_mode";
         [alert addAction:allowAction];
 
         // 「取消」→ 不批准
-        UIAlertAction *cancelAction = [UIAlertAction actionWithTitle:@"取消"
+        UIAlertAction *cancelAction = [UIAlertAction actionWithTitle:@"Cancel"
                                                                style:UIAlertActionStyleCancel
                                                              handler:^(UIAlertAction *action) {
             if (completion) completion(NO);
@@ -121,17 +121,17 @@ static NSString * const kAiSafetyModeKey = @"ai.safety_mode";
 - (void)showSafetyModeChangedHint {
     dispatch_async(dispatch_get_main_queue(), ^{
         AiSafetyMode mode = [self currentMode];
-        NSString *title = @"安全模式已更改";
+        NSString *title = @"Safety Mode Changed";
         NSString *message = [[self class] safetyModeChineseName:mode];
         UIViewController *presentingVC = [self topmostPresentableViewController];
         if (!presentingVC) {
-            NSLog(@"[AiSafetyManager] 无法展示安全模式提示（无可用 VC）");
+            NSLog(@"[AiSafetyManager] No view controller available.");
             return;
         }
         UIAlertController *alert = [UIAlertController alertControllerWithTitle:title
                                                                         message:message
                                                                  preferredStyle:UIAlertControllerStyleAlert];
-        [alert addAction:[UIAlertAction actionWithTitle:@"知道了"
+        [alert addAction:[UIAlertAction actionWithTitle:@"OK"
                                                   style:UIAlertActionStyleDefault
                                                 handler:nil]];
         [presentingVC presentViewController:alert animated:YES completion:nil];
@@ -140,24 +140,24 @@ static NSString * const kAiSafetyModeKey = @"ai.safety_mode";
 
 - (NSString *)permissionChineseName:(AiToolPermission)permission {
     switch (permission) {
-        case AiToolPermissionReadOnly:          return @"只读操作";
-        case AiToolPermissionControlledWrite:   return @"受控写入";
-        case AiToolPermissionDangerousWrite:    return @"危险写入";
-        case AiToolPermissionExternalNetwork:   return @"网络访问";
+        case AiToolPermissionReadOnly:          return @"Read only";
+        case AiToolPermissionControlledWrite:   return @"Controlled write";
+        case AiToolPermissionDangerousWrite:    return @"High-risk write";
+        case AiToolPermissionExternalNetwork:   return @"Network access";
     }
-    return @"未知操作";
+    return @"Unknown action";
 }
 
 + (NSString *)safetyModeChineseName:(AiSafetyMode)mode {
     switch (mode) {
         case AiSafetyModeSafe:
-            return @"安全（Safe）\n\n仅允许执行只读操作，会修改或删除文件等操作将被拒绝。\n适合日常使用，最大限度地保护你的数据。";
+            return @"Safe\n\nRead-only tools run automatically. Other tools require confirmation.";
         case AiSafetyModeAsk:
-            return @"询问（Ask）\n\n写操作与网络请求在执行前会弹出确认框，由你逐个决定是否放行。\n兼顾安全与便利的推荐模式。";
+            return @"Ask\n\nConfirm writes and external network tools before they run.";
         case AiSafetyModeYOLO:
-            return @"完全（YOLO）\n\n写操作与网络请求不再询问，直接执行。\n适合完全信任 AI 的场景，谨慎使用！";
+            return @"YOLO\n\nRoutine writes and network tools run without asking. High-risk writes still require confirmation.";
     }
-    return @"未知模式";
+    return @"Unknown mode";
 }
 
 @end

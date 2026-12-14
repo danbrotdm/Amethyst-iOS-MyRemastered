@@ -684,7 +684,21 @@ static __weak PLTaskProgressViewController *PLTaskProgressActiveInstance = nil;
     self.buttonStack.alignment = UIStackViewAlignmentFill;
     self.buttonStack.distribution = UIStackViewDistributionFill;
     self.buttonStack.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.footerView addSubview:self.buttonStack];
+    UIScrollView *actions = [[UIScrollView alloc] init];
+    actions.translatesAutoresizingMaskIntoConstraints = NO;
+    actions.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+    [self.footerView addSubview:actions];
+    [actions addSubview:self.buttonStack];
+    UILayoutGuide *content = actions.contentLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [self.buttonStack.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
+        [self.buttonStack.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
+        [self.buttonStack.topAnchor constraintEqualToAnchor:content.topAnchor],
+        [self.buttonStack.bottomAnchor constraintEqualToAnchor:content.bottomAnchor],
+        [self.buttonStack.widthAnchor constraintGreaterThanOrEqualToAnchor:actions.frameLayoutGuide.widthAnchor],
+        [self.buttonStack.heightAnchor constraintEqualToAnchor:actions.frameLayoutGuide.heightAnchor],
+        [actions.heightAnchor constraintEqualToConstant:44],
+    ]];
 
     self.minimizeButton = [self makeFooterButton];
     self.minimizeButton.backgroundColor = [UIColor systemGrayColor];
@@ -726,8 +740,8 @@ static __weak PLTaskProgressViewController *PLTaskProgressActiveInstance = nil;
     self.cancelButton.hidden = YES;
 
     [NSLayoutConstraint activateConstraints:@[
-        [self.footerView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:16],
-        [self.footerView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-16],
+        [self.footerView.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor constant:16],
+        [self.footerView.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor constant:-16],
         [self.footerView.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-12],
 
         [totalCard.topAnchor constraintEqualToAnchor:self.footerView.topAnchor],
@@ -750,17 +764,18 @@ static __weak PLTaskProgressViewController *PLTaskProgressActiveInstance = nil;
         [self.totalFlowView.trailingAnchor constraintEqualToAnchor:self.totalProgressView.trailingAnchor],
         [self.totalFlowView.heightAnchor constraintEqualToConstant:8],
 
-        [self.buttonStack.topAnchor constraintEqualToAnchor:totalCard.bottomAnchor constant:12],
-        [self.buttonStack.leadingAnchor constraintEqualToAnchor:self.footerView.leadingAnchor],
-        [self.buttonStack.trailingAnchor constraintEqualToAnchor:self.footerView.trailingAnchor],
-        [self.buttonStack.bottomAnchor constraintEqualToAnchor:self.footerView.bottomAnchor],
+        [actions.topAnchor constraintEqualToAnchor:totalCard.bottomAnchor constant:12],
+        [actions.leadingAnchor constraintEqualToAnchor:self.footerView.leadingAnchor],
+        [actions.trailingAnchor constraintEqualToAnchor:self.footerView.trailingAnchor],
+        [actions.bottomAnchor constraintEqualToAnchor:self.footerView.bottomAnchor],
     ]];
 }
 
 - (UIButton *)makeFooterButton {
     UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
     button.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightMedium];
-    button.contentEdgeInsets = UIEdgeInsetsMake(8, 14, 8, 14);
+    button.contentEdgeInsets = UIEdgeInsetsMake(8, 10, 8, 10);
+    [button setContentCompressionResistancePriority:999 forAxis:UILayoutConstraintAxisHorizontal];
     button.layer.cornerRadius = 10.0;
     button.layer.cornerCurve = kCACornerCurveContinuous;   // ★ [CORNER-FIX] 连续圆角(与系统卡片一致)
     button.layer.masksToBounds = YES;

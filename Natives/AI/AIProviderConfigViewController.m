@@ -297,14 +297,14 @@ NS_ASSUME_NONNULL_END
         [modelLabel.topAnchor constraintEqualToAnchor:nameLabel.bottomAnchor constant:4],
 
         [urlLabel.leadingAnchor constraintEqualToAnchor:nameLabel.leadingAnchor],
-        [urlLabel.trailingAnchor constraintEqualToAnchor:cardView.trailingAnchor constant:-16],
+        [urlLabel.trailingAnchor constraintEqualToAnchor:checkView.leadingAnchor constant:-8],
         [urlLabel.topAnchor constraintEqualToAnchor:modelLabel.bottomAnchor constant:4],
         [urlLabel.bottomAnchor constraintEqualToAnchor:cardView.bottomAnchor constant:-14],
 
         [editButton.trailingAnchor constraintEqualToAnchor:cardView.trailingAnchor constant:-12],
-        [editButton.topAnchor constraintEqualToAnchor:cardView.topAnchor constant:12],
-        [editButton.widthAnchor constraintEqualToConstant:28],
-        [editButton.heightAnchor constraintEqualToConstant:28],
+        [editButton.topAnchor constraintEqualToAnchor:cardView.topAnchor constant:4],
+        [editButton.widthAnchor constraintEqualToConstant:44],
+        [editButton.heightAnchor constraintEqualToConstant:44],
 
         [checkView.trailingAnchor constraintEqualToAnchor:cardView.trailingAnchor constant:-14],
         [checkView.bottomAnchor constraintEqualToAnchor:cardView.bottomAnchor constant:-12],
@@ -553,7 +553,7 @@ NS_ASSUME_NONNULL_END
         [field.leadingAnchor constraintEqualToAnchor:cell.textLabel.trailingAnchor constant:12],
         [field.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor constant:-16],
         [field.centerYAnchor constraintEqualToAnchor:cell.contentView.centerYAnchor],
-        [field.heightAnchor constraintGreaterThanOrEqualToConstant:34],
+        [field.heightAnchor constraintEqualToConstant:44],
     ]];
 }
 

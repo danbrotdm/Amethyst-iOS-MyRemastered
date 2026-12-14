@@ -319,7 +319,7 @@
                     [seg.leadingAnchor  constraintEqualToAnchor:ameMarginGuide.leadingAnchor],
                     [seg.trailingAnchor constraintEqualToAnchor:ameMarginGuide.trailingAnchor],
                     [seg.centerYAnchor  constraintEqualToAnchor:cell.contentView.centerYAnchor],
-                    [seg.heightAnchor    constraintGreaterThanOrEqualToConstant:32.0],
+                    [seg.heightAnchor    constraintGreaterThanOrEqualToConstant:44.0],
                 ]];
                 cell.accessoryView = nil;
             } else {

@@ -186,7 +186,7 @@ static const NSTimeInterval kUIThrottleInterval = 0.2;
     // 底部输入栏
     self.inputBar = [[AIInputBarView alloc] init];
     [self.view addSubview:self.inputBar];
-    self.inputBar.bottomInset = self.view.safeAreaInsets.bottom;
+    self.inputBar.bottomInset = self.inputBarBottomConstraint.constant < 0 ? 0 : self.view.safeAreaInsets.bottom;
 
     __weak typeof(self) weakSelf = self;
     self.inputBar.onSend = ^(NSString *text) {
@@ -212,8 +212,8 @@ static const NSTimeInterval kUIThrottleInterval = 0.2;
         [self.tableView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
         [self.tableView.bottomAnchor constraintEqualToAnchor:self.inputBar.topAnchor],
 
-        [self.inputBar.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
-        [self.inputBar.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [self.inputBar.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor],
+        [self.inputBar.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor],
         self.inputBarBottomConstraint,
     ]];
 
@@ -228,10 +228,19 @@ static const NSTimeInterval kUIThrottleInterval = 0.2;
     ]];
 }
 
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    // Keep the welcome panel out of the composer when the keyboard reduces available space.
+    CGFloat available = CGRectGetHeight(self.tableView.bounds) - self.tableView.adjustedContentInset.top
+                        - self.tableView.adjustedContentInset.bottom;
+    self.emptyStateView.hidden = self.session.messages.count > 0 ||
+        CGRectGetHeight(self.emptyStateView.bounds) + 8 > available;
+}
+
 - (void)viewSafeAreaInsetsDidChange {
     [super viewSafeAreaInsetsDidChange];
     // 旋转/分屏等导致安全区变化时同步输入栏底部垫高
-    self.inputBar.bottomInset = self.view.safeAreaInsets.bottom;
+    self.inputBar.bottomInset = self.inputBarBottomConstraint.constant < 0 ? 0 : self.view.safeAreaInsets.bottom;
 }
 
 - (void)setupEmptyState {
@@ -311,7 +320,7 @@ static const NSTimeInterval kUIThrottleInterval = 0.2;
 - (void)setupKeyboardObservers {
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(keyboardWillShow:)
-                                                 name:UIKeyboardWillShowNotification
+                                                 name:UIKeyboardWillChangeFrameNotification
                                                object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(keyboardWillHide:)
@@ -326,6 +335,7 @@ static const NSTimeInterval kUIThrottleInterval = 0.2;
     CGFloat overlap = self.view.bounds.size.height - converted.origin.y;
     if (overlap < 0) overlap = 0;
     self.inputBarBottomConstraint.constant = -overlap;
+    self.inputBar.bottomInset = overlap > 0 ? 0 : self.view.safeAreaInsets.bottom;
     // 输入框底部锚定 view.bottomAnchor，键盘弹起时底部安全区消失，直接抬升即可
     [self animateLayoutWithUserInfo:userInfo];
     [self scrollToBottomAnimated:YES];
@@ -333,6 +343,7 @@ static const NSTimeInterval kUIThrottleInterval = 0.2;
 
 - (void)keyboardWillHide:(NSNotification *)notification {
     self.inputBarBottomConstraint.constant = 0;
+    self.inputBar.bottomInset = self.view.safeAreaInsets.bottom;
     [self animateLayoutWithUserInfo:notification.userInfo];
 }
 

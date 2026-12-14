@@ -7,14 +7,14 @@
 #import "LauncherPreferences.h"
 
 /// 输入胶囊高度
-static const CGFloat kInputFieldHeight = 38.0;
+static const CGFloat kInputFieldHeight = 44.0;
 /// 模型标签高度
-static const CGFloat kModelLabelHeight = 14.0;
+static const CGFloat kModelLabelHeight = 44.0;
 /// 栏上/下内边距
 static const CGFloat kBarTopPadding = 2.0;
 static const CGFloat kBarBottomPadding = 2.0;
 /// 按钮尺寸
-static const CGFloat kSendButtonSize = 40.0;
+static const CGFloat kSendButtonSize = 44.0;
 /// 水平外边距
 static const CGFloat kBarHMargin = 16.0;
 

@@ -32,6 +32,14 @@ static NSString *PLAirPickDisplayValue(id value, NSDictionary *item) {
 @end
 
 @implementation PLAirPreferenceCell
+- (CGSize)systemLayoutSizeFittingSize:(CGSize)size
+      withHorizontalFittingPriority:(UILayoutPriority)horizontal
+            verticalFittingPriority:(UILayoutPriority)vertical {
+    CGSize fit = [super systemLayoutSizeFittingSize:size withHorizontalFittingPriority:horizontal verticalFittingPriority:vertical];
+    if (vertical < UILayoutPriorityRequired) fit.height = MAX(52.0, fit.height);
+    return fit;
+}
+
 - (void)layoutSubviews {
     UIView *accessory = self.accessoryView;
     if ([accessory isKindOfClass:[UITextField class]] || [accessory isKindOfClass:[DBNumberedSlider class]]) {

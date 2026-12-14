@@ -1416,7 +1416,7 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
         [self.sidebarSourceContainer.topAnchor constraintEqualToAnchor:sourceTitleLabel.bottomAnchor constant:4],
         [self.sidebarSourceContainer.leadingAnchor constraintEqualToAnchor:self.filterSidebarContainer.leadingAnchor constant:8],
         [self.sidebarSourceContainer.trailingAnchor constraintEqualToAnchor:self.filterSidebarContainer.trailingAnchor constant:-8],
-        [self.sidebarSourceContainer.heightAnchor constraintEqualToConstant:32],
+        [self.sidebarSourceContainer.heightAnchor constraintEqualToConstant:44],
 
         // ★ [HIG] 旧自绘约束整体跳过(视图已不创建⇒激活会崩)
     ]];
@@ -1497,7 +1497,9 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
     [self.sidebarResetButton setImage:[UIImage systemImageNamed:@"arrow.counterclockwise"] forState:UIControlStateNormal];
     self.sidebarResetButton.tintColor = [UIColor systemRedColor];
     self.sidebarResetButton.backgroundColor = [UIColor tertiarySystemFillColor];
-    self.sidebarResetButton.layer.cornerRadius = 8;
+    self.sidebarResetButton.layer.cornerRadius = 12;
+    self.sidebarResetButton.titleLabel.adjustsFontSizeToFitWidth = YES;
+    self.sidebarResetButton.titleLabel.minimumScaleFactor = 0.85;
     self.sidebarResetButton.layer.cornerCurve = kCACornerCurveContinuous;   // ★ [CORNER-FIX] 连续圆角(与系统卡片一致)
     self.sidebarResetButton.imageEdgeInsets = UIEdgeInsetsMake(0, -2, 0, 2);
     self.sidebarResetButton.titleEdgeInsets = UIEdgeInsetsMake(0, 2, 0, -2);
@@ -1508,7 +1510,7 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
         [self.sidebarResetButton.topAnchor constraintEqualToAnchor:self.sidebarSortButton.bottomAnchor constant:12],
         [self.sidebarResetButton.leadingAnchor constraintEqualToAnchor:self.filterSidebarContainer.leadingAnchor constant:12],
         [self.sidebarResetButton.trailingAnchor constraintEqualToAnchor:self.filterSidebarContainer.trailingAnchor constant:-12],
-        [self.sidebarResetButton.heightAnchor constraintEqualToConstant:32]
+        [self.sidebarResetButton.heightAnchor constraintEqualToConstant:44]
     ]];
 
     // 底部分隔线

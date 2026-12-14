@@ -88,9 +88,9 @@ static const CGFloat kE1GridGapLandscape   = 12.0;   // 横屏网格 gap(真尺�
 static const CGFloat kE1MarginPortrait     = 14.0;   // 竖屏屏边留白         SPEC §2.3
 static const CGFloat kE1MarginLandscape    = 12.0;   // 横屏屏边留白         SPEC §2.3
 static const CGFloat kE1HeroHeightPortrait = 82.0;   // 竖屏大卡高(行式:40 图标 + 标题/副文/药丸三行)
-static const CGFloat kE1CardHeightPortrait = 126.0;  // 竖屏普通卡高(32 图标/标题/副文/启动键 30)
-static const CGFloat kE1HeroHeightLandscape= 112.0;  // 横屏大卡高(与同行普通卡等高 ⇒ 行内卡片齐平)
-static const CGFloat kE1CardHeightLandscape= 112.0;  // 横屏普通卡高(30 图标/标题/副文/启动键 26)
+static const CGFloat kE1CardHeightPortrait = 148.0;  // 竖屏普通卡高(32 图标/标题/副文/启动键 44)
+static const CGFloat kE1HeroHeightLandscape= 142.0;  // 横屏大卡高(与同行普通卡等高 ⇒ 行内卡片齐平)
+static const CGFloat kE1CardHeightLandscape= 142.0;  // 横屏普通卡高(30 图标/标题/副文/启动键 44)
 static const CGFloat kE1MinCardWidth       = 190.0;  // ★ [UI-ADAPT] 单卡最小可读宽 ⇒ 决定网格列数(2~4)
 
 /// 是否按"深色令牌"取色。un-specified 也按深色 —— 与启动器默认紫蓝背景(深)保持一致。
@@ -1550,7 +1550,7 @@ static const void *kE1InstanceNameKey = &kE1InstanceNameKey;
     CGFloat usable = avail - gap * 2.0;   // 内部小内边距(容器已排除外边距,不能再去一遍)
     if (usable < 1.0) return 2;
     NSInteger cols = (NSInteger)floor((usable + gap) / (kE1MinCardWidth + gap));
-    if (cols < 2) cols = 2;
+    if (cols < 1) cols = 1;
     if (cols > 4) cols = 4;
     return cols;
 }
@@ -1624,16 +1624,16 @@ static const void *kE1InstanceNameKey = &kE1InstanceNameKey;
 
         [self.instancesGearButton.trailingAnchor constraintEqualToAnchor:header.trailingAnchor],
         [self.instancesGearButton.centerYAnchor  constraintEqualToAnchor:header.centerYAnchor],
-        [self.instancesGearButton.widthAnchor    constraintEqualToConstant:40.0],
-        [self.instancesGearButton.heightAnchor   constraintEqualToConstant:40.0],
+        [self.instancesGearButton.widthAnchor    constraintEqualToConstant:44.0],
+        [self.instancesGearButton.heightAnchor   constraintEqualToConstant:44.0],
 
         [self.instancesNewButton.trailingAnchor constraintEqualToAnchor:header.trailingAnchor],
         [self.instancesNewButton.centerYAnchor  constraintEqualToAnchor:header.centerYAnchor],
-        [self.instancesNewButton.heightAnchor   constraintEqualToConstant:30.0],
+        [self.instancesNewButton.heightAnchor   constraintEqualToConstant:44.0],
 
         [self.instancesSortButton.trailingAnchor constraintEqualToAnchor:self.instancesNewButton.leadingAnchor constant:-8.0],
         [self.instancesSortButton.centerYAnchor  constraintEqualToAnchor:header.centerYAnchor],
-        [self.instancesSortButton.heightAnchor   constraintEqualToConstant:30.0],
+        [self.instancesSortButton.heightAnchor   constraintEqualToConstant:44.0],
 
         // 标题不可压到右侧动作区
         [self.instancesTitleLabel.trailingAnchor constraintLessThanOrEqualToAnchor:self.instancesSortButton.leadingAnchor constant:-8.0],
@@ -1743,7 +1743,7 @@ static const void *kE1InstanceNameKey = &kE1InstanceNameKey;
     NSMutableArray<NSDictionary *> *cells = [NSMutableArray array];
     if (heroName) {
         UIView *hero = [self e1HeroCardWithName:heroName profile:profiles[heroName] dark:dark height:heroH];
-        [cells addObject:@{ @"view": hero, @"span": @2, @"h": @(heroH) }];
+        [cells addObject:@{ @"view": hero, @"span": @(MIN(2, cols)), @"h": @(heroH) }];
     }
     for (NSString *n in rest) {
         UIView *c = [self e1CardWithName:n profile:profiles[n] dark:dark height:cardH];
@@ -1972,7 +1972,7 @@ static const void *kE1InstanceNameKey = &kE1InstanceNameKey;
     play.backgroundColor = E1ColorAccent(dark);
     play.tintColor = [UIColor whiteColor];
     [play setImage:[UIImage systemImageNamed:@"play.fill"] forState:UIControlStateNormal];
-    play.layer.cornerRadius = 19.0;
+    play.layer.cornerRadius = 22.0;
     play.layer.cornerCurve = kCACornerCurveContinuous;   // ★ [CORNER-FIX] 连续圆角
     play.layer.masksToBounds = YES;
     objc_setAssociatedObject(play, kE1InstanceNameKey, name, OBJC_ASSOCIATION_COPY_NONATOMIC);
@@ -1994,8 +1994,8 @@ static const void *kE1InstanceNameKey = &kE1InstanceNameKey;
         [play.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-12.0],
         [play.centerYAnchor constraintEqualToAnchor:card.centerYAnchor],
         [play.leadingAnchor constraintGreaterThanOrEqualToAnchor:textCol.trailingAnchor constant:8.0],
-        [play.widthAnchor constraintEqualToConstant:38.0],
-        [play.heightAnchor constraintEqualToConstant:38.0],
+        [play.widthAnchor constraintEqualToConstant:44.0],
+        [play.heightAnchor constraintEqualToConstant:44.0],
     ]];
 
     [self e1AttachSelectionTapTo:card name:name];
@@ -2014,7 +2014,7 @@ static const void *kE1InstanceNameKey = &kE1InstanceNameKey;
     BOOL landscape = ![self e1IsPortraitNow];
     CGFloat iconSize = landscape ? 30.0 : 32.0;
     CGFloat pad = landscape ? 10.0 : 11.0;
-    CGFloat btnH = landscape ? 26.0 : 30.0;
+    CGFloat btnH = 44.0;
     CGFloat titleSize = landscape ? 13.0 : 13.5;
     CGFloat metaSize = landscape ? 10.0 : 10.5;
 

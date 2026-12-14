@@ -248,6 +248,8 @@ void init_logDeviceAndVer(char *argument) {
     //printEntitlementAvailability(@"dynamic-codesigning");
 }
 
+extern void airObserveStartupBytes(const char *bytes, size_t count);
+
 void init_redirectStdio() {
     if (getenv("LOG_TO_CONSOLE") != NULL) {
         NSLog(@"[Pre-init] LOG_TO_CONSOLE is set, not logging to latestlog.txt");
@@ -354,6 +356,7 @@ void init_redirectStdio() {
                     filteredSessionID = true;
                 }
             }
+            airObserveStartupBytes(buf, (size_t)rsize);
             if (canAppendToLog) {
                 // canAppendToLog=YES 时，通过 appendToLog: 同时更新 UI 表格和发送通知
                 [PLLogOutputView appendToLog:@(buf)];

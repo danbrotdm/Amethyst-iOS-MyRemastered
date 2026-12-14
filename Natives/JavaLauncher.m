@@ -1238,6 +1238,62 @@ static void ame99_installAppKitMenuStubs(void) {
           "(iOS has no AppKit; MC 26.3 MacosUtil menu walk no-ops, numberOfItems=0)");
 }
 
+// launchJVM is single-use. Publish immutable launch metadata to the single
+// stdio reader only when the game JVM is about to start.
+static NSString *airGLKey;
+static int airCurrentGL, airAvailableGL;
+static bool airWatchingGL;
+static AirGLProbe airGLProbe;
+static NSTimeInterval airGLDeadline;
+
+static NSString *airGLName(int engine) {
+    return engine == AirMG ? @"MobileGlues" : @"ANGLE";
+}
+
+void airObserveStartupBytes(const char *bytes, size_t count);
+void airObserveStartupBytes(const char *bytes, size_t count) {
+    if (!__atomic_load_n(&airWatchingGL, __ATOMIC_ACQUIRE)) return;
+    if (NSProcessInfo.processInfo.systemUptime > airGLDeadline) {
+        __atomic_store_n(&airWatchingGL, false, __ATOMIC_RELEASE);
+        return;
+    }
+    AirGLResult result = airGLFeed(&airGLProbe, bytes, count);
+    if (result == AirPending) return;
+    __atomic_store_n(&airWatchingGL, false, __ATOMIC_RELEASE);
+    @autoreleasepool {
+        // Never log synchronously into the pipe being drained.
+        NSString *note = nil;
+        if (result == AirBadNative) {
+            note = @"Native library loading failed. Changing the renderer will not fix this error.";
+        } else if (!airCurrentGL) {
+            return;
+        } else {
+            NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+            if (result == AirReady) {
+                [defaults setInteger:airCurrentGL forKey:airGLKey];
+                note = [NSString stringWithFormat:@"%@ presented a frame and built textures; remembered for Auto.", airGLName(airCurrentGL)];
+            } else {
+                int prior = (int)[defaults integerForKey:airGLKey];
+                int failed = airCurrentGL | airFailureMask(prior);
+                int next = airPickGL(AirAngle, 0, failed, airAvailableGL);
+                NSString *why = result == AirBadGUI ? @"GUI shaders and framebuffer failed" : @"Graphics initialization failed";
+                if (next) {
+                    [defaults setInteger:-failed forKey:airGLKey];
+                    note = [NSString stringWithFormat:@"%@ on %@. Restart Air and launch again. Auto will try %@.", why, airGLName(airCurrentGL), airGLName(next)];
+                } else {
+                    // Exhausted: stop switching instead of ping-ponging forever.
+                    [defaults setInteger:-failed forKey:airGLKey];
+                    note = [NSString stringWithFormat:@"%@. No other automatic renderer remains. Check the launch log or choose a renderer manually.", why];
+                }
+            }
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            NSLog(@"[AirRenderer] %@", note);
+            if (result != AirReady) [NMToast showMessage:note];
+        });
+    }
+}
+
 int launchJVM(NSString *accountId, id launchTarget, int width, int height, int minVersion) {
     NSLog(@"[JavaLauncher] Beginning JVM launch");
     // ★ [LAUNCH-PROGRESS] 阶段1/8：准备环境(默认环境/自定义环境变量/崩溃捕获武装…)
@@ -1449,16 +1505,40 @@ int launchJVM(NSString *accountId, id launchTarget, int width, int height, int m
     // Use the actual Minecraft metadata, not the runtime Java version or the
     // mod loader's version. Manual renderer selections remain untouched.
     NSString *rendererPreference = [PLProfiles resolveKeyForCurrentProfile:@"renderer"];
+    if (!rendererPreference.length) rendererPreference = @"auto";
     NSString *effectiveRenderer = rendererPreference;
     if ([launchTarget isKindOfClass:NSDictionary.class]) {
         id versionValue = launchTarget[@"id"];
         id parentValue = launchTarget[@"inheritsFrom"];
         NSString *versionId = [versionValue isKindOfClass:NSString.class] ? versionValue : nil;
         NSString *baseVersionId = [parentValue isKindOfClass:NSString.class] ? parentValue : nil;
-        if (airAutoUsesMobileGlues(rendererPreference.UTF8String, versionId.UTF8String, baseVersionId.UTF8String)) {
-            effectiveRenderer = @ RENDERER_NAME_MOBILEGLUES;
-            NSLog(@"[AirRenderer] Auto selected MobileGlues for Minecraft %@ (base %@; ANGLE compatibility)",
-                  versionId, baseVersionId ?: versionId);
+        NSString *base = baseVersionId.length ? baseVersionId : versionId;
+        if ([rendererPreference isEqualToString:@"auto"] && versionId.length && airClassicGL(base.UTF8String)) {
+            int preferred = airAutoUsesMobileGlues(rendererPreference.UTF8String, versionId.UTF8String, baseVersionId.UTF8String) ? AirMG : AirAngle;
+            NSString *frameworks = [NSBundle.mainBundle.bundlePath stringByAppendingPathComponent:@"Frameworks"];
+            airAvailableGL = 0;
+            if ([fm isReadableFileAtPath:[frameworks stringByAppendingPathComponent:@ RENDERER_NAME_MTL_ANGLE]]) airAvailableGL |= AirAngle;
+            if ([fm isReadableFileAtPath:[frameworks stringByAppendingPathComponent:@ RENDERER_NAME_MOBILEGLUES]]) airAvailableGL |= AirMG;
+            // Encode components separately to avoid collisions between profile names.
+            NSArray *identity = @[[getPrefObject(@"general.game_directory") description] ?: @"",
+                                  [PLProfiles.current selectedProfileName] ?: @"", versionId, base,
+                                  NSProcessInfo.processInfo.operatingSystemVersionString];
+            NSData *data = [NSJSONSerialization dataWithJSONObject:identity options:0 error:nil];
+            airGLKey = [@"Air.AutoGL.v1." stringByAppendingString:[data base64EncodedStringWithOptions:0]];
+            int saved = (int)[NSUserDefaults.standardUserDefaults integerForKey:airGLKey];
+            int failed = airFailureMask(saved);
+            int pick = airPickGL(preferred, saved, failed, airAvailableGL);
+            if (!pick) pick = airPickGL(preferred, 0, 0, airAvailableGL);
+            if (pick) {
+                effectiveRenderer = pick == AirMG ? @ RENDERER_NAME_MOBILEGLUES : @ RENDERER_NAME_MTL_ANGLE;
+                airCurrentGL = pick;
+                NSString *reason = saved == pick ? @"previous successful startup" :
+                    saved == -3 ? @"alternatives exhausted" : failed ? @"retry after graphics failure" :
+                    pick != preferred ? @"preferred library unavailable" : @"version policy";
+                NSLog(@"[AirRenderer] Auto: %@ (base %@) -> %@, %@", versionId, base, airGLName(pick), reason);
+            } else {
+                NSLog(@"[AirRenderer] Neither Auto GL library was found. Keeping launcher fallback.");
+            }
         }
     }
     init_loadMobileGluesConfig(effectiveRenderer);
@@ -2621,6 +2701,10 @@ int launchJVM(NSString *accountId, id launchTarget, int width, int height, int m
     //   (egl_bridge 的 PojavFirstFrameRendered 会把阶段推到「完成」并撤遮罩)。
     AmeLaunchProgressSetStage(AmeLaunchStageWaitingFirstFrame);
 
+    if (!launchJar && [rendererPreference isEqualToString:@"auto"]) {
+        airGLDeadline = NSProcessInfo.processInfo.systemUptime + 180.0;
+        __atomic_store_n(&airWatchingGL, true, __ATOMIC_RELEASE);
+    }
     return pJLI_Launch(++margc, margv,
                    0, NULL, // sizeof(const_jargs) / sizeof(char *), const_jargs,
                    0, NULL, // sizeof(const_appclasspath) / sizeof(char *), const_appclasspath,

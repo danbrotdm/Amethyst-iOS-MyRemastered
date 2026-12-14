@@ -41,6 +41,7 @@
 #import "NMToast.h"
 #import "PLAirMemoryPolicy.h"
 #import "PLAirRendererPolicy.h"
+#import "config.h"
 
 #define fm NSFileManager.defaultManager
 
@@ -1525,10 +1526,25 @@ int launchJVM(NSString *accountId, id launchTarget, int width, int height, int m
                                   NSProcessInfo.processInfo.operatingSystemVersionString];
             NSData *data = [NSJSONSerialization dataWithJSONObject:identity options:0 error:nil];
             airGLKey = [@"Air.AutoGL.v1." stringByAppendingString:[data base64EncodedStringWithOptions:0]];
-            int saved = (int)[NSUserDefaults.standardUserDefaults integerForKey:airGLKey];
+            // Keep one entry per profile/version, not a growing set of keys per build.
+            NSUserDefaults *history = NSUserDefaults.standardUserDefaults;
+            NSString *stamp = [airGLKey stringByAppendingString:@".build"];
+            NSString *build = [NSString stringWithFormat:@"%s:%@", CONFIG_COMMIT,
+                               NSBundle.mainBundle.infoDictionary[@"CFBundleVersion"] ?: @""];
+            if (![[history stringForKey:stamp] isEqualToString:build]) {
+                [history removeObjectForKey:airGLKey];
+                [history setObject:build forKey:stamp];
+            }
+            int saved = (int)[history integerForKey:airGLKey];
             int failed = airFailureMask(saved);
             int pick = airPickGL(preferred, saved, failed, airAvailableGL);
-            if (!pick) pick = airPickGL(preferred, 0, 0, airAvailableGL);
+            if (!pick && airAvailableGL) {
+                // Both failed: allow another attempt with the version default, but
+                // never tell the player an untested fallback is still available.
+                pick = airPickGL(preferred, 0, 0, airAvailableGL);
+                NSString *notice = [NSString stringWithFormat:@"No untried renderer remains. Retrying %@. You can override Auto in Video settings.", airGLName(pick)];
+                dispatch_async(dispatch_get_main_queue(), ^{ [NMToast showMessage:notice]; });
+            }
             if (pick) {
                 effectiveRenderer = pick == AirMG ? @ RENDERER_NAME_MOBILEGLUES : @ RENDERER_NAME_MTL_ANGLE;
                 airCurrentGL = pick;
@@ -2218,6 +2234,14 @@ int launchJVM(NSString *accountId, id launchTarget, int width, int height, int m
     }
   
     NSString *librariesPath = [NSString stringWithFormat:@"%@/libs", NSBundle.mainBundle.bundlePath];
+    if (!launchJar && [launchTarget isKindOfClass:NSDictionary.class]) {
+        NSString *parent = [launchTarget[@"inheritsFrom"] description];
+        NSString *gameVersion = parent.length ? parent : [launchTarget[@"id"] description];
+        if ([gameVersion isEqualToString:@"26.4"] || [gameVersion hasPrefix:@"26.4."] ||
+            [gameVersion hasPrefix:@"26.4-"]) {
+            PUSH_MARGV_LITERAL("-Dair.ios.skipDesktopMenu=true");
+        }
+    }
     PUSH_MARGV_FORMAT(@"-javaagent:%@/patchjna_agent.jar=", librariesPath);
     // [Metallum agent] 原生 Metal 后端（26.2 / 26.3）：
     //   * jar 由 JavaApp/libs/others/ 随包落在 app/libs/（见根 Makefile 的 payload 目标），

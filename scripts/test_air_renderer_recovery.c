@@ -44,6 +44,9 @@ int main(void) {
     assert(FEED("java.lang.IllegalStateException: Failed to initialize GLFW\n")==AirBadContext);
     p=(AirGLProbe){0};
     assert(FEED("java.lang.OutOfMemoryError\n[ForceClose] exit(0)\n")==AirPending);
+    assert(FEED("[Server thread/INFO]: GLFW error 65543 OpenGL\n")==AirPending);
+    assert(FEED("GLFW error 65543: OpenGL profile unavailable\n")==AirBadContext);
+    p=(AirGLProbe){0};
     char giant[8192]; memset(giant,'a',sizeof giant);
     assert(airGLFeed(&p,giant,sizeof giant)==AirPending);
     assert(FEED(GUI FBO FBO FBO)==AirPending);

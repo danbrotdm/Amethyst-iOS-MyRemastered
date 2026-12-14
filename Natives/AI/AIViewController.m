@@ -266,6 +266,8 @@ static const NSTimeInterval kUIThrottleInterval = 0.2;
     self.emptyTitle.textColor = [UIColor labelColor];
     self.emptyTitle.textAlignment = NSTextAlignmentCenter;
     self.emptyTitle.numberOfLines = 0;
+    self.emptyTitle.adjustsFontForContentSizeCategory = YES;
+    self.emptyTitle.font = [UIFontMetrics.defaultMetrics scaledFontForFont:self.emptyTitle.font];
     [self.emptyStateView addSubview:self.emptyTitle];
 
     self.emptySubtitle = [[UILabel alloc] init];
@@ -274,6 +276,8 @@ static const NSTimeInterval kUIThrottleInterval = 0.2;
     self.emptySubtitle.textColor = [UIColor secondaryLabelColor];
     self.emptySubtitle.textAlignment = NSTextAlignmentCenter;
     self.emptySubtitle.numberOfLines = 0;
+    self.emptySubtitle.adjustsFontForContentSizeCategory = YES;
+    self.emptySubtitle.font = [UIFontMetrics.defaultMetrics scaledFontForFont:self.emptySubtitle.font];
     [self.emptyStateView addSubview:self.emptySubtitle];
 
     self.configureButton = [UIButton buttonWithType:UIButtonTypeSystem];
@@ -332,8 +336,9 @@ static const NSTimeInterval kUIThrottleInterval = 0.2;
     NSDictionary *userInfo = notification.userInfo;
     CGRect keyboardFrame = [userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue];
     CGRect converted = [self.view convertRect:keyboardFrame fromView:nil];
-    CGFloat overlap = self.view.bounds.size.height - converted.origin.y;
-    if (overlap < 0) overlap = 0;
+    CGRect covered = CGRectIntersection(self.view.bounds, converted);
+    CGFloat overlap = !CGRectIsNull(covered) && CGRectGetMaxY(covered) >= CGRectGetMaxY(self.view.bounds) - 1
+        ? CGRectGetHeight(covered) : 0;
     self.inputBarBottomConstraint.constant = -overlap;
     self.inputBar.bottomInset = overlap > 0 ? 0 : self.view.safeAreaInsets.bottom;
     // 输入框底部锚定 view.bottomAnchor，键盘弹起时底部安全区消失，直接抬升即可

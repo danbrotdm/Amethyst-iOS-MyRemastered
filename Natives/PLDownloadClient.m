@@ -713,7 +713,10 @@ expectedTotalBytes:(int64_t)expectedTotalBytes {
         (unsigned long)PLDownloadMaxRetryPerCandidate, error.localizedDescription);
 
     // 4. 决策：同候选退避重试 → 下一候选 → 聚合失败
-    if (op.retryCount < PLDownloadMaxRetryPerCandidate) {
+    // Skip repeated requests to a permanently failing candidate, not its mirrors.
+    NSInteger status = [error.userInfo[@"AirHTTPStatus"] integerValue];
+    BOOL permanent = status >= 400 && status < 500 && status != 408 && status != 425 && status != 429;
+    if (!permanent && op.retryCount < PLDownloadMaxRetryPerCandidate) {
         op.retryCount++;
         // 指数退避：1s / 2s / 4s
         NSTimeInterval delay = PLDownloadRetryDelayBase * (1 << (op.retryCount - 1));
@@ -808,10 +811,11 @@ didFinishDownloadingToURL:(NSURL *)location {
             statusCode = ((NSHTTPURLResponse *)downloadTask.response).statusCode;
         }
         if (statusCode > 0 && (statusCode < 200 || statusCode >= 300)) {
-            op.pendingDownloadError = PLDownloadErrorMake(PLDownloadClientErrorCodeNetworkFailure,
-                [NSString stringWithFormat:@"HTTP %ld（%@）", (long)statusCode,
-                    op.request.candidateURLs[op.urlIndex].absoluteString],
-                nil);
+            NSString *host = op.request.candidateURLs[op.urlIndex].host ?: @"download server";
+            NSString *message = [NSString stringWithFormat:@"HTTP %ld (%@)", (long)statusCode, host];
+            op.pendingDownloadError = [NSError errorWithDomain:PLDownloadClientErrorDomain
+                code:PLDownloadClientErrorCodeNetworkFailure
+                userInfo:@{NSLocalizedDescriptionKey: message, @"AirHTTPStatus": @(statusCode)}];
             op.pendingPartPath = nil;
             return; // 不移动文件，让系统清理 location
         }

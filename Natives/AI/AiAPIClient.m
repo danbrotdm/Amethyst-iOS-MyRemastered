@@ -23,6 +23,7 @@ static const NSTimeInterval kChunkThrottleInterval = 0.2;
 @property (nonatomic, assign) BOOL streamDone;
 @property (nonatomic, assign) BOOL receivedToolCalls;
 @property (nonatomic, assign) NSInteger statusCode;
+@property (nonatomic, strong, nullable) NSError *streamFailure;
 @end
 
 @implementation AiAPIClient
@@ -67,15 +68,17 @@ static const NSTimeInterval kChunkThrottleInterval = 0.2;
     self.streamDone = NO;
     self.receivedToolCalls = NO;
     self.statusCode = 0;
+    self.streamFailure = nil;
 
-    // 构造 URL：baseURL 末尾不是 / 则补 /，再拼 chat/completions
-    NSString *base = provider.baseURL;
-    if (![base hasSuffix:@"/"]) {
-        base = [base stringByAppendingString:@"/"];
-    }
-    NSString *urlString = [base stringByAppendingString:@"chat/completions"];
-    NSURL *url = [NSURL URLWithString:urlString];
-    if (!url) {
+    NSString *base = [provider.baseURL stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    NSURLComponents *parts = [NSURLComponents componentsWithString:base];
+    NSString *path = parts.percentEncodedPath ?: @"";
+    while ([path hasSuffix:@"/"]) path = [path substringToIndex:path.length - 1];
+    if (![path hasSuffix:@"/chat/completions"]) path = [path stringByAppendingString:@"/chat/completions"];
+    parts.percentEncodedPath = path;
+    NSURL *url = parts.URL;
+    if (!url.host.length || ![@[@"https", @"http"] containsObject:url.scheme.lowercaseString] ||
+        url.user.length || url.password.length || url.fragment.length) {
         NSError *err = [NSError errorWithDomain:@"AiAPIClient" code:101
                                         userInfo:@{NSLocalizedDescriptionKey: @"Invalid API address."}];
         if (onComplete) {
@@ -237,8 +240,7 @@ static const NSTimeInterval kChunkThrottleInterval = 0.2;
     // 每次处理缓冲里完整的一行
     NSInteger consumed = 0;
     NSRange range;
-    BOOL done = NO;
-    while (!done) {
+    while (!self.streamDone) {
         range = [self.streamBuffer rangeOfString:@"\n"];
         if (range.location == NSNotFound) break;
         NSString *line = [self.streamBuffer substringToIndex:range.location];
@@ -280,6 +282,15 @@ static const NSTimeInterval kChunkThrottleInterval = 0.2;
     NSDictionary *json = [NSJSONSerialization JSONObjectWithData:jsonData options:0 error:&error];
     if (error || ![json isKindOfClass:[NSDictionary class]]) return;
 
+    id problem = json[@"error"];
+    if (problem && problem != NSNull.null) {
+        id reason = [problem isKindOfClass:NSDictionary.class] ? problem[@"message"] : problem;
+        NSString *message = [reason isKindOfClass:NSString.class] && [reason length] ? reason : @"The provider interrupted the reply.";
+        self.streamFailure = [NSError errorWithDomain:@"AiAPIClient" code:103
+            userInfo:@{NSLocalizedDescriptionKey: message}];
+        self.streamDone = YES;
+        return;
+    }
     NSArray *choices = json[@"choices"];
     if (![choices isKindOfClass:[NSArray class]] || choices.count == 0) return;
     NSDictionary *choice = choices[0];
@@ -374,6 +385,12 @@ static const NSTimeInterval kChunkThrottleInterval = 0.2;
     // 改为字节级缓冲：只解码以 \n 结尾的完整字节串，跨块的多字节字符保留到后续拼齐。
     [self.streamData appendData:data];
     [self processBufferedStreamData];
+    if (self.streamData.length > 4 * 1024 * 1024) {
+        self.streamFailure = [NSError errorWithDomain:@"AiAPIClient" code:104
+            userInfo:@{NSLocalizedDescriptionKey: @"The provider sent an oversized response line."}];
+        self.streamDone = YES;
+        [self.currentTask cancel];
+    }
 }
 
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error {
@@ -404,6 +421,7 @@ static const NSTimeInterval kChunkThrottleInterval = 0.2;
     // Queue the final text before completion, even when [DONE] arrived first.
     [self flushPendingDelta];
     self.streamDone = YES;
+    if (self.streamFailure) failure = self.streamFailure;
     if (!failure && !self.fullResponseText.length && !self.receivedToolCalls) {
         failure = [NSError errorWithDomain:@"AiAPIClient" code:102
                                   userInfo:@{NSLocalizedDescriptionKey: @"No readable reply. Check the provider URL, model and chat API compatibility."}];

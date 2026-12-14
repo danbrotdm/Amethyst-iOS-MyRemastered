@@ -78,7 +78,8 @@ typedef struct {
 
 typedef enum { AirPending, AirReady, AirBadGUI, AirBadContext, AirBadNative } AirGLResult;
 static inline AirGLResult airGLLine(AirGLProbe *p, const char *line) {
-    if (strstr(line, "[CHAT]") || strstr(line, "[STDOUT]")) return AirPending;
+    if (strstr(line, "[CHAT]") || strstr(line, "[STDOUT]") ||
+        strstr(line, "[Server thread/")) return AirPending;
     if (strstr(line, "java.lang.UnsatisfiedLinkError:") &&
         (strstr(line, "libjcocoa") || strstr(line, "/jna/"))) return AirBadNative;
     if (strstr(line, "[egl_bridge] First frame rendered,") ||
@@ -94,7 +95,8 @@ static inline AirGLResult airGLLine(AirGLProbe *p, const char *line) {
         if (strstr(line, "Created:") && (strstr(line, "atlas") || strstr(line, "textures/blocks")))
             p->atlas = true;
     }
-    if (strstr(line, "Failed to create window:") && strstr(line, "GLFW error 65543"))
+    if (strstr(line, "GLFW error 65543") &&
+        (strstr(line, "Failed to create window") || strstr(line, "OpenGL")))
         return AirBadContext;
     if (strstr(line, "java.lang.IllegalStateException: Failed to initialize GLFW"))
         return AirBadContext;

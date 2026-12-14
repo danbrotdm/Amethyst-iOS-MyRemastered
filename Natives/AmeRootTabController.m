@@ -234,9 +234,26 @@ static UIViewController *AmeWrapInNav(UIViewController *vc) {
 @property(nonatomic, strong) UIView *rail;
 @property(nonatomic, strong) UIView *center;
 @property(nonatomic, strong) UIView *centerBacking;
+@property(nonatomic, strong) UIView *railBacking;
+@property(nonatomic, strong) UIView *panelBacking;
 @property(nonatomic, strong) UIView *panelContainer;
 @property(nonatomic, copy) NSArray<UIButton *> *railButtons;
 @end
+
+// The glass rim may disable clipping on its host to render a shadow.
+// Keep that host separate from the permanent rounded content boundary.
+static UIView *PLAirInstallGlassBacking(UIView *container) {
+    UIView *backing = [[UIView alloc] initWithFrame:container.bounds];
+    backing.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    backing.userInteractionEnabled = NO;
+    for (UIView *surface in @[container, backing]) {
+        surface.layer.cornerRadius = 22;
+        surface.layer.cornerCurve = kCACornerCurveContinuous;
+        surface.clipsToBounds = YES;
+    }
+    [container insertSubview:backing atIndex:0];
+    return backing;
+}
 
 @implementation PLAirRefinedController
 
@@ -264,16 +281,10 @@ static UIViewController *AmeWrapInNav(UIViewController *vc) {
 
     self.rail = [[UIView alloc] initWithFrame:CGRectZero];
     self.center = [[UIView alloc] initWithFrame:self.view.bounds];
-    self.centerBacking = [[UIView alloc] initWithFrame:self.center.bounds];
-    self.centerBacking.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    self.centerBacking.userInteractionEnabled = NO;
-    [self.center addSubview:self.centerBacking];
     self.panelContainer = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 170, 360)];
-    for (UIView *card in @[self.rail, self.centerBacking, self.panelContainer]) {
-        card.layer.cornerRadius = 14;
-        card.layer.cornerCurve = kCACornerCurveContinuous;
-        card.clipsToBounds = YES;
-    }
+    self.railBacking = PLAirInstallGlassBacking(self.rail);
+    self.centerBacking = PLAirInstallGlassBacking(self.center);
+    self.panelBacking = PLAirInstallGlassBacking(self.panelContainer);
     self.rail.hidden = YES;
     self.centerBacking.hidden = YES;
     self.panelContainer.hidden = YES;
@@ -307,7 +318,8 @@ static UIViewController *AmeWrapInNav(UIViewController *vc) {
         [button setImage:[UIImage systemImageNamed:icons[i] withConfiguration:symbol] forState:UIControlStateNormal];
         UINavigationController *nav = (UINavigationController *)self.tabs.viewControllers[i];
         button.accessibilityLabel = nav.viewControllers.firstObject.tabBarItem.title ?: nav.tabBarItem.title;
-        button.layer.cornerRadius = 10;
+        button.layer.cornerRadius = 14;
+        button.clipsToBounds = YES;
         button.layer.cornerCurve = kCACornerCurveContinuous;
         [button addTarget:self action:@selector(railTapped:) forControlEvents:UIControlEventTouchUpInside];
         [self.rail addSubview:button];
@@ -324,7 +336,7 @@ static UIViewController *AmeWrapInNav(UIViewController *vc) {
 
 - (void)refreshCardAppearance {
     if (!self.isViewLoaded) return;
-    for (UIView *card in @[self.rail, self.centerBacking, self.panelContainer]) {
+    for (UIView *card in @[self.railBacking, self.centerBacking, self.panelBacking]) {
         [[BackgroundManager sharedManager] applyEffectToView:card];
     }
     [self refreshRailSelection];
@@ -397,8 +409,6 @@ static UIViewController *AmeWrapInNav(UIViewController *vc) {
         self.rail.hidden = YES;
         self.panelContainer.hidden = YES;
         self.centerBacking.hidden = YES;
-        self.center.layer.cornerRadius = 0;
-        self.center.clipsToBounds = NO;
         self.center.frame = b;
         if (changed) [self.tabs setRefinedLayoutActive:NO];
         return;
@@ -418,9 +428,6 @@ static UIViewController *AmeWrapInNav(UIViewController *vc) {
     if (changed) {
         self.rail.hidden = NO;
         self.centerBacking.hidden = NO;
-        self.center.layer.cornerRadius = 14;
-        self.center.layer.cornerCurve = kCACornerCurveContinuous;
-        self.center.clipsToBounds = YES;
         [self.tabs setRefinedLayoutActive:YES];
     }
     self.tabs.refinedLaunchPanelVisible = g.showPanel;

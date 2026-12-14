@@ -62,4 +62,15 @@ assert 'self.tabs.selectedIndex == 0' in shell
 assert 'configurationWithPointSize:18' in shell
 assert 'self.refinedLauncherPanel ? self.executeJarBtn.topAnchor' in panel
 assert 'self.refinedLauncherPanel ? self.manageVersionBtn.topAnchor' in panel
+# The material may unmask its host; it must not own the content clip.
+for container in ("rail", "center", "panelContainer"):
+    assert f"PLAirInstallGlassBacking(self.{container})" in shell
+assert "@[self.railBacking, self.centerBacking, self.panelBacking]" in shell
+assert "surface.layer.cornerCurve = kCACornerCurveContinuous" in shell
+assert "surface.clipsToBounds = YES" in shell
+assert "self.center.layer.cornerRadius = 0" not in shell
+assert "self.center.clipsToBounds = NO" not in shell
+background = src("BackgroundManager.m")
+assert "blurView.layer.cornerCurve = view.layer.cornerCurve" in background
+assert "blurView.layer.maskedCorners = view.layer.maskedCorners" in background
 print("Refined containment, state, safe area and touch sizing source guards passed")

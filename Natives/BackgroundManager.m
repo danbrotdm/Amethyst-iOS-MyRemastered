@@ -810,6 +810,7 @@ static BOOL gAmeGlassRimApplyScheduled = NO;
             // ★ [ROUND-ROW] 选项行改圆角(设置页/实例子目录的选项)
             CGFloat rowRadius = 12.0;
             blurView.layer.cornerRadius = rowRadius;
+            blurView.layer.cornerCurve = kCACornerCurveContinuous;
             blurView.layer.masksToBounds = YES;
             cell.layer.cornerRadius = rowRadius;
             cell.layer.cornerCurve = kCACornerCurveContinuous;   // ★ [CORNER-FIX] 连续圆角(与系统卡片一致)
@@ -1101,6 +1102,8 @@ static BOOL gAmeGlassRimApplyScheduled = NO;
         blurView.frame = view.bounds;
         blurView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         blurView.layer.cornerRadius = view.layer.cornerRadius;
+        blurView.layer.cornerCurve = view.layer.cornerCurve;
+        blurView.layer.maskedCorners = view.layer.maskedCorners;
         blurView.layer.masksToBounds = YES;
 
         // 参照 ZL2 双层透明度控制：

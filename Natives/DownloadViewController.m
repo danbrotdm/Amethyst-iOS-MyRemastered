@@ -666,6 +666,8 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
 
 @end
 
+static void *AirCatalogProgressContext = &AirCatalogProgressContext;
+
 @implementation DownloadViewController
 
 - (void)dealloc {
@@ -3225,13 +3227,15 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
 #pragma mark - Loader Selection (push 到中间内容区)
 
 - (void)showLoaderSelectionForVersion:(NSDictionary *)version {
+    if (self.navigationController.topViewController != self) return;
     ModLoaderInstallViewController *loaderVC = [[ModLoaderInstallViewController alloc] init];
     loaderVC.gameVersion = version[@"id"];
+    __weak ModLoaderInstallViewController *weakLoader = loaderVC;
 
     __weak typeof(self) weakSelf = self;
     loaderVC.completion = ^(NSString *loaderType, BOOL installFabricAPI, BOOL installOptiFine, NSString *loaderVersion) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
-        if (!strongSelf) return;
+        if (!strongSelf || !weakLoader || strongSelf.navigationController.topViewController != weakLoader) return;
 
         // 修复"前一个页面没有及时消失"：
         // 之前用 popViewControllerAnimated:YES + dispatch_async(main_queue) 立即执行 proceedWithVersion:，
@@ -3255,7 +3259,7 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
 
     loaderVC.cancelled = ^{
         __strong typeof(weakSelf) strongSelf = weakSelf;
-        if (strongSelf) {
+        if (strongSelf && weakLoader && strongSelf.navigationController.topViewController == weakLoader) {
             [strongSelf.navigationController popViewControllerAnimated:YES];
         }
     };
@@ -3267,6 +3271,10 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
 #pragma mark - Installation
 
 - (void)proceedWithVersion:(NSDictionary *)version loaderType:(NSString *)loaderType installFabricAPI:(BOOL)installFabricAPI installOptiFine:(BOOL)installOptiFine loaderVersion:(NSString *)loaderVersion {
+    if (self.vanillaPreinstallCompletion || self.vanillaPreinstallTask || self.downloadTask) {
+        [self showError:localize(@"An installation is already running. Please wait or cancel it in Downloads.", nil)];
+        return;
+    }
     NSString *versionId = version[@"id"];
 
     if ([loaderType isEqualToString:@"vanilla"]) {
@@ -3464,6 +3472,10 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
 /// 注：client.jar 由 Java 端启动时按需下载，此处不检查；MinecraftResourceDownloadTask
 /// 下载时会对已存在且 SHA1 正确的文件跳过，因此重复调用安全。
 - (void)ensureVanillaInstalled:(NSDictionary *)version completion:(void (^)(BOOL success))completion {
+    if (self.vanillaPreinstallCompletion || self.vanillaPreinstallTask) {
+        if (completion) completion(NO);
+        return;
+    }
     if (![version isKindOfClass:[NSDictionary class]]) {
         if (completion) completion(NO);
         return;
@@ -3574,8 +3586,10 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
                 while ([deadline timeIntervalSinceNow] > 0) {
                     NSProgress *p = waitTask.progress;
                     if (p.cancelled) break;
-                    if (p && p.finished) {
-                        succeeded = YES;
+                    DownloadTaskItem *item = waitTask.currentDownloadTaskItem;
+                    if (item && (item.state == DownloadTaskStateCompleted ||
+                                 item.state == DownloadTaskStateFailed || item.state == DownloadTaskStateCancelled)) {
+                        succeeded = item.state == DownloadTaskStateCompleted;
                         break;
                     }
                     [NSThread sleepForTimeInterval:0.5];
@@ -3597,6 +3611,10 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
 #pragma mark - Vanilla Installation
 
 - (void)downloadVanillaVersion:(NSDictionary *)version {
+    if (self.downloadTask) {
+        [self showError:localize(@"An installation is already running. Please wait or cancel it in Downloads.", nil)];
+        return;
+    }
     if (![self isNetworkAvailable]) {
         [self showError:localize(@"i18n_str_199", nil)];
         return;
@@ -3680,7 +3698,7 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
             [self.downloadTask.progress addObserver:self
                                          forKeyPath:@"fractionCompleted"
                                             options:NSKeyValueObservingOptionInitial
-                                            context:(void *)@"DownloadProgressContext"];
+                                            context:AirCatalogProgressContext];
             self.isObservingProgress = YES;
         });
     });
@@ -6145,12 +6163,8 @@ static NSString *PLSha1FromPrimaryFile(NSDictionary *primaryFile) {
 }
 
 - (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary *)change context:(void *)context {
-    // 原版前置安装进度（独立 context，避免与主下载流程冲突）
-    if ([(__bridge NSString *)context isEqualToString:@"VanillaPreinstallContext"]) {
-        [self handleVanillaPreinstallProgress];
-        return;
-    }
-    if (![(__bridge NSString *)context isEqualToString:@"DownloadProgressContext"]) {
+    // NSKeyValueObserving contexts are opaque pointers, not Objective-C objects.
+    if (context != AirCatalogProgressContext) {
         [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
         return;
     }

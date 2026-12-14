@@ -6,6 +6,7 @@
 #import "LauncherSplitViewController.h"
 #import "PLLogOutputView.h"
 #import "SurfaceViewController.h"
+#import "JavaGUIViewController.h"
 
 #include <objc/runtime.h>
 #include "ios_uikit_bridge.h"
@@ -281,9 +282,14 @@ void UIKit_returnToSplitView() {
         AmeGameLandscapeLockExit();
         UIWindow *window = UIWindow.mainWindow;
 
-        // Return from JavaGUIViewController
-        if ([window.rootViewController isKindOfClass:LauncherSplitViewController.class]) {
-            [currentVC() dismissViewControllerAnimated:YES completion:nil];
+        // A JAR installer is presented above the launcher, not a replacement game root.
+        // Preserve whichever launcher layout is active (refined, tabs, cards or split).
+        if (![window.rootViewController isKindOfClass:SurfaceViewController.class]) {
+            UIViewController *visible = currentVC();
+            if ([visible isKindOfClass:JavaGUIViewController.class] ||
+                [window.rootViewController isKindOfClass:LauncherSplitViewController.class]) {
+                [visible dismissViewControllerAnimated:YES completion:nil];
+            }
             // ★ [GAME-LANDSCAPE] 这条路径不换根 ⇒ 这里补一次（幂等）确保解锁 + 主动转回。
             AmeGameLandscapeLockExit();
             return;

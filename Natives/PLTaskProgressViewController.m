@@ -1249,17 +1249,19 @@ static __weak PLTaskProgressViewController *PLTaskProgressActiveInstance = nil;
     if (task.state != DownloadTaskStateCompleted) return;
     if (!self.autoDismissOnCompletion || self.autoDismissScheduled) return;
     self.autoDismissScheduled = YES;
+    NSString *scheduledTaskId = [self.taskId copy];
 
     __weak typeof(self) weakSelf = self;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kPLTaskProgressAutoDismissDelay * NSEC_PER_SEC)),
                    dispatch_get_main_queue(), ^{
         __strong typeof(weakSelf) strongSelf = weakSelf;
-        if (!strongSelf) return;
+        if (!strongSelf || ![strongSelf.taskId isEqualToString:scheduledTaskId]) return;
         // 仅当页面仍在展示，且任务仍处于完成态（或已被移除）时自动最小化；
         // 若期间已切换到其他任务则不关闭
         DownloadTaskItem *latest = [[DownloadTaskManager sharedManager] taskWithId:strongSelf.taskId];
         BOOL stillCompleted = (!latest || latest.state == DownloadTaskStateCompleted);
-        if (stillCompleted && strongSelf.view.window != nil) {
+        if (stillCompleted && strongSelf.view.window != nil &&
+            !strongSelf.presentedViewController && !strongSelf.isBeingDismissed) {
             [strongSelf dismissViewControllerAnimated:YES completion:nil];
         }
     });

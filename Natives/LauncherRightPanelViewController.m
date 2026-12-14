@@ -19,10 +19,12 @@
 #import "ios_uikit_bridge.h"
 #import "utils.h"
 #import "AvatarManager.h"
+#import "IconLoader.h"
 #import "ImageCropperViewController.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
-#include <sys/time.h>
+#import "UIKit+hook.h"
+#include <math.h>
 
 // ★ [NORIGHT] 右栏卡片下线:下面三个通知是「新 UI 入口 ⇄ 右栏原实现」的唯一接线。
 //   新 UI 只 post 动作名;右栏在 norightHandleAction: 里调用**自己原来的方法**,零复制逻辑。
@@ -33,8 +35,6 @@ NSString * const AmeRightPanelRequestStateNotification = @"AmeRightPanelRequestS
 // 添加 C 函数声明 - 这些函数在 LauncherPreferences.m 或其他地方定义
 extern void setPrefString(NSString *key, NSString *value);
 extern void setPrefInt(NSString *key, NSInteger value);
-
-static void *ProgressObserverContext = &ProgressObserverContext;
 
 @interface LauncherRightPanelViewController () <UIDocumentPickerDelegate, UIImagePickerControllerDelegate, UINavigationControllerDelegate>
 
@@ -73,6 +73,13 @@ static void *ProgressObserverContext = &ProgressObserverContext;
 
 // 下载相关属性
 @property(nonatomic, strong) MinecraftResourceDownloadTask *task;
+@property(nonatomic, assign) BOOL launchPreparing;
+@property(nonatomic, assign) BOOL launchDownloadVerified;
+@property(nonatomic, assign) BOOL launchHandoffPending;
+@property(nonatomic, copy) NSString *launchProfileName;
+@property(nonatomic, copy) NSString *launchVersionId;
+@property(nonatomic, copy) NSString *launchAccountId;
+@property(nonatomic, copy) NSString *launchGameDirectory;
 @property(nonatomic, strong) UIProgressView *progressView;
 @property(nonatomic, strong) UILabel *progressLabel;
 
@@ -116,7 +123,7 @@ static void *ProgressObserverContext = &ProgressObserverContext;
 
     [self setupUI];
     if (self.refinedLauncherPanel) {
-        [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(norightBroadcastState)
+        [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(refreshAfterForeground)
             name:UIApplicationDidBecomeActiveNotification object:nil];
     }
     [self updateAccountInfo];
@@ -189,6 +196,9 @@ static void *ProgressObserverContext = &ProgressObserverContext;
 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
+    if (self.launchHandoffPending && !AmeGameLandscapeLockActive()) {
+        [self resetLaunchAttempt];
+    }
     [self updateAccountInfo];
     [self updateVersionInfo];
     [self updateLaunchButtonState];
@@ -206,14 +216,7 @@ static void *ProgressObserverContext = &ProgressObserverContext;
 
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
-    // 关键修复（UI 累积异常）：KVO 兜底移除，防止 task 仍在进行中时 VC 被释放导致野指针。
-    if (self.task && self.task.progress) {
-        @try {
-            [self.task.progress removeObserver:self
-                                    forKeyPath:@"fractionCompleted"
-                                       context:ProgressObserverContext];
-        } @catch (NSException *e) {}
-    }
+
 }
 
 #pragma mark - UI Setup
@@ -737,6 +740,8 @@ static void *ProgressObserverContext = &ProgressObserverContext;
 /// DownloadTasksViewController 仅保留为手动打开（通过下载中心按钮）。
 - (void)handleDownloadTaskUpdate:(NSNotification *)notification {
     dispatch_async(dispatch_get_main_queue(), ^{
+        [self updateLaunchDownloadForItem:notification.userInfo[DownloadTaskManagerTaskKey]];
+        [self updateLaunchButtonState];
         [self updateDownloadCenterButton];
     });
 }
@@ -745,6 +750,8 @@ static void *ProgressObserverContext = &ProgressObserverContext;
 /// 当任务完成时更新按钮状态；如果所有任务都已完成，延迟隐藏下载中心按钮
 - (void)handleDownloadTaskCompleted:(NSNotification *)notification {
     dispatch_async(dispatch_get_main_queue(), ^{
+        [self updateLaunchDownloadForItem:notification.userInfo[DownloadTaskManagerTaskKey]];
+        [self updateLaunchButtonState];
         [self updateDownloadCenterButton];
     });
 }
@@ -1103,6 +1110,7 @@ static void *ProgressObserverContext = &ProgressObserverContext;
 }
 
 - (void)executeJar {
+    if (self.launchPreparing || self.task || ![self ownedLauncherWindow]) return;
     // 执行JAR功能 - 打开文件选择器选择JAR文件
     // 使用 asCopy:YES 保证文件被复制到应用沙盒，避免安全作用域 URL 导致 UZKArchive 读取失败
     UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc]
@@ -1125,6 +1133,7 @@ static void *ProgressObserverContext = &ProgressObserverContext;
 }
 
 - (void)enterModInstallerWithPath:(NSString *)path hitEnterAfterWindowShown:(BOOL)hitEnter {
+    if (self.launchPreparing || self.task || ![self ownedLauncherWindow]) return;
     // 关键修复（二次执行 jar 卡死）：iOS 进程内 JVM 只能创建一次
     // （gJVMUsedInProcess，第二次 JLI_Launch 会崩溃）。首次执行 jar 已在本进程
     // 创建过 JVM，再次进入 JavaGUIViewController 会黑屏卡死。因此在此处提前拦截，
@@ -1229,6 +1238,8 @@ static void *ProgressObserverContext = &ProgressObserverContext;
         if (taskId) {
             [PLTaskProgressViewController presentForTaskId:taskId];
         }
+    } else if (self.launchPreparing) {
+        return;
     } else if ([[DownloadTaskManager sharedManager] hasActiveTasks]) {
         // 下载中仍允许启动游戏（不再硬阻断），仅提示用户有进行中的下载。
         // 原实现在此处 return 导致"开了下载球后任意下载未完成就永远无法启动游戏"，
@@ -1240,7 +1251,26 @@ static void *ProgressObserverContext = &ProgressObserverContext;
     }
 }
 
+- (UIWindow *)ownedLauncherWindow {
+    UIWindow *window = self.viewIfLoaded.window ?: UIWindow.mainWindow;
+    UIViewController *owner = self;
+    while (owner.parentViewController) owner = owner.parentViewController;
+    return window && window.rootViewController == owner ? window : nil;
+}
+
+- (BOOL)launchSelectionIsCurrent {
+    NSString *accountId = [BaseAuthenticator.current.authData[@"accountId"] description];
+    const char *gameDir = getenv("POJAV_GAME_DIR");
+    NSString *directory = gameDir ? @(gameDir) : nil;
+    NSString *profile = PLProfiles.current.selectedProfileName;
+    return BaseAuthenticator.current && [profile isEqualToString:self.launchProfileName]
+        && [PLProfiles.current.profiles[profile][@"lastVersionId"] isEqual:self.launchVersionId]
+        && (accountId == self.launchAccountId || [accountId isEqualToString:self.launchAccountId])
+        && (directory == self.launchGameDirectory || [directory isEqualToString:self.launchGameDirectory]);
+}
+
 - (void)launchGame {
+    if (self.launchPreparing || self.task || ![self ownedLauncherWindow]) return;
     // 下载任务不再阻断启动。某些下载（如 Mod/光影）与游戏本体启动无依赖关系，
     // 强制等待会造成"启动游戏过慢或无法启动"的体验问题。
     BaseAuthenticator *currentAuth = BaseAuthenticator.current;
@@ -1278,75 +1308,66 @@ static void *ProgressObserverContext = &ProgressObserverContext;
         [PLProfiles.current save];
     }
 
-    // ★ [GAME-LANDSCAPE] 用户点「启动游戏」⇒ 立刻锁横屏（幂等）。
-    //   位置：所有校验（账号 / 实例 / 版本）已通过、正式进入启动流程之前。
-    //   ⇒ 从「启动中/加载中」到进世界全程横屏；校验失败仍留在启动器，不锁。
-    //   恢复点成对：UIKit_returnToSplitView（回启动器）+ 本类各失败分支 + SurfaceViewController.dealloc。
+    self.launchProfileName = selectedProfile;
+    self.launchVersionId = versionId;
+    self.launchAccountId = [currentAuth.authData[@"accountId"] description];
+    const char *gameDir = getenv("POJAV_GAME_DIR");
+    self.launchGameDirectory = gameDir ? @(gameDir) : nil;
+    self.launchPreparing = YES;
     AmeGameLandscapeLockEnter();
-
-    // 设置UI为下载状态
     [self setInteractionEnabled:NO];
-    
-    // 查找版本对象
-    NSDictionary *versionObject = nil;
-    
-    // 从远程版本列表中查找（通过 LauncherRootViewController 的 remoteVersionList）
-    // 由于 remoteVersionList 在 LauncherRootViewController 中，我们需要通过其他方式获取
-    // 这里使用通知来请求版本信息
+
+    // Version resolvers answer synchronously. Only accept the active launcher's result.
+    __block BOOL resolved = NO;
     NSMutableDictionary *userInfo = [NSMutableDictionary dictionary];
     userInfo[@"versionId"] = versionId;
+    userInfo[@"launcherRoot"] = [self ownedLauncherWindow].rootViewController;
     userInfo[@"callback"] = ^(NSDictionary *version) {
-        if (version) {
-            [self startDownloadWithVersion:version profileName:selectedProfile];
-        } else {
-            // 如果在远程列表中找不到，可能是本地版本
-            dispatch_async(dispatch_get_main_queue(), ^{
-                AmeGameLandscapeLockExit();   // ★ [GAME-LANDSCAPE] 启动失败 ⇒ 立刻恢复启动器方向
-                [self setInteractionEnabled:YES];
-                [self showAlert:localize(@"i18n_str_432", nil)];
-            });
+        if (resolved || !self.launchPreparing) return;
+        resolved = YES;
+        if (version) [self startDownloadWithVersion:version];
+        else {
+            [self resetLaunchAttempt];
+            [self showAlert:localize(@"i18n_str_432", nil)];
         }
     };
-    
     [[NSNotificationCenter defaultCenter] postNotificationName:@"FindVersionInRemoteList" object:nil userInfo:userInfo];
+    if (!resolved) {
+        [self resetLaunchAttempt];
+        [self showAlert:localize(@"i18n_str_432", nil)];
+    }
 }
 
-- (void)startDownloadWithVersion:(NSDictionary *)versionObject profileName:(NSString *)profileName {
-    self.task = [MinecraftResourceDownloadTask new];
+- (void)resetLaunchAttempt {
+    self.task = nil;
+    self.launchPreparing = NO;
+    self.launchDownloadVerified = NO;
+    self.launchHandoffPending = NO;
+    self.launchProfileName = nil;
+    self.launchVersionId = nil;
+    self.launchAccountId = nil;
+    self.launchGameDirectory = nil;
+    self.progressView.observedProgress = nil;
+    self.progressView.progress = 0;
+    if ([self ownedLauncherWindow]) AmeGameLandscapeLockExit();
+    [self setInteractionEnabled:YES];
+}
 
-    __weak LauncherRightPanelViewController *weakSelf = self;
-
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        weakSelf.task.handleError = ^{
-            dispatch_async(dispatch_get_main_queue(), ^{
-                AmeGameLandscapeLockExit();   // ★ [GAME-LANDSCAPE] 下载/启动出错 ⇒ 立刻恢复启动器方向（防"启动失败后仍被锁横屏"）
-                [weakSelf setInteractionEnabled:YES];
-                // 关键修复（UI 累积异常）：handleError 时未移除 KVO 观察者，
-                // task.progress 被释放后 KVO 仍指向已释放对象，多次启动会导致野指针崩溃。
-                // 现在在 task = nil 之前先移除 KVO。
-                @try {
-                    [weakSelf.task.progress removeObserver:weakSelf
-                                                forKeyPath:@"fractionCompleted"
-                                                   context:ProgressObserverContext];
-                } @catch (NSException *e) {}
-                weakSelf.progressView.observedProgress = nil;
-                weakSelf.task = nil;
-            });
-        };
-
-        [weakSelf.task downloadVersion:versionObject];
-
+- (void)startDownloadWithVersion:(NSDictionary *)versionObject {
+    MinecraftResourceDownloadTask *task = [MinecraftResourceDownloadTask new];
+    self.task = task;
+    __weak typeof(self) weakSelf = self;
+    __weak MinecraftResourceDownloadTask *weakTask = task;
+    task.handleError = ^{
         dispatch_async(dispatch_get_main_queue(), ^{
-            weakSelf.progressView.observedProgress = weakSelf.task.progress;
-            [weakSelf.task.progress addObserver:weakSelf
-                                    forKeyPath:@"fractionCompleted"
-                                       options:NSKeyValueObservingOptionInitial
-                                       context:ProgressObserverContext];
-
-            // redesign-download-ui Phase 3 Task 3.4：启动下载的进度页已由任务内部
-            // 阶段上报（MinecraftResourceDownloadTask.downloadVersion: 注册任务并
-            // 置 autoPresentDetail=YES）自动弹出统一进度页，此处不再手动 present 旧进度 VC。
+            __strong typeof(weakSelf) s = weakSelf;
+            MinecraftResourceDownloadTask *failedTask = weakTask;
+            if (!s || !failedTask || s.task != failedTask || s.launchDownloadVerified) return;
+            [s resetLaunchAttempt];
         });
+    };
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        [task downloadVersion:versionObject];
     });
 }
 
@@ -1368,7 +1389,7 @@ static void *ProgressObserverContext = &ProgressObserverContext;
         self.progressLabel.text = showProgressUI ? localize(@"i18n_str_2052", nil) : @"";
     }
 
-    UIApplication.sharedApplication.idleTimerDisabled = !enabled;
+    if ([self ownedLauncherWindow]) UIApplication.sharedApplication.idleTimerDisabled = !enabled;
     [self updateLaunchButtonState];
 }
 
@@ -1380,7 +1401,7 @@ static void *ProgressObserverContext = &ProgressObserverContext;
     // FCL 风格：无账号时按钮仍可点击，点击后跳转账号管理界面（登录后自动继续启动）。
     // 之前 hasAccount 参与禁用判断导致无账号时按钮完全不可点，用户"点击启动游戏完全没有反应"。
     // 现在无账号时按钮可点，标题改为"登录并启动"提示用户点击后会先登录。
-    BOOL enabled = hasVersion && !self.task;
+    BOOL enabled = hasVersion && !self.task && !self.launchPreparing;
 
     self.launchButton.enabled = enabled;
     NSString *title;
@@ -1395,105 +1416,86 @@ static void *ProgressObserverContext = &ProgressObserverContext;
     [self norightPostState];   // ★ [NORIGHT] 启动键文案/可用性 → 主页底部胶囊
 }
 
-- (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary *)change context:(void *)context {
-    if (context != ProgressObserverContext) {
-        [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
+- (void)updateLaunchDownloadForItem:(DownloadTaskItem *)item {
+    if (!self.task || item.rawTask != self.task || self.launchDownloadVerified) return;
+    if (![self ownedLauncherWindow]) {
+        [self resetLaunchAttempt];
         return;
     }
-    
-    // 计算下载速度和剩余时间
-    static CGFloat lastMsTime;
-    static NSUInteger lastSecTime, lastCompletedUnitCount;
-    NSProgress *progress = self.task.textProgress;
-    struct timeval tv;
-    gettimeofday(&tv, NULL);
-    NSInteger completedUnitCount = self.task.progress.totalUnitCount * self.task.progress.fractionCompleted;
-    progress.completedUnitCount = completedUnitCount;
-    if (lastSecTime < tv.tv_sec) {
-        CGFloat currentTime = tv.tv_sec + tv.tv_usec / 1000000.0;
-        NSInteger throughput = (completedUnitCount - lastCompletedUnitCount) / (currentTime - lastMsTime);
-        progress.throughput = @(throughput);
-        progress.estimatedTimeRemaining = @((progress.totalUnitCount - completedUnitCount) / throughput);
-        lastCompletedUnitCount = completedUnitCount;
-        lastSecTime = tv.tv_sec;
-        lastMsTime = currentTime;
+    if (item.state == DownloadTaskStateFailed || item.state == DownloadTaskStateCancelled) {
+        [self resetLaunchAttempt];
+        return;
     }
-    
-    dispatch_async(dispatch_get_main_queue(), ^{
-        // 启动游戏的完整性检查/下载：始终显示进度（HMCL 风格进度条+文本），
-        // 不再被悬浮球设置隐藏。悬浮球（球心百分比）与此处进度条互为补充，
-        // 确保用户在启动前能"一模一样"地看到完整性检查进度。
-        BOOL showProgressUI = YES;
-        if (showProgressUI) {
-            self.progressLabel.text = progress.localizedAdditionalDescription;
+    double fraction = item.progress;
+    if (isfinite(fraction) && fraction >= 0) {
+        self.progressView.progress = (float)MIN(1.0, fraction);
+        self.progressLabel.text = [NSString stringWithFormat:@"%.0f%%", MIN(1.0, fraction) * 100.0];
+    }
+    // File counters/NSProgress may reach 100% before the integrity result is published.
+    if (item.state == DownloadTaskStateCompleted) {
+        self.launchDownloadVerified = YES;
+        [self continueVerifiedLaunch];
+    }
+}
+
+- (void)continueVerifiedLaunch {
+    MinecraftResourceDownloadTask *task = self.task;
+    NSDictionary *metadata = [task.metadata copy];
+    if (!metadata || ![self launchSelectionIsCurrent]) {
+        [self resetLaunchAttempt];
+        [self showAlert:metadata ? localize(@"The selected account, instance or version changed. Launch again.", nil) : localize(@"i18n_str_432", nil)];
+        [[NSNotificationCenter defaultCenter] postNotificationName:@"ReloadProfileList" object:nil];
+        return;
+    }
+    [self invokeAfterJITEnabled:^{
+        if (self.task != task || !self.launchDownloadVerified || self.launchHandoffPending) return;
+        UIWindow *window = [self ownedLauncherWindow];
+        if (!window || ![self launchSelectionIsCurrent]) {
+            [self resetLaunchAttempt];
+            if (window) [self showAlert:localize(@"The selected account, instance or version changed. Launch again.", nil)];
+            return;
         }
+        NSDictionary *profile = PLProfiles.current.profiles[self.launchProfileName];
+        if (profile) {
+            // 应用渲染器设置
+            NSString *renderer = profile[@"renderer"] ?: @"auto";
+            if (![renderer isEqualToString:@"auto"]) {
+                setPrefString(@"video.renderer", renderer);
+            }
 
-        if (!progress.finished) return;
+            // 应用图形 API 设置（MC 26.2+ 游戏内 OpenGL/Vulkan 切换）
+            // 由 JavaLauncher.m 读取并设置 AMETHYST_GRAPHICS_API 环境变量，
+            // PojavLauncher.java 写入 options.txt 的 graphicsApi 字段
+            NSString *graphicsApi = profile[@"graphicsApi"];
+            if (graphicsApi.length > 0) {
+                setPrefString(@"video.graphics_api", graphicsApi);
+            }
 
-        // 关键修复（UI 累积异常）：进度完成时未移除 KVO 观察者，
-        // 导致每次下载完成后 KVO 仍挂在已释放的 task.progress 上，多次启动累积后崩溃。
-        // 现在在 task 完成（无论是否启动游戏）后立即移除 KVO。
-        @try {
-            [self.task.progress removeObserver:self
-                                    forKeyPath:@"fractionCompleted"
-                                       context:ProgressObserverContext];
-        } @catch (NSException *e) {}
-
-        self.progressView.observedProgress = nil;
-        
-        if (self.task.metadata) {
-            // 应用配置特定的设置
-            NSString *profileName = PLProfiles.current.selectedProfileName;
-            NSDictionary *profile = PLProfiles.current.profiles[profileName];
-            
-            if (profile) {
-                // 应用渲染器设置
-                NSString *renderer = profile[@"renderer"] ?: @"auto";
-                if (![renderer isEqualToString:@"auto"]) {
-                    setPrefString(@"video.renderer", renderer);
-                }
-
-                // 应用图形 API 设置（MC 26.2+ 游戏内 OpenGL/Vulkan 切换）
-                // 由 JavaLauncher.m 读取并设置 AMETHYST_GRAPHICS_API 环境变量，
-                // PojavLauncher.java 写入 options.txt 的 graphicsApi 字段
-                NSString *graphicsApi = profile[@"graphicsApi"];
-                if (graphicsApi.length > 0) {
-                    setPrefString(@"video.graphics_api", graphicsApi);
-                }
-
-                // 应用Java版本设置（兼容旧版直装器写入的 NSDictionary 格式）
-                id javaVerRaw = profile[@"javaVersion"];
-                NSString *javaVer = nil;
-                if ([javaVerRaw isKindOfClass:[NSDictionary class]]) {
-                    id major = javaVerRaw[@"majorVersion"];
-                    javaVer = major ? [major description] : @"auto";
-                } else if ([javaVerRaw isKindOfClass:[NSString class]]) {
-                    javaVer = javaVerRaw;
-                } else {
-                    javaVer = @"auto";
-                }
-                if (![javaVer isEqualToString:@"auto"]) {
-                    setPrefString(@"java.java_version", javaVer);
-                }
-                
-                // 应用内存设置
-                NSInteger allocatedMemory = [profile[@"allocatedMemory"] integerValue];
-                if (allocatedMemory > 0) {
-                    setPrefInt(@"general.ram_allocation", (int)allocatedMemory);
-                }
+            // 应用Java版本设置（兼容旧版直装器写入的 NSDictionary 格式）
+            id javaVerRaw = profile[@"javaVersion"];
+            NSString *javaVer = nil;
+            if ([javaVerRaw isKindOfClass:[NSDictionary class]]) {
+                id major = javaVerRaw[@"majorVersion"];
+                javaVer = major ? [major description] : @"auto";
+            } else if ([javaVerRaw isKindOfClass:[NSString class]]) {
+                javaVer = javaVerRaw;
+            } else {
+                javaVer = @"auto";
+            }
+            if (![javaVer isEqualToString:@"auto"]) {
+                setPrefString(@"java.java_version", javaVer);
             }
             
-            [self invokeAfterJITEnabled:^{
-                UIKit_launchMinecraftSurfaceVC(self.view.window, self.task.metadata);
-            }];
-        } else {
-            self.task = nil;
-            AmeGameLandscapeLockExit();   // ★ [GAME-LANDSCAPE] 拿不到 metadata = 启动没成 ⇒ 恢复启动器方向
-            [self setInteractionEnabled:YES];
-            // 通知刷新版本列表
-            [[NSNotificationCenter defaultCenter] postNotificationName:@"ReloadProfileList" object:nil];
+            // 应用内存设置
+            NSInteger allocatedMemory = [profile[@"allocatedMemory"] integerValue];
+            if (allocatedMemory > 0) {
+                setPrefInt(@"general.ram_allocation", (int)allocatedMemory);
+            }
         }
-    });
+
+        self.launchHandoffPending = YES;
+        UIKit_launchMinecraftSurfaceVC(window, metadata);
+    }];
 }
 
 - (void)invokeAfterJITEnabled:(void(^)(void))handler {
@@ -1734,7 +1736,8 @@ static void *ProgressObserverContext = &ProgressObserverContext;
                                                             preferredStyle:UIAlertControllerStyleAlert];
     [retry addAction:[UIAlertAction actionWithTitle:localize(@"resman.common.cancel", nil) style:UIAlertActionStyleCancel handler:^(UIAlertAction * _Nonnull action) {
         // ★ [GAME-LANDSCAPE] 用户取消启动 ⇒ 立刻恢复启动器方向（与 Enter 成对；防"启动失败/取消后仍被锁横屏"）
-        AmeGameLandscapeLockExit();
+        if (self.launchPreparing || self.task) [self resetLaunchAttempt];
+        else AmeGameLandscapeLockExit();
     }]];
     [retry addAction:[UIAlertAction actionWithTitle:localize(@"jit.retry", nil) style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
         [self invokeAfterJITEnabled:handler];
@@ -1756,47 +1759,49 @@ static void *ProgressObserverContext = &ProgressObserverContext;
 
 #pragma mark - Data Updates
 
+- (void)refreshAfterForeground {
+    if (![self ownedLauncherWindow]) return;
+    [self updateAccountInfo];
+    [self updateVersionInfo];
+    [self norightBroadcastState];
+}
+
 - (void)updateAccountInfo {
+    if (![NSThread isMainThread]) {
+        dispatch_async(dispatch_get_main_queue(), ^{ [self updateAccountInfo]; });
+        return;
+    }
     BaseAuthenticator *currentAuth = BaseAuthenticator.current;
+    UIImage *placeholder = [UIImage systemImageNamed:@"person.circle.fill"];
+    [IconLoader cancelLoadingForImageView:self.avatarImageView];
+    self.usernameLabel.text = localize(@"i18n_str_357", nil);
+    self.avatarImageView.image = placeholder;
     if (currentAuth && currentAuth.authData) {
         NSString *username = currentAuth.authData[@"username"];
-        if (username) {
-            if ([username hasPrefix:@"Demo."]) {
-                username = [username substringFromIndex:5];
-            }
-            self.usernameLabel.text = username;
+        if ([username isKindOfClass:NSString.class] && username.length) {
+            self.usernameLabel.text = [username hasPrefix:@"Demo."] ? [username substringFromIndex:5] : username;
         }
-
-        // 加载头像：本地自定义头像优先，回退到在线 URL
-        // 头像文件名使用 accountId（唯一标识），同名账户头像不再冲突
-        UIImage *localAvatar = [[AvatarManager sharedManager] avatarForAccount:currentAuth.authData[@"accountId"]];
+        NSString *accountId = currentAuth.authData[@"accountId"];
+        UIImage *localAvatar = accountId.length ? [[AvatarManager sharedManager] avatarForAccount:accountId] : nil;
         if (localAvatar) {
             self.avatarImageView.image = localAvatar;
         } else {
             NSString *avatarURL = currentAuth.authData[@"profilePicURL"];
-            if (avatarURL) {
+            if ([avatarURL isKindOfClass:NSString.class] && avatarURL.length) {
                 avatarURL = [avatarURL stringByReplacingOccurrencesOfString:@"\\/" withString:@"/"];
-                dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-                    NSData *imageData = [NSData dataWithContentsOfURL:[NSURL URLWithString:avatarURL]];
-                    if (imageData) {
-                        UIImage *image = [UIImage imageWithData:imageData];
-                        dispatch_async(dispatch_get_main_queue(), ^{
-                            self.avatarImageView.image = image;
-                        });
-                    }
-                });
+                [IconLoader loadIconForImageView:self.avatarImageView URL:avatarURL
+                                     placeholder:placeholder fallback:placeholder targetSize:CGSizeMake(56, 56)
+                                         options:IconLoaderOptionsNoMirror | IconLoaderOptionsMemoryCacheOnly
+                                      completion:nil];
             }
         }
-    } else {
-        self.usernameLabel.text = localize(@"i18n_str_357", nil);
-        self.avatarImageView.image = [UIImage systemImageNamed:@"person.circle.fill"];
     }
 
     [self updateLaunchButtonState];
 
     // FCL 风格：若用户从"启动游戏"进来登录（pendingLaunchAfterLogin=YES），
     // 且账号已就绪，自动继续启动游戏。
-    if (self.pendingLaunchAfterLogin && BaseAuthenticator.current != nil) {
+    if (self.pendingLaunchAfterLogin && BaseAuthenticator.current != nil && [self ownedLauncherWindow]) {
         self.pendingLaunchAfterLogin = NO;
         [self launchGame];
     }
@@ -1804,6 +1809,7 @@ static void *ProgressObserverContext = &ProgressObserverContext;
 }
 
 - (void)updateVersionInfo {
+    self.versionLabel.text = localize(@"i18n_str_411", nil);
     NSString *selectedProfile = PLProfiles.current.selectedProfileName;
     if (selectedProfile) {
         NSDictionary *profile = PLProfiles.current.profiles[selectedProfile];
@@ -1912,6 +1918,7 @@ static void *ProgressObserverContext = &ProgressObserverContext;
     NSString *action = note.userInfo[@"action"];
     if (![action isKindOfClass:[NSString class]]) return;
     dispatch_async(dispatch_get_main_queue(), ^{
+        if (![self ownedLauncherWindow]) return;
         if ([action isEqualToString:@"launch"]) {
             [self launchButtonTapped];        // ★ 原实现:账号校验 / 下载拦截 / 版本解析 / JIT / 进度页
         } else if ([action isEqualToString:@"executeJar"]) {
@@ -1969,7 +1976,8 @@ static void *ProgressObserverContext = &ProgressObserverContext;
 /// ★ present 宿主:容器已 0×0 + hidden,自身不再是可靠的呈现宿主。
 ///   统一取"窗口里当前最顶层的可见 VC" —— 弹出的内容 / 顺序 / delegate 回调全部不变。
 - (UIViewController *)norightPresenter {
-    UIViewController *host = self.view.window.rootViewController ?: self;
+    UIViewController *host = [self ownedLauncherWindow].rootViewController;
+    if (!host) return nil;
     NSUInteger guard = 0;
     while (guard++ < 16) {
         UIViewController *next = host.presentedViewController;

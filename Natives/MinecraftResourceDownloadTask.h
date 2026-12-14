@@ -2,6 +2,7 @@
 
 @class AFURLSessionManager;
 @class ModpackAPI;
+@class DownloadTaskItem;
 
 extern NSString * const kMinecraftResourceDownloadBackgroundSessionIdentifier;
 
@@ -12,6 +13,8 @@ extern NSString * const kMinecraftResourceDownloadBackgroundSessionIdentifier;
 @property NSProgress *progress, *textProgress;
 @property NSMutableArray *fileList, *progressList;
 @property NSMutableDictionary* metadata;
+// Retains the verified result even after the user clears completed download history.
+@property (atomic, strong, readonly) DownloadTaskItem *currentDownloadTaskItem;
 @property(nonatomic, copy) void(^handleError)(void);
 @property(nonatomic, copy) void(^modpackDownloadCompletion)(void);
 

@@ -31,7 +31,7 @@ static const NSUInteger kMCStageIndexVerify = 5;
 
 @interface MinecraftResourceDownloadTask ()
 @property AFURLSessionManager* manager;
-@property (nonatomic, strong) DownloadTaskItem *currentDownloadTaskItem;
+@property (atomic, strong, readwrite) DownloadTaskItem *currentDownloadTaskItem;
 @property (nonatomic, copy) NSString *currentVersionId;
 @property (nonatomic, assign) BOOL isObservingTaskProgress;
 @property (nonatomic, assign) NSTimeInterval progressLastTime;
@@ -177,7 +177,9 @@ static const NSUInteger kMCStageIndexVerify = 5;
     }
     NSString *name = [altName isKindOfClass:NSString.class] ? altName : path.lastPathComponent;
     NSDictionary *existing = [NSFileManager.defaultManager attributesOfItemAtPath:path error:nil];
-    if (existing && (!size || [existing fileSize] == size) && [self checkSHA:sha forFile:path altName:altName]) {
+    if ([[existing fileType] isEqualToString:NSFileTypeRegular] &&
+        (!size || [existing fileSize] == size) &&
+        [self checkSHA:sha forFile:path altName:altName]) {
         if (!logicalProgress) [self mc_recordStageFileStartedAtPath:path];
         [self mc_recordStageFileFinishedAtPath:path];
         if (success) success();
@@ -1055,29 +1057,42 @@ static const NSUInteger kMCStageIndexVerify = 5;
 
 // Check SHA of the file
 - (BOOL)checkSHAIgnorePref:(NSString *)sha forFile:(NSString *)path altName:(NSString *)altName logSuccess:(BOOL)logSuccess {
+    NSDictionary *attributes = [NSFileManager.defaultManager attributesOfItemAtPath:path error:nil];
+    if (![[attributes fileType] isEqualToString:NSFileTypeRegular]) return NO;
     if (sha.length == 0) {
-        // When sha = skip, only check for file existence
-        BOOL existence = [NSFileManager.defaultManager fileExistsAtPath:path];
-        if (existence) {
-            NSLog(@"[MCDL] Warning: couldn't find SHA for %@, have to assume it's good.", path);
-        }
-        return existence;
+        // An empty unverified file is usually an interrupted download.
+        return [attributes fileSize] > 0;
     }
 
-    NSData *data = [NSData dataWithContentsOfFile:path];
-    if (data == nil) {
-        NSLog(@"[MCDL] SHA1 checker: file doesn't exist: %@", altName ? altName : path.lastPathComponent);
-        return NO;
+    NSFileHandle *handle = [NSFileHandle fileHandleForReadingAtPath:path];
+    if (!handle) return NO;
+    CC_SHA1_CTX context;
+    CC_SHA1_Init(&context);
+    BOOL readable = YES;
+    @try {
+        for (;;) {
+            @autoreleasepool {
+                NSData *chunk = [handle readDataOfLength:256 * 1024];
+                if (!chunk.length) break;
+                CC_SHA1_Update(&context, chunk.bytes, (CC_LONG)chunk.length);
+            }
+        }
+    } @catch (NSException *exception) {
+        readable = NO;
+        NSLog(@"[MCDL] SHA1 read failed for %@: %@", path.lastPathComponent, exception.reason);
+    } @finally {
+        [handle closeFile];
     }
+    if (!readable) return NO;
 
     unsigned char digest[CC_SHA1_DIGEST_LENGTH];
-    CC_SHA1(data.bytes, (CC_LONG)data.length, digest);
+    CC_SHA1_Final(digest, &context);
     NSMutableString *localSHA = [NSMutableString stringWithCapacity:CC_SHA1_DIGEST_LENGTH * 2];
     for(int i = 0; i < CC_SHA1_DIGEST_LENGTH; i++) {
         [localSHA appendFormat:@"%02x", digest[i]];
     }
 
-    BOOL check = [sha isEqualToString:localSHA];
+    BOOL check = [sha caseInsensitiveCompare:localSHA] == NSOrderedSame;
     if (!check || (getPrefBool(@"general.debug_logging") && logSuccess)) {
         NSLog(@"[MCDL] SHA1 %@ for %@%@",
           (check ? @"passed" : @"failed"), 
@@ -1097,7 +1112,7 @@ static const NSUInteger kMCStageIndexVerify = 5;
         if (![NSFileManager.defaultManager fileExistsAtPath:path]) return NO;
         NSDictionary *attrs = [NSFileManager.defaultManager attributesOfItemAtPath:path error:nil];
         unsigned long long fileSize = [attrs fileSize];
-        return fileSize > 0;
+        return [[attrs fileType] isEqualToString:NSFileTypeRegular] && fileSize > 0;
     }
 }
 

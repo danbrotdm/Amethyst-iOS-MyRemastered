@@ -729,6 +729,12 @@ static const CGFloat kPortraitCardCorner      = 16.0;   // 竖屏底部卡圆角
 
 - (void)findVersionInRemoteList:(NSNotification *)notification {
     NSDictionary *userInfo = notification.userInfo;
+    UIViewController *target = userInfo[@"launcherRoot"];
+    if (target) {
+        UIViewController *owner = self;
+        while (owner.parentViewController) owner = owner.parentViewController;
+        if (owner != target) return;
+    }
     NSString *versionId = userInfo[@"versionId"];
     void (^callback)(NSDictionary *) = userInfo[@"callback"];
     

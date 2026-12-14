@@ -928,6 +928,12 @@ static const void *kE1InstanceNameKey = &kE1InstanceNameKey;
 
 - (void)findVersionInRemoteList:(NSNotification *)notification {
     NSDictionary *userInfo = notification.userInfo;
+    UIViewController *target = userInfo[@"launcherRoot"];
+    if (target) {
+        UIViewController *owner = self;
+        while (owner.parentViewController) owner = owner.parentViewController;
+        if (owner != target) return;
+    }
     NSString *versionId = userInfo[@"versionId"];
     void (^callback)(NSDictionary *) = userInfo[@"callback"];
     

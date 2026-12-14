@@ -42,15 +42,12 @@ NSString * const kShortcutActionMultiplayer = @"multiplayer";
 static const CGFloat   kBentoGap        = 10.0;   // 格子之间的间距(横竖一致)
 static const CGFloat   kBentoEdgeH      = 15.0;   // section 左右内边距(每个 item 再各留 gap/2 ⇒ 视觉边距 20)
 static const CGFloat   kBentoEdgeV      = 6.0;    // section 上下内边距
-static const CGFloat   kBentoSmallMin   = 84.0;   // 小格可见高度下限
+static const CGFloat   kBentoSmallMin   = 112.0;   // 小格可见高度下限
 static const CGFloat   kBentoSmallMax   = 124.0;  // 小格可见高度上限
 static const CGFloat   kBentoMinRowH    = 96.0;   // 单格 section 的最小行高
 static const CGFloat   kBentoWideWidth __unused = 700.0;  // ★ [HOME6] ≥ 此值 ⇒ 3 列(横屏≈844),否则 2 列(竖屏≈390)
-// ★ [UI-ADAPT] 列数不再只由上面那一个阈值决定:改为「按可用宽 / 最小卡宽」分档(2~4 列)。
-//   小屏(320/375)、中屏竖屏都 2 列;手机横屏 & iPad 竖屏 3 列;iPad 横屏 / 大屏 4 列。
-//   每档单卡宽都 ≥ 可读下限 ⇒ 不会“小屏卡片挤成一团 / 大屏两张巨卡”。
+// Adapt from one to four columns using the real content width and a readable minimum card width.
 static const CGFloat   kBentoMinCardWidth = 190.0;  // ★ [UI-ADAPT] 单卡最小可读宽(pt) ⇒ 决定列数
-static const NSInteger kBentoMinCols      = 2;      // ★ [UI-ADAPT] 最少 2 列
 static const NSInteger kBentoMaxCols      = 4;      // ★ [UI-ADAPT] 最多 4 列
 
 // MARK: - ★ [HOME6] 卡片便当盒(⑥)常量
@@ -864,7 +861,7 @@ static NSString *festivalGreeting(void) {
     self.welcomeLabel.textColor = [UIColor labelColor];
     self.welcomeLabel.numberOfLines = 1;
     self.welcomeLabel.adjustsFontSizeToFitWidth = YES;
-    self.welcomeLabel.minimumScaleFactor = 0.7;
+    self.welcomeLabel.minimumScaleFactor = 0.8;
     [self.contentContainer addSubview:self.welcomeLabel];
     
     // 节日/时段问候
@@ -873,6 +870,7 @@ static NSString *festivalGreeting(void) {
     self.greetingLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
     self.greetingLabel.textColor = [UIColor secondaryLabelColor];
     self.greetingLabel.numberOfLines = 1;
+    self.greetingLabel.lineBreakMode = NSLineBreakByTruncatingTail;
     [self.contentContainer addSubview:self.greetingLabel];
 
     // ★ [NORIGHT] 版本号从右栏搬进「欢迎回来」卡(用户:头像 + 用户名 + 版本号 → 主页欢迎卡)。
@@ -934,6 +932,7 @@ static NSString *festivalGreeting(void) {
         [self.versionLabel.leadingAnchor constraintEqualToAnchor:self.welcomeLabel.leadingAnchor],
         [self.versionLabel.topAnchor constraintEqualToAnchor:self.greetingLabel.bottomAnchor constant:6],
         [self.versionLabel.heightAnchor constraintEqualToConstant:20],
+        [self.versionLabel.bottomAnchor constraintLessThanOrEqualToAnchor:self.contentContainer.bottomAnchor constant:-8],
         [self.versionLabel.trailingAnchor constraintLessThanOrEqualToAnchor:self.contentContainer.trailingAnchor constant:-18],
     ]];
     [self i90ApplyWidthTierIfNeeded];   // ★ [ISSUE-90] 首帧即按当前宽度分档
@@ -1030,7 +1029,7 @@ static NSString *festivalGreeting(void) {
     self.valueLabel.textColor = [UIColor labelColor];
     self.valueLabel.numberOfLines = 2;
     self.valueLabel.adjustsFontSizeToFitWidth = YES;
-    self.valueLabel.minimumScaleFactor = 0.6;
+    self.valueLabel.minimumScaleFactor = 0.85;
     [self.contentContainer addSubview:self.valueLabel];
     
     [NSLayoutConstraint activateConstraints:@[
@@ -1046,6 +1045,7 @@ static NSString *festivalGreeting(void) {
         [self.valueLabel.topAnchor constraintEqualToAnchor:self.iconView.bottomAnchor constant:10],
         [self.valueLabel.leadingAnchor constraintEqualToAnchor:self.contentContainer.leadingAnchor constant:16],
         [self.valueLabel.trailingAnchor constraintEqualToAnchor:self.contentContainer.trailingAnchor constant:-16],
+        [self.valueLabel.bottomAnchor constraintLessThanOrEqualToAnchor:self.contentContainer.bottomAnchor constant:-10],
     ]];
 }
 
@@ -1057,6 +1057,8 @@ static NSString *festivalGreeting(void) {
 @property (nonatomic, strong) UIImageView *iconView;
 @property (nonatomic, strong) UILabel *messageLabel;
 @property (nonatomic, strong) UIButton *actionButton;
+@property (nonatomic, strong) NSLayoutConstraint *messageAboveAction;
+- (void)updateActionLayout;
 @end
 
 @implementation HomeAnnouncementTileCell
@@ -1076,6 +1078,7 @@ static NSString *festivalGreeting(void) {
     self.messageLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
     self.messageLabel.textColor = [UIColor labelColor];
     self.messageLabel.numberOfLines = 0;
+    self.messageLabel.lineBreakMode = NSLineBreakByTruncatingTail;
     [self.contentContainer addSubview:self.messageLabel];
     
     self.actionButton = [UIButton buttonWithType:UIButtonTypeSystem];
@@ -1085,6 +1088,9 @@ static NSString *festivalGreeting(void) {
     self.actionButton.layer.cornerCurve = kCACornerCurveContinuous;
     self.actionButton.clipsToBounds = YES;
     self.actionButton.hidden = YES;
+    self.actionButton.titleLabel.numberOfLines = 2;
+    self.actionButton.titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+    self.actionButton.contentEdgeInsets = UIEdgeInsetsMake(3, 8, 3, 8);
     [self.contentContainer addSubview:self.actionButton];
     
     [NSLayoutConstraint activateConstraints:@[
@@ -1097,11 +1103,18 @@ static NSString *festivalGreeting(void) {
         [self.messageLabel.leadingAnchor constraintEqualToAnchor:self.iconView.trailingAnchor constant:10],
         [self.messageLabel.trailingAnchor constraintEqualToAnchor:self.contentContainer.trailingAnchor constant:-16],
         
-        [self.actionButton.topAnchor constraintEqualToAnchor:self.messageLabel.bottomAnchor constant:10],
+        [self.messageLabel.bottomAnchor constraintLessThanOrEqualToAnchor:self.contentContainer.bottomAnchor constant:-10],
+        [self.actionButton.bottomAnchor constraintEqualToAnchor:self.contentContainer.bottomAnchor constant:-10],
         [self.actionButton.leadingAnchor constraintEqualToAnchor:self.contentContainer.leadingAnchor constant:16],
-        [self.actionButton.widthAnchor constraintEqualToConstant:100],
-        [self.actionButton.heightAnchor constraintEqualToConstant:30],
+        [self.actionButton.trailingAnchor constraintEqualToAnchor:self.contentContainer.trailingAnchor constant:-16],
+        [self.actionButton.heightAnchor constraintEqualToConstant:44],
     ]];
+    self.messageAboveAction = [self.messageLabel.bottomAnchor constraintLessThanOrEqualToAnchor:self.actionButton.topAnchor constant:-6];
+    [self updateActionLayout];
+}
+
+- (void)updateActionLayout {
+    self.messageAboveAction.active = !self.actionButton.hidden;
 }
 
 @end
@@ -1160,7 +1173,7 @@ static NSString *festivalGreeting(void) {
     self.placeholderLabel = [[UILabel alloc] init];
     self.placeholderLabel.translatesAutoresizingMaskIntoConstraints = NO;
     self.placeholderLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleCaption2];
-    self.placeholderLabel.textColor = [UIColor quaternaryLabelColor];
+    self.placeholderLabel.textColor = [UIColor secondaryLabelColor];
     self.placeholderLabel.text = localize(@"i18n_str_346", nil);
     [self.contentContainer addSubview:self.placeholderLabel];
     
@@ -1179,15 +1192,17 @@ static NSString *festivalGreeting(void) {
         self.i90ThumbW,
         [self.thumbnailView.heightAnchor constraintEqualToConstant:60],
 
-        [self.titleLabel.topAnchor constraintEqualToAnchor:self.thumbnailView.topAnchor],
+        [self.titleLabel.topAnchor constraintEqualToAnchor:self.contentContainer.topAnchor constant:12],
         self.i90ThumbTextGap,
         self.i90NewsTextTrail[0],
 
         [self.summaryLabel.topAnchor constraintEqualToAnchor:self.titleLabel.bottomAnchor constant:4],
         [self.summaryLabel.leadingAnchor constraintEqualToAnchor:self.titleLabel.leadingAnchor],
         [self.summaryLabel.trailingAnchor constraintEqualToAnchor:self.titleLabel.trailingAnchor],
+        [self.summaryLabel.bottomAnchor constraintLessThanOrEqualToAnchor:self.placeholderLabel.topAnchor constant:-4],
 
-        [self.placeholderLabel.bottomAnchor constraintEqualToAnchor:self.thumbnailView.bottomAnchor],
+        [self.placeholderLabel.bottomAnchor constraintEqualToAnchor:self.contentContainer.bottomAnchor constant:-10],
+        [self.placeholderLabel.leadingAnchor constraintEqualToAnchor:self.titleLabel.leadingAnchor],
         self.i90NewsTextTrail[1],
     ]];
     [self i90ApplyWidthTierIfNeeded];   // ★ [ISSUE-90]
@@ -1874,7 +1889,7 @@ static NSString *festivalGreeting(void) {
 - (BOOL)hasRefinedLaunchPanel {
     UITabBarController *tabs = self.tabBarController;
     return [tabs isKindOfClass:[AmeRootTabController class]] &&
-           ((AmeRootTabController *)tabs).refinedLayoutActive;
+           ((AmeRootTabController *)tabs).refinedLaunchPanelVisible;
 }
 
 - (void)refinedLayoutChanged:(NSNotification *)note {
@@ -2033,11 +2048,39 @@ static NSString *festivalGreeting(void) {
 ///        末尾若仍有放不下的余位,保持空白(不回填、不拉伸、不重叠)——这是唯一允许的“留白”。
 ///   几何用 NSCollectionLayoutGroupCustomItemProvider(列宽比例 + 行高绝对值)算出,横竖屏重算,
 ///   不硬摆 frame。item 顺序与 displaySections[section] 完全一致 ⇒ index path 不错位。
+- (CGFloat)minimumFitHeightForTile:(HomeTileConfig *)tile {
+    switch (tile.tileType) {
+        case HomeTileTypeProfile: return 124;
+        case HomeTileTypeAnnouncement: return 150;
+        case HomeTileTypeNews: return 124;
+        case HomeTileTypeShortcut: return 84;
+        default: return 104;
+    }
+}
+
 - (NSCollectionLayoutSection *)bentoSectionForTiles:(NSArray<HomeTileConfig *> *)tiles cols:(NSInteger)cols {
     if (tiles.count == 0) return nil;
 
     const NSInteger C = MAX((NSInteger)1, cols);
     const CGFloat gap = kBentoGap;
+    // A single-column list need not round tall previews up to two uniform
+    // rows. Respect the user's stored size and use a content-specific minimum.
+    if (C == 1) {
+        NSMutableArray<NSCollectionLayoutItem *> *items = [NSMutableArray arrayWithCapacity:tiles.count];
+        CGFloat totalHeight = 0;
+        for (HomeTileConfig *tile in tiles) {
+            CGFloat height = MAX([self heightForTileConfig:tile], [self minimumFitHeightForTile:tile]);
+            [items addObject:[self bentoItemWithWidthFraction:1.0 height:height insets:NSDirectionalEdgeInsetsMake(0, 0, 0, 0)]];
+            totalHeight += height;
+        }
+        totalHeight += gap * (items.count - 1);
+        NSCollectionLayoutSize *size = [NSCollectionLayoutSize
+            sizeWithWidthDimension:[NSCollectionLayoutDimension fractionalWidthDimension:1.0]
+            heightDimension:[NSCollectionLayoutDimension absoluteDimension:totalHeight]];
+        NSCollectionLayoutGroup *group = [NSCollectionLayoutGroup verticalGroupWithLayoutSize:size subitems:items];
+        group.interItemSpacing = [NSCollectionLayoutSpacing fixedSpacing:gap];
+        return [self bentoSectionWithGroup:group];
+    }
     const CGFloat unitH = [self bentoRowUnitForTiles:tiles];   // 统一行单元高(像小组件:1×1 等大)
 
     // ★ [FIX2] 本条 section 的左右内边距 —— 必须与 bentoSectionWithGroup: 里设的完全一致。
@@ -2059,6 +2102,11 @@ static NSString *festivalGreeting(void) {
     for (HomeTileConfig *tile in tiles) {
         NSInteger cspan = MIN(AmeTileSpanColumns(tile.tileSize), C);
         NSInteger rspan = AmeTileSpanRows(tile.tileSize);
+        // Preserve the stored tile size, but expand text-heavy cards when needed.
+        CGFloat minimumHeight = [self minimumFitHeightForTile:tile];
+        if (tile.tileType == HomeTileTypeProfile || tile.tileType == HomeTileTypeAnnouncement)
+            cspan = MAX(cspan, MIN(2, C));
+        rspan = MAX(rspan, (NSInteger)ceil((minimumHeight + gap) / (unitH + gap)));
         NSInteger putRow = 0, putCol = 0;
         BOOL placed = NO;
         for (NSInteger r = 0; !placed; r++) {              // 行优先扫描
@@ -2097,13 +2145,11 @@ static NSString *festivalGreeting(void) {
     __weak typeof(self) fix2WeakSelf = self;   // ★ [FIX2] provider 内取实时容器宽(弱引用,不形成循环)
     NSCollectionLayoutGroup *group = [NSCollectionLayoutGroup customGroupWithLayoutSize:groupSize
         itemProvider:^NSArray<NSCollectionLayoutGroupCustomItem *> * _Nonnull(id<NSCollectionLayoutEnvironment> environment) {
-        // ★ [FIX2] 容器「整宽」优先取 collectionView 的实时 bounds(与 section inset 同一坐标系,最确定);
-        //   取不到再退 environment 的 contentSize / effectiveContentSize。
-        //   注意:自定义 item provider 里 effectiveContentSize 给的是**未扣 section inset** 的容器宽,
-        //   直接当可用宽会让 colW 偏大 —— 这正是「卡片偏右 / 2×2 溢出」的根因。
+        // The layout environment describes the current container during resizing.
+        // Section insets are subtracted once below.
         UICollectionView *fix2CV = fix2WeakSelf.collectionView;
-        CGFloat containerW = fix2CV ? CGRectGetWidth(fix2CV.bounds) : 0.0;
-        if (containerW <= 0) containerW = environment.container.contentSize.width;
+        CGFloat containerW = environment.container.contentSize.width;
+        if (containerW <= 0 && fix2CV) containerW = CGRectGetWidth(fix2CV.bounds);
         if (containerW <= 0) containerW = environment.container.effectiveContentSize.width;
         // ★ [FIX2] 可用宽 = 容器整宽 − 左右内边距 ⇒ 列宽一律从「可用宽 − 间距」推算。
         CGFloat innerW = containerW - insetW;
@@ -2154,19 +2200,10 @@ static NSString *festivalGreeting(void) {
 }
 
 /// ★ [UI-ADAPT] 列数分档:按「可用宽 − 左右 section 内边距 − 列间距」能塞下几张最小宽卡来定,再夹在
-///   [kBentoMinCols, kBentoMaxCols]。旧实现是单一阈值(≥700 ⇒ 3 否则 2)⇒ iPad 竖/横屏与极小屏上要么过密要么过疏。
+///   One column is used until two cards can actually fit.
 - (NSInteger)bentoColumnCountForWidth:(CGFloat)availW {
-    if (availW < 1.0) {   // 首帧宽度还没定:退化为经典值(竖 2 / 横 3),等有了真实宽度会重排。
-        return [self homeIsLandscape] ? 3 : 2;
-    }
-    // ★ 同时扣掉实时安全区(横屏灵动岛侧 ≈59pt)——section 的 contentInsets 已含它,
-    //   不扣的话“最小卡宽”会被吃掉(实测:iPhone 横屏会多出一列且单卡变窄)。
-    CGFloat usable = availW - kBentoEdgeH * 2.0 - self.homeSafeInsets.left - self.homeSafeInsets.right;
-    if (usable < 1.0) return kBentoMinCols;
-    NSInteger cols = (NSInteger)floor((usable + kBentoGap) / (kBentoMinCardWidth + kBentoGap));
-    if (cols < kBentoMinCols) cols = kBentoMinCols;
-    if (cols > kBentoMaxCols) cols = kBentoMaxCols;
-    return cols;
+    CGFloat safeWidth = availW - self.homeSafeInsets.left - self.homeSafeInsets.right;
+    return PLAirHomeColumns(safeWidth, kBentoEdgeH, kBentoGap, kBentoMinCardWidth, (int)kBentoMaxCols);
 }
 
 /// ★ [BENTO] section provider:列数由可用宽度决定,
@@ -2188,7 +2225,8 @@ static NSString *festivalGreeting(void) {
         // ★ [UI-ADAPT] 容器整宽优先取 collectionView 实时 bounds(与 section inset 同坐标系),
         //   取不到再退 effectiveContentSize ⇒ 避免“可用宽”在两个坐标系间漂移导致列数抖动。
         UICollectionView *adaptCV = strongSelf.collectionView;
-        CGFloat availW = adaptCV ? CGRectGetWidth(adaptCV.bounds) : 0.0;
+        CGFloat availW = env.container.contentSize.width;
+        if (availW < 1.0 && adaptCV) availW = CGRectGetWidth(adaptCV.bounds);
         if (availW < 1.0) availW = env.container.effectiveContentSize.width;
         NSInteger cols = [strongSelf bentoColumnCountForWidth:availW];
 
@@ -2295,6 +2333,7 @@ static NSString *festivalGreeting(void) {
                     cell.actionButton.hidden = YES;
                 }
             }
+            [cell updateActionLayout];
             return cell;
         }
             
@@ -3240,6 +3279,7 @@ static NSString *festivalGreeting(void) {
         [self applyHomeSafeAreaInsets];
     } else if (fabs(safeWidth - self.lastHeaderSafeWidth) > 0.5) {
         [self updateHomeHeaderFit];
+        [self.collectionView.collectionViewLayout invalidateLayout];
     }
 }
 

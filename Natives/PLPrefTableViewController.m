@@ -249,9 +249,10 @@ static NSString *PLAirPickDisplayValue(id value, NSDictionary *item) {
 
     NSString *cellID;
     UITableViewCellStyle cellStyle;
-    if (item[@"type"] == self.typeChildPane || item[@"type"] == self.typePickField) {
-        cellID = @"cellValue1";
-        cellStyle = UITableViewCellStyleValue1;
+    BOOL showsValue = item[@"type"] == self.typeChildPane || item[@"type"] == self.typePickField;
+    if (showsValue) {
+        cellID = @"cellValueStacked";
+        cellStyle = UITableViewCellStyleSubtitle;
     } else {
         cellID = @"cellSubtitle";
         cellStyle = UITableViewCellStyleSubtitle;
@@ -297,7 +298,7 @@ static NSString *PLAirPickDisplayValue(id value, NSDictionary *item) {
     cell.imageView.tintColor = destructive ? UIColor.systemRedColor : nil;
     cell.imageView.image = [UIImage systemImageNamed:item[@"icon"]];
     
-    if (cellStyle != UITableViewCellStyleValue1) {
+    if (!showsValue) {
         cell.detailTextLabel.text = nil;
         if ([item[@"hasDetail"] boolValue] && self.prefDetailVisible) {
             cell.detailTextLabel.text = localize(([NSString stringWithFormat:@"preference.detail.%@", key]), nil);

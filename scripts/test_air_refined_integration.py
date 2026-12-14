@@ -43,7 +43,7 @@ assert '((PLAirRefinedController *)host).tabs' in panel
 assert '((PLAirRefinedController *)current).tabs' in hook
 assert 'if (!self.refinedLauncherPanel || self.refinedPanelVisible)' in panel
 assert 'self.downloadCenterButton.hidden = !self.refinedLauncherPanel' in panel
-assert 'self.launchHeightConstraint.constant = 48' in panel
+assert 'self.launchHeightConstraint.constant = 44' in panel
 assert 'self.refinedLauncherPanel ? 44' in panel
 assert 'UIApplicationDidBecomeActiveNotification' in panel
 visibility = panel[panel.index('- (void)setRefinedPanelVisible:'):panel.index('#pragma mark', panel.index('- (void)setRefinedPanelVisible:'))]
@@ -57,4 +57,9 @@ assert '[selectedValue isEqual:value]' in prefs
 assert '[selectedValue isEqual:pickKeys[i]]' in prefs
 assert 'MIN(pickKeys.count, pickList.count)' in prefs
 assert 'UIView *anchor = cell ?: self.tableView;' in prefs
+assert 'refinedLaunchPanelVisible' in shell and 'refinedLaunchPanelVisible' in home
+assert 'self.tabs.selectedIndex == 0' in shell
+assert 'configurationWithPointSize:18' in shell
+assert 'self.refinedLauncherPanel ? self.executeJarBtn.topAnchor' in panel
+assert 'self.refinedLauncherPanel ? self.manageVersionBtn.topAnchor' in panel
 print("Refined containment, state, safe area and touch sizing source guards passed")

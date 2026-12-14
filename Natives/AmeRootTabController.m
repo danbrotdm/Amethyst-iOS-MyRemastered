@@ -40,6 +40,7 @@ NSString * const PLAirRefinedLayoutDidChangeNotification = @"PLAirRefinedLayoutD
 @interface AmeRootTabController () <UITabBarControllerDelegate>
 @property(nonatomic, weak) PLAirRefinedController *refinedHost;
 @property(nonatomic, readwrite) BOOL refinedLayoutActive;
+@property(nonatomic, readwrite) BOOL refinedLaunchPanelVisible;
 @end
 
 // ★ [TAB-INST-REVERT] 已删除分段容器 InstancesTabViewController:「实例」标签(index 3)
@@ -94,15 +95,24 @@ NSString * const PLAirRefinedLayoutDidChangeNotification = @"PLAirRefinedLayoutD
 
 @implementation AmeRootTabController
 @synthesize refinedLayoutActive = _refinedLayoutActive;
+@synthesize refinedLaunchPanelVisible = _refinedLaunchPanelVisible;
 
 - (void)setSelectedIndex:(NSUInteger)selectedIndex {
     [super setSelectedIndex:selectedIndex];
     [self.refinedHost refreshRailSelection];
+    [self.refinedHost.viewIfLoaded setNeedsLayout];
 }
 
 - (void)setSelectedViewController:(UIViewController *)selectedViewController {
     [super setSelectedViewController:selectedViewController];
     [self.refinedHost refreshRailSelection];
+    [self.refinedHost.viewIfLoaded setNeedsLayout];
+}
+
+- (void)setRefinedLaunchPanelVisible:(BOOL)visible {
+    if (_refinedLaunchPanelVisible == visible) return;
+    _refinedLaunchPanelVisible = visible;
+    [[NSNotificationCenter defaultCenter] postNotificationName:PLAirRefinedLayoutDidChangeNotification object:self];
 }
 
 - (void)setRefinedLayoutActive:(BOOL)active {
@@ -196,6 +206,7 @@ static UIViewController *AmeWrapInNav(UIViewController *vc) {
     NSInteger idx = [tabBarController.viewControllers indexOfObject:viewController];
     if (idx == NSNotFound) return;
     [self.refinedHost refreshRailSelection];
+    [self.refinedHost.viewIfLoaded setNeedsLayout];
     NSLog(@"[ROOTTAB] tap index=%ld", (long)idx);
     // 广播给关心导航的老代码(LauncherMenuViewController 等);页面本身由 UIKit 负责切
     [[NSNotificationCenter defaultCenter] postNotificationName:AmeTabTappedNotification
@@ -290,11 +301,13 @@ static UIViewController *AmeWrapInNav(UIViewController *vc) {
     for (NSUInteger i = 0; i < icons.count; i++) {
         UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
         button.tag = i;
-        UIImageSymbolConfiguration *symbol = [UIImageSymbolConfiguration configurationWithPointSize:23 weight:UIImageSymbolWeightMedium];
+        UIImageSymbolConfiguration *symbol = [UIImageSymbolConfiguration configurationWithPointSize:18 weight:UIImageSymbolWeightRegular scale:UIImageSymbolScaleSmall];
+        button.imageView.contentMode = UIViewContentModeScaleAspectFit;
+        button.contentEdgeInsets = UIEdgeInsetsMake(10, 10, 10, 10);
         [button setImage:[UIImage systemImageNamed:icons[i] withConfiguration:symbol] forState:UIControlStateNormal];
         UINavigationController *nav = (UINavigationController *)self.tabs.viewControllers[i];
         button.accessibilityLabel = nav.viewControllers.firstObject.tabBarItem.title ?: nav.tabBarItem.title;
-        button.layer.cornerRadius = 11;
+        button.layer.cornerRadius = 10;
         button.layer.cornerCurve = kCACornerCurveContinuous;
         [button addTarget:self action:@selector(railTapped:) forControlEvents:UIControlEventTouchUpInside];
         [self.rail addSubview:button];
@@ -374,12 +387,13 @@ static UIViewController *AmeWrapInNav(UIViewController *vc) {
     UIEdgeInsets sa = self.view.safeAreaInsets;
     CGFloat w = CGRectGetWidth(b), h = CGRectGetHeight(b);
     PLAirNotchSide notch = [self physicalNotchSideForWidth:w];
-    PLAirRefinedGeometry g = PLAirRefinedLayout(w, h, sa.top, sa.bottom, sa.left, sa.right, notch);
+    PLAirRefinedGeometry g = PLAirRefinedLayoutForTab(w, h, sa.top, sa.bottom, sa.left, sa.right, notch, self.tabs.selectedIndex == 0);
     // Do not display three panels over a temporarily unresolved scene orientation.
     BOOL active = g.active && self.view.window && UIInterfaceOrientationIsLandscape(self.view.window.windowScene.interfaceOrientation);
     BOOL changed = active != self.tabs.refinedLayoutActive;
     if (!active) {
         [self.launchPanel setRefinedPanelVisible:NO];
+        self.tabs.refinedLaunchPanelVisible = NO;
         self.rail.hidden = YES;
         self.panelContainer.hidden = YES;
         self.centerBacking.hidden = YES;
@@ -392,18 +406,24 @@ static UIViewController *AmeWrapInNav(UIViewController *vc) {
 
     self.rail.frame = CGRectMake(g.left, g.top, g.railWidth, g.height);
     self.center.frame = CGRectMake(g.centerX, g.top, g.centerWidth, g.height);
-    self.panelContainer.frame = CGRectMake(g.panelX, g.top, g.panelWidth, g.height);
-    self.launchPanel.view.frame = self.panelContainer.bounds;
+    // Keep the hidden controller at its previous valid size, not a 0x0 frame.
+    if (g.showPanel) {
+        self.panelContainer.frame = CGRectMake(g.panelX, g.top, g.panelWidth, g.height);
+        self.launchPanel.view.frame = self.panelContainer.bounds;
+        [self.launchPanel setRefinedPanelVisible:YES];
+    } else {
+        [self.launchPanel setRefinedPanelVisible:NO];
+    }
+    self.panelContainer.hidden = !g.showPanel;
     if (changed) {
         self.rail.hidden = NO;
         self.centerBacking.hidden = NO;
-        self.panelContainer.hidden = NO;
         self.center.layer.cornerRadius = 14;
         self.center.layer.cornerCurve = kCACornerCurveContinuous;
         self.center.clipsToBounds = YES;
-        [self.launchPanel setRefinedPanelVisible:YES];
         [self.tabs setRefinedLayoutActive:YES];
     }
+    self.tabs.refinedLaunchPanelVisible = g.showPanel;
     CGFloat slot = (g.height - 16) / MAX(1, self.railButtons.count);
     for (NSUInteger i = 0; i < self.railButtons.count; i++) {
         self.railButtons[i].frame = CGRectMake((g.railWidth - 44) / 2, 8 + i * slot + (slot - 44) / 2, 44, 44);

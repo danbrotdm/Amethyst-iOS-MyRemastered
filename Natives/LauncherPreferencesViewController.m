@@ -1549,6 +1549,7 @@
     if ([currentHeader isKindOfClass:[UISearchBar class]]) {
         searchBar = (UISearchBar *)currentHeader;
     }
+    if (!searchBar) return;
     [searchBar removeFromSuperview];
 
     // 让 searchBar 适配自定义背景（透明、文字色跟随系统）
@@ -1601,8 +1602,8 @@
     titleLabel.text = [self appName];
     titleLabel.font = [UIFont systemFontOfSize:17 weight:UIFontWeightBold];
     titleLabel.textColor = [UIColor labelColor];
-    titleLabel.adjustsFontSizeToFitWidth = YES;
-    titleLabel.minimumScaleFactor = 0.8;
+    titleLabel.numberOfLines = 0;
+    titleLabel.lineBreakMode = NSLineBreakByWordWrapping;
     [heroCard addSubview:titleLabel];
 
     // 副标题（第一行 App 版本，第二行 设备名 · iOS 系统版本）
@@ -1653,8 +1654,9 @@
 
         // iconView：56x56，左侧 16pt、上下 16pt
         [iconView.leadingAnchor constraintEqualToAnchor:heroCard.leadingAnchor constant:16],
-        [iconView.topAnchor constraintEqualToAnchor:heroCard.topAnchor constant:16],
-        [iconView.bottomAnchor constraintEqualToAnchor:heroCard.bottomAnchor constant:-16],
+        [iconView.centerYAnchor constraintEqualToAnchor:heroCard.centerYAnchor],
+        [iconView.topAnchor constraintGreaterThanOrEqualToAnchor:heroCard.topAnchor constant:16],
+        [iconView.bottomAnchor constraintLessThanOrEqualToAnchor:heroCard.bottomAnchor constant:-16],
         [iconView.widthAnchor constraintEqualToConstant:56],
         [iconView.heightAnchor constraintEqualToConstant:56],
 
@@ -1689,6 +1691,22 @@
     container.frame = CGRectMake(0, 0, width, fittingHeight);
 
     self.tableView.tableHeaderView = container;
+}
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    UIView *header = self.tableView.tableHeaderView;
+    if (!header || self.heroCard.superview != header) return;
+    CGFloat width = CGRectGetWidth(self.tableView.bounds);
+    if (width <= 0) return;
+    CGFloat height = ceil([header systemLayoutSizeFittingSize:CGSizeMake(width, 0)
+        withHorizontalFittingPriority:UILayoutPriorityRequired
+        verticalFittingPriority:UILayoutPriorityFittingSizeLevel].height);
+    if (height > 0 && (fabs(CGRectGetWidth(header.frame) - width) > 0.5 ||
+                      fabs(CGRectGetHeight(header.frame) - height) > 0.5)) {
+        header.frame = CGRectMake(0, 0, width, height);
+        self.tableView.tableHeaderView = header;
+    }
 }
 
 - (void)dealloc {

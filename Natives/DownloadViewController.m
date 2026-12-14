@@ -503,6 +503,7 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
 @property (nonatomic, strong) UISegmentedControl *tabSegment;
 @property (nonatomic, strong) UIScrollView *tabSegmentScrollView;
 @property (nonatomic, strong) UISegmentedControl *versionFilterSegment;
+@property (nonatomic, strong) UIScrollView *versionFilterScrollView;
 // versionFilterSegment 高度约束：版本 tab 显示（约 32pt），其他 tab 设为 0，
 // 避免 hidden=YES 时仍占空间导致 tabSegment 与 searchBar 之间出现"大白条"。
 @property (nonatomic, strong) NSLayoutConstraint *versionFilterHeightConstraint;
@@ -850,18 +851,41 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
     self.versionFilterSegment.translatesAutoresizingMaskIntoConstraints = NO;
     self.versionFilterSegment.selectedSegmentIndex = 0;
     [self.versionFilterSegment addTarget:self action:@selector(versionFilterChanged:) forControlEvents:UIControlEventValueChanged];
-    [self.view addSubview:self.versionFilterSegment];
-
-    // 高度约束：版本 tab 时设为 32（系统默认 UISegmentedControl 高度），其他 tab 设为 0
-    // 避免 hidden=YES 仍占空间导致 tabSegment 与 searchBar 之间出现"大白条"
-    self.versionFilterHeightConstraint = [self.versionFilterSegment.heightAnchor constraintEqualToConstant:32];
-
+    // Give long localizations enough horizontal space without squeezing the
+    // filters or expanding the view past its safe area.
+    UIScrollView *scroll = [[UIScrollView alloc] init];
+    self.versionFilterScrollView = scroll;
+    scroll.translatesAutoresizingMaskIntoConstraints = NO;
+    scroll.showsHorizontalScrollIndicator = YES;
+    scroll.showsVerticalScrollIndicator = NO;
+    scroll.directionalLockEnabled = YES;
+    scroll.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+    [self.view addSubview:scroll];
+    [scroll addSubview:self.versionFilterSegment];
+    NSDictionary *attrs = @{NSFontAttributeName: [UIFont systemFontOfSize:13 weight:UIFontWeightMedium]};
+    [self.versionFilterSegment setTitleTextAttributes:attrs forState:UIControlStateNormal];
+    CGFloat segmentWidth = 44;
+    for (NSUInteger i = 0; i < self.versionFilterSegment.numberOfSegments; i++) {
+        NSString *title = [self.versionFilterSegment titleForSegmentAtIndex:i] ?: @"";
+        segmentWidth = MAX(segmentWidth, ceil([title sizeWithAttributes:attrs].width) + 20);
+    }
+    self.versionFilterHeightConstraint = [scroll.heightAnchor constraintEqualToConstant:44];
     [NSLayoutConstraint activateConstraints:@[
-        [self.versionFilterSegment.topAnchor constraintEqualToAnchor:self.tabSegment.bottomAnchor constant:8],
-        [self.versionFilterSegment.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor constant:16],
-        [self.versionFilterSegment.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor constant:-16],
-        self.versionFilterHeightConstraint
+        [scroll.topAnchor constraintEqualToAnchor:self.tabSegmentScrollView.bottomAnchor constant:8],
+        [scroll.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor constant:12],
+        [scroll.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor constant:-12],
+        self.versionFilterHeightConstraint,
+        [self.versionFilterSegment.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor],
+        [self.versionFilterSegment.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor],
+        [self.versionFilterSegment.leadingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.leadingAnchor],
+        [self.versionFilterSegment.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor],
+        [self.versionFilterSegment.heightAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.heightAnchor],
+        [self.versionFilterSegment.widthAnchor constraintGreaterThanOrEqualToAnchor:scroll.frameLayoutGuide.widthAnchor],
+        [self.versionFilterSegment.widthAnchor constraintGreaterThanOrEqualToConstant:segmentWidth * self.versionFilterSegment.numberOfSegments]
     ]];
+    NSLayoutConstraint *preferred = [self.versionFilterSegment.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor];
+    preferred.priority = UILayoutPriorityDefaultHigh;
+    preferred.active = YES;
 }
 
 - (void)setupSearchBar {
@@ -909,7 +933,7 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
         // 关键修复：searchBar.leading 跟随 filterSidebarContainer.trailing（与各 tab 表格一致），
         // 这样侧边筛选栏展开时搜索框会自动右移避让，不再被筛选栏遮挡。
         // 之前 searchBar.leading = view.leading+8，侧栏展开（140/180pt）时水平重叠遮挡搜索框左半部分。
-        [self.searchBar.topAnchor constraintEqualToAnchor:self.versionFilterSegment.bottomAnchor constant:8],
+        [self.searchBar.topAnchor constraintEqualToAnchor:self.versionFilterScrollView.bottomAnchor constant:8],
         [self.searchBar.leadingAnchor constraintEqualToAnchor:self.filterSidebarContainer.trailingAnchor constant:8],
         [self.searchBar.trailingAnchor constraintEqualToAnchor:self.importModpackButton.leadingAnchor constant:-8],
 
@@ -1699,7 +1723,7 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
     // The status group belongs to the selected tab only.
     [self hideCatalogStatus];
     void (^applyVisibility)(void) = ^{
-        self.versionFilterSegment.hidden = (index != 0);
+        self.versionFilterScrollView.hidden = (index != 0);
         self.versionCollectionView.hidden = (index != 0);
         // 搜索框对所有 tab 都显示（版本 tab 用于按版本号前缀过滤本地+远程版本列表）
         self.searchBar.hidden = NO;
@@ -1742,7 +1766,7 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
 
     // versionFilterSegment 高度同步切换：版本 tab 显示 32pt，其他 tab 设为 0 不占空间，
     // 避免 hidden=YES 仍占空间导致 tabSegment 与 searchBar 之间出现"大白条"
-    self.versionFilterHeightConstraint.constant = (index == 0) ? 32 : 0;
+    self.versionFilterHeightConstraint.constant = (index == 0) ? 44 : 0;
 
     // 整合包 tab 显示"导入本地整合包"按钮（参照 FCL 安卓），其他 tab 隐藏且宽度归零不占空间
     BOOL showImportButton = (index == 5);

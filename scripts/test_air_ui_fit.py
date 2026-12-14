@@ -38,4 +38,17 @@ for method in ("sidebarModrinthClicked:nil", "sidebarCurseforgeClicked:nil", "sh
     assert method in menu, method
 for name in ("Version", "Sort", "Loader"):
     assert f"(self.filterSidebarContainer.hidden || self.sidebar{name}Button.hidden) ? self.filterButton" in catalog
+assert "PLAirHomeColumns(safeWidth" in home
+assert "if (C == 1)" in home and "verticalGroupWithLayoutSize:size subitems:items" in home
+assert "messageAboveAction.active = !self.actionButton.hidden" in home
+assert "[cell updateActionLayout]" in home
+assert "summaryLabel.bottomAnchor constraintLessThanOrEqualToAnchor:self.placeholderLabel.topAnchor" in home
+assert "showsValue" in prefs and "cellValueStacked" in prefs
+assert "if (!showsValue)" in prefs
+hero = (root / "Natives/LauncherPreferencesViewController.m").read_text()
+assert "iconView.topAnchor constraintGreaterThanOrEqualToAnchor:heroCard.topAnchor" in hero
+assert "self.heroCard.superview != header" in hero
+assert "systemLayoutSizeFittingSize:CGSizeMake(width, 0)" in hero
+assert "self.versionFilterScrollView.hidden = (index != 0)" in catalog
+assert "self.versionFilterSegment.widthAnchor constraintGreaterThanOrEqualToConstant:segmentWidth * self.versionFilterSegment.numberOfSegments" in catalog
 print("Air UI fit source checks passed")

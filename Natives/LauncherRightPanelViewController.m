@@ -417,7 +417,7 @@ extern void setPrefInt(NSString *key, NSInteger value);
     [self.view addSubview:self.executeJarBtn];
     
     if (self.refinedLauncherPanel) {
-        self.avatarImageView.layer.cornerRadius = 28;
+        self.avatarImageView.layer.cornerRadius = 22;
         self.avatarImageView.isAccessibilityElement = YES;
         self.avatarImageView.accessibilityLabel = self.usernameLabel.text;
         self.avatarImageView.accessibilityTraits = UIAccessibilityTraitButton;
@@ -427,11 +427,11 @@ extern void setPrefInt(NSString *key, NSInteger value);
         self.progressLabel.adjustsFontSizeToFitWidth = YES;
         self.progressLabel.minimumScaleFactor = 0.7;
         for (UIButton *button in @[self.executeJarBtn, self.manageVersionBtn, self.downloadCenterButton]) {
-            button.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
+            button.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
             button.titleLabel.numberOfLines = 2;
             button.titleLabel.textAlignment = NSTextAlignmentCenter;
             button.titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
-            button.contentEdgeInsets = UIEdgeInsetsMake(3, 3, 3, 3);
+            button.contentEdgeInsets = UIEdgeInsetsMake(4, 6, 4, 6);
             button.backgroundColor = [UIColor tertiarySystemFillColor];
             button.layer.cornerRadius = 10;
         }
@@ -455,29 +455,29 @@ extern void setPrefInt(NSString *key, NSInteger value);
     // ★ [NORIGHT] 这一整组约束改存进属性:容器被归零时整组停用 ⇒ 0×0 不会与内部 required 约束冲突。
     self.norightPanelConstraints = @[
         // 头像（顶部）
-        [self.avatarImageView.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:10],   // ★ [NOOVERLAP-2]
+        [self.avatarImageView.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:(self.refinedLauncherPanel ? 8 : 10)],   // ★ [NOOVERLAP-2]
         [self.avatarImageView.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
         // ★ [NOOVERLAP-2] 上半截压矮,给"下载中心"按钮腾位置(见文件末硬防护)
-        [self.avatarImageView.widthAnchor constraintEqualToConstant:56],
-        [self.avatarImageView.heightAnchor constraintEqualToConstant:56],
+        [self.avatarImageView.widthAnchor constraintEqualToConstant:(self.refinedLauncherPanel ? 44 : 56)],
+        [self.avatarImageView.heightAnchor constraintEqualToConstant:(self.refinedLauncherPanel ? 44 : 56)],
 
         // 用户名
-        [self.usernameLabel.topAnchor constraintEqualToAnchor:self.avatarImageView.bottomAnchor constant:6],   // ★ [NOOVERLAP-2]
+        [self.usernameLabel.topAnchor constraintEqualToAnchor:self.avatarImageView.bottomAnchor constant:(self.refinedLauncherPanel ? 4 : 6)],   // ★ [NOOVERLAP-2]
         [self.usernameLabel.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:12],
         [self.usernameLabel.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-12],
 
         // 版本
-        [self.versionLabel.topAnchor constraintEqualToAnchor:self.usernameLabel.bottomAnchor constant:3],   // ★ [NOOVERLAP-2]
+        [self.versionLabel.topAnchor constraintEqualToAnchor:self.usernameLabel.bottomAnchor constant:(self.refinedLauncherPanel ? 2 : 3)],   // ★ [NOOVERLAP-2]
         [self.versionLabel.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:12],
         [self.versionLabel.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-12],
 
         // 进度标签
-        [self.progressLabel.topAnchor constraintEqualToAnchor:self.versionLabel.bottomAnchor constant:5],   // ★ [NOOVERLAP-2]
+        [self.progressLabel.topAnchor constraintEqualToAnchor:self.versionLabel.bottomAnchor constant:(self.refinedLauncherPanel ? 3 : 5)],   // ★ [NOOVERLAP-2]
         [self.progressLabel.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:12],
         [self.progressLabel.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-12],
 
         // 进度条
-        [self.progressView.topAnchor constraintEqualToAnchor:self.progressLabel.bottomAnchor constant:4],
+        [self.progressView.topAnchor constraintEqualToAnchor:self.progressLabel.bottomAnchor constant:(self.refinedLauncherPanel ? 2 : 4)],
         [self.progressView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:12],
         [self.progressView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-12],
 
@@ -511,8 +511,8 @@ extern void setPrefInt(NSString *key, NSInteger value);
         [self.executeJarBtn.heightAnchor constraintEqualToConstant:(self.refinedLauncherPanel ? 44 : 38)],
 
         // 管理版本按钮（最底部，右半区，与执行Jar 同一排）
-        [self.manageVersionBtn.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-12],
-        [self.manageVersionBtn.leadingAnchor constraintEqualToAnchor:self.executeJarBtn.trailingAnchor constant:8],
+        [self.manageVersionBtn.bottomAnchor constraintEqualToAnchor:(self.refinedLauncherPanel ? self.executeJarBtn.topAnchor : self.view.safeAreaLayoutGuide.bottomAnchor) constant:(self.refinedLauncherPanel ? -4 : -12)],
+        [self.manageVersionBtn.leadingAnchor constraintEqualToAnchor:(self.refinedLauncherPanel ? self.view.leadingAnchor : self.executeJarBtn.trailingAnchor) constant:(self.refinedLauncherPanel ? 12 : 8)],
         [self.manageVersionBtn.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-12],
         [self.manageVersionBtn.heightAnchor constraintEqualToConstant:(self.refinedLauncherPanel ? 44 : 38)],
 
@@ -521,7 +521,7 @@ extern void setPrefInt(NSString *key, NSInteger value);
 
         // 启动按钮（占满整排，位于两按钮上方）
         // ★ [LAUNCHA] 高度改为可调常量：竖屏紧凑 36pt，横屏保持原 46pt（见 ameApplyLaunchButtonAppearance）
-        self.launchToExecuteConstraint = [self.launchButton.bottomAnchor constraintEqualToAnchor:self.executeJarBtn.topAnchor constant:-8], // ★ [LAUNCHA]
+        self.launchToExecuteConstraint = [self.launchButton.bottomAnchor constraintEqualToAnchor:(self.refinedLauncherPanel ? self.manageVersionBtn.topAnchor : self.executeJarBtn.topAnchor) constant:-8], // ★ [LAUNCHA]
         [self.launchButton.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:12],
         [self.launchButton.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-12],
         self.launchHeightConstraint = [self.launchButton.heightAnchor constraintEqualToConstant:46], // ★ [LAUNCHA]
@@ -607,11 +607,12 @@ extern void setPrefInt(NSString *key, NSInteger value);
     self.downloadToJitConstraint.constant   = portrait ? -6.0 : -8.0;
     self.bottomRowMarginConstraint.constant = portrait ? -10.0 : -12.0;
     if (self.refinedLauncherPanel) {
-        self.launchHeightConstraint.constant = 48;
+        self.launchHeightConstraint.constant = 44;
         self.jitHeightConstraint.constant = 28;
-        self.jitToLaunchConstraint.constant = -6;
-        self.launchToExecuteConstraint.constant = -6;
-        self.downloadToJitConstraint.constant = -6;
+        self.jitToLaunchConstraint.constant = -4;
+        self.launchToExecuteConstraint.constant = -4;
+        self.downloadToJitConstraint.constant = -4;
+        self.bottomRowMarginConstraint.constant = -8;
     }
 
     // ---- ② 观感 ----

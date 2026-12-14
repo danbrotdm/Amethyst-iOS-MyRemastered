@@ -6,28 +6,36 @@
 static int near(double a, double b) { return fabs(a - b) < 0.001; }
 
 static void check(double w, double h, double t, double b, double l, double r, PLAirNotchSide side) {
-    PLAirRefinedGeometry g = PLAirRefinedLayout(w, h, t, b, l, r, side);
     PLAirHorizontalInsets available = PLAirRefinedInsets(l, r, side);
-    if (!g.active) {
-        assert(w <= h || w - available.left - available.right - 12 < 650 ||
-               h - t - b - 12 < 340);
-        return;
+    for (int home=0; home<=1; ++home) {
+        PLAirRefinedGeometry g = PLAirRefinedLayoutForTab(w, h, t, b, l, r, side, home);
+        double usableW = w - available.left - available.right - 12;
+        double usableH = h - t - b - 12;
+        if (!g.active) {
+            assert(w <= h || usableW < 440 || usableH < 240);
+            continue;
+        }
+        assert(near(g.left, available.left + 6));
+        assert(near(g.top, t + 6));
+        assert(near(g.top + g.height, h - b - 6));
+        assert(near(g.centerX, g.left + g.railWidth + 8));
+        assert(near(g.panelX, g.centerX + g.centerWidth + (g.showPanel ? 8 : 0)));
+        assert(near(g.panelX + g.panelWidth, w - available.right - 6));
+        assert(g.railWidth >= 44 && g.centerWidth >= 382);
+        assert((g.height - 16) / 5 >= 44);
+        assert(g.showPanel == (home && usableW >= 650 && usableH >= 355));
+        if (g.showPanel) {
+            assert(g.centerWidth >= 420 && g.panelWidth >= 164);
+            /* Four full-width 44pt buttons with 12pt horizontal padding. */
+            assert(g.panelWidth - 24 >= 140);
+            /* Profile, progress, four buttons, status, spacing. */
+            double topBlock = 8 + 44 + 4 + 20 + 2 + 17 + 3 + 15 + 2 + 4;
+            double bottomBlock = 8 + 44 + 4 + 44 + 4 + 44 + 4 + 28 + 4 + 44 + 8;
+            assert(g.height >= topBlock + bottomBlock);
+        } else {
+            assert(g.panelWidth == 0 && near(g.centerWidth, usableW - g.railWidth - 8));
+        }
     }
-    assert(near(g.left, available.left + 6));
-    assert(near(g.top, t + 6));
-    assert(near(g.top + g.height, h - b - 6));
-    assert(near(g.centerX, g.left + g.railWidth + 8));
-    assert(near(g.panelX, g.centerX + g.centerWidth + 8));
-    assert(near(g.panelX + g.panelWidth, w - available.right - 6));
-    assert(g.railWidth >= 44 && g.centerWidth >= 420 && g.panelWidth >= 152);
-    /* Two full-width 44pt targets, 24pt padding and 8pt gap. */
-    assert((g.panelWidth - 32) / 2 >= 44);
-    /* Five rail buttons, with 8pt top/bottom padding and empty space. */
-    assert((g.height - 16) / 5 >= 44);
-    /* Panel vertical budget at the fixed refined font sizes. */
-    double topBlock = 10 + 56 + 6 + 20 + 3 + 17 + 5 + 14 + 4 + 3;
-    double bottomBlock = 12 + 44 + 6 + 48 + 6 + 28 + 6 + 44 + 8;
-    assert(g.height >= topBlock + bottomBlock);
 }
 
 int main(void) {
@@ -55,9 +63,19 @@ int main(void) {
     sa = PLAirRefinedInsets(0, 0, PLAirNotchLeft);
     assert(sa.left == 0 && sa.right == 0);
     assert(!PLAirRefinedLayout(393, 852, 62, 34, 0, 0, PLAirNotchUnknown).active);
-    assert(!PLAirRefinedLayout(568, 320, 0, 0, 0, 0, PLAirNotchUnknown).active);
-    assert(!PLAirRefinedLayout(852, 300, 0, 21, 62, 62, PLAirNotchLeft).active);
+    assert(PLAirRefinedLayout(568, 320, 0, 0, 0, 0, PLAirNotchUnknown).active);
+    assert(!PLAirRefinedLayout(568, 320, 0, 0, 0, 0, PLAirNotchUnknown).showPanel);
+    assert(PLAirRefinedLayout(852, 300, 0, 21, 62, 62, PLAirNotchLeft).active);
+    assert(!PLAirRefinedLayout(852, 300, 0, 21, 62, 62, PLAirNotchLeft).showPanel);
     assert(PLAirRefinedLayout(667, 375, 0, 0, 0, 0, PLAirNotchUnknown).active);
+    /* Observed device bounds and the intermediate rotation window. */
+    PLAirRefinedGeometry normal = PLAirRefinedLayout(874, 402, 0, 21, 62, 62, PLAirNotchLeft);
+    PLAirRefinedGeometry shortH = PLAirRefinedLayout(874, 402, 0, 64, 62, 62, PLAirNotchLeft);
+    PLAirRefinedGeometry transient = PLAirRefinedLayout(562, 370, 0, 64, 0, 0, PLAirNotchUnknown);
+    assert(normal.showPanel && shortH.active && !shortH.showPanel && transient.active && !transient.showPanel);
+    assert(shortH.centerWidth > normal.centerWidth);
+    assert(!PLAirRefinedLayoutForTab(874, 402, 0, 21, 62, 62, PLAirNotchLeft, 0).showPanel);
+    assert(!PLAirRefinedLayout(402, 874, 62, 65, 0, 0, PLAirNotchUnknown).active);
     int cases=0;
     for (int w=568;w<=1000;w+=4)
         for (int h=300;h<=460;h+=4)
@@ -66,7 +84,8 @@ int main(void) {
                     check(w,h,0,21,inset,inset,(PLAirNotchSide)orientation);
                     check(w,h,0,21,inset,0,(PLAirNotchSide)orientation);
                     check(w,h,0,21,0,inset,(PLAirNotchSide)orientation);
-                    cases+=3;
+                    check(w,h,0,64,inset,inset,(PLAirNotchSide)orientation);
+                    cases+=4;
                 }
     printf("Geometry cases passed: %d\n", cases);
     return 0;

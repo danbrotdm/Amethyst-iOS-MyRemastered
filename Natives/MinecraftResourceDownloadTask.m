@@ -31,6 +31,7 @@ static const NSUInteger kMCStageIndexVerify = 5;
 
 @interface MinecraftResourceDownloadTask ()
 @property AFURLSessionManager* manager;
+@property (nonatomic, copy) NSString *gameDirectory;
 @property (atomic, strong, readwrite) DownloadTaskItem *currentDownloadTaskItem;
 @property (nonatomic, copy) NSString *currentVersionId;
 @property (nonatomic, assign) BOOL isObservingTaskProgress;
@@ -99,6 +100,8 @@ static const NSUInteger kMCStageIndexVerify = 5;
 - (instancetype)init {
     self = [super init];
     self.manager = [MinecraftResourceDownloadTask sharedBackgroundSessionManager];
+    const char *gameDir = getenv("POJAV_GAME_DIR");
+    self.gameDirectory = gameDir ? [@(gameDir) stringByResolvingSymlinksInPath] : nil;
     self.validationQueue = dispatch_queue_create("com.air-devs.air.download-validation", DISPATCH_QUEUE_SERIAL);
     self.fileList = [NSMutableArray new];
     self.progressList = [NSMutableArray new];
@@ -337,7 +340,7 @@ static const NSUInteger kMCStageIndexVerify = 5;
         versionStr = getPrefObject(@"internal.latest_version.snapshot");
     }
 
-    NSString *path = [NSString stringWithFormat:@"%1$s/versions/%2$@/%2$@.json", getenv("POJAV_GAME_DIR"), versionStr];
+    NSString *path = [NSString stringWithFormat:@"%1$@/versions/%2$@/%2$@.json", self.gameDirectory, versionStr];
     // Find it again to resolve latest-*
     version = (id)[MinecraftResourceUtils findVersion:versionStr inList:remoteVersionList];
 
@@ -348,7 +351,7 @@ static const NSUInteger kMCStageIndexVerify = 5;
             return;
         }
         if (self.metadata[@"inheritsFrom"]) {
-            NSMutableDictionary *inheritsFromDict = parseJSONFromFile([NSString stringWithFormat:@"%1$s/versions/%2$@/%2$@.json", getenv("POJAV_GAME_DIR"), self.metadata[@"inheritsFrom"]]);
+            NSMutableDictionary *inheritsFromDict = parseJSONFromFile([NSString stringWithFormat:@"%1$@/versions/%2$@/%2$@.json", self.gameDirectory, self.metadata[@"inheritsFrom"]]);
             if (inheritsFromDict && !inheritsFromDict[@"NSErrorObject"]) {  // 添加错误字典检测
                 // 修复：parseJSONFromFile 返回错误字典而非 nil，
                 //   导致 inheritsFrom 父版本缺失时错误字典被当作 metadata
@@ -373,7 +376,7 @@ static const NSUInteger kMCStageIndexVerify = 5;
         } else if (json[@"inheritsFrom"]) {
             version = (id)[MinecraftResourceUtils findVersion:json[@"inheritsFrom"] inList:remoteVersionList];
             if (version) {
-                path = [NSString stringWithFormat:@"%1$s/versions/%2$@/%2$@.json", getenv("POJAV_GAME_DIR"), json[@"inheritsFrom"]];
+                path = [NSString stringWithFormat:@"%1$@/versions/%2$@/%2$@.json", self.gameDirectory, json[@"inheritsFrom"]];
             } else {
                 // 阶段5修复（参照 FCL ModpackHelper.ensureCompleteVersion）：
                 // findVersion 失败通常因为 remoteVersionList 尚未加载（整合包导入在后台线程，
@@ -381,8 +384,8 @@ static const NSUInteger kMCStageIndexVerify = 5;
                 // 此时检查父版本 JSON 是否已由 ensureParentVersionExists 预先下载：
                 //   - 已存在 → 直接走 completionBlock，后续 libraries/assets 下载照常进行
                 //   - 不存在 → 报错（启动器无法继续）
-                NSString *parentJsonPath = [NSString stringWithFormat:@"%1$s/versions/%2$@/%2$@.json",
-                                            getenv("POJAV_GAME_DIR"), json[@"inheritsFrom"]];
+                NSString *parentJsonPath = [NSString stringWithFormat:@"%1$@/versions/%2$@/%2$@.json",
+                                            self.gameDirectory, json[@"inheritsFrom"]];
                 if ([NSFileManager.defaultManager fileExistsAtPath:parentJsonPath]) {
                     NSLog(@"[MCDL] remoteVersionList not loaded, but parent version JSON exists: %@", parentJsonPath);
                     completionBlock();
@@ -416,7 +419,7 @@ static const NSUInteger kMCStageIndexVerify = 5;
         return;
     }
     NSString *name = [NSString stringWithFormat:@"assets/indexes/%@.json", assetIndex[@"id"]];
-    NSString *path = [@(getenv("POJAV_GAME_DIR")) stringByAppendingPathComponent:name];
+    NSString *path = [self.gameDirectory stringByAppendingPathComponent:name];
     NSString *url = assetIndex[@"url"];
     NSString *sha = url.stringByDeletingLastPathComponent.lastPathComponent;
     NSUInteger size = [assetIndex[@"size"] unsignedLongLongValue];
@@ -471,7 +474,7 @@ static const NSUInteger kMCStageIndexVerify = 5;
             [self finishDownloadWithErrorString:[NSString stringWithFormat:@"Missing library path: %@", name ?: @"unknown"]];
             return nil;
         }
-        NSString *path = [NSString stringWithFormat:@"%s/libraries/%@", getenv("POJAV_GAME_DIR"), relativePath];
+        NSString *path = [NSString stringWithFormat:@"%@/libraries/%@", self.gameDirectory, relativePath];
         NSString *sha = [artifact[@"sha1"] isKindOfClass:NSString.class] ? artifact[@"sha1"] : nil;
         NSUInteger size = [artifact[@"size"] respondsToSelector:@selector(unsignedLongLongValue)] ? [artifact[@"size"] unsignedLongLongValue] : 0;
         NSString *url = artifact[@"url"];
@@ -505,9 +508,9 @@ static const NSUInteger kMCStageIndexVerify = 5;
 
         NSString *path;
         if ([assets[@"map_to_resources"] boolValue]) {
-            path = [NSString stringWithFormat:@"%s/resources/%@", getenv("POJAV_GAME_DIR"), name];
+            path = [NSString stringWithFormat:@"%@/resources/%@", self.gameDirectory, name];
         } else {
-            path = [NSString stringWithFormat:@"%s/assets/objects/%@", getenv("POJAV_GAME_DIR"), pathname];
+            path = [NSString stringWithFormat:@"%@/assets/objects/%@", self.gameDirectory, pathname];
         }
 
         /* Special case for 1.19+
@@ -535,6 +538,12 @@ static const NSUInteger kMCStageIndexVerify = 5;
     // Initial KVO fires synchronously during prepareForDownload, before stages exist.
     self.stageReportingEnabled = NO;
     [self prepareForDownload];
+    BOOL isDirectory = NO;
+    if (!self.gameDirectory.length ||
+        ![NSFileManager.defaultManager fileExistsAtPath:self.gameDirectory isDirectory:&isDirectory] || !isDirectory) {
+        [self finishDownloadWithErrorString:@"The game directory is unavailable."];
+        return;
+    }
 
     // ===== 阶段上报初始化（redesign-download-ui Phase 3 Task 3.1）=====
     // 原版 6 步：获取版本清单→下载版本JSON→下载客户端→下载库文件→下载资源文件→验证完整性

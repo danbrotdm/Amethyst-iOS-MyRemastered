@@ -28,11 +28,11 @@ print('Launch ownership, verified completion, navigation, and concurrent install
 assert 'IconLoaderOptionsNoMirror | IconLoaderOptionsMemoryCacheOnly' in panel
 assert 'dataWithContentsOfURL:[NSURL URLWithString:avatarURL]' not in panel
 assert '[IconLoader cancelLoadingForImageView:self.avatarImageView]' in panel
-assert 'context != AirCatalogProgressContext' in catalog
+assert 'AirCatalogProgressContext' not in catalog and 'item.rawTask != self.downloadTask' in catalog
 assert 'succeeded = item.state == DownloadTaskStateCompleted' in catalog
 downloader = src("MinecraftResourceDownloadTask.m")
 hash_check = downloader[downloader.index('- (BOOL)checkSHAIgnorePref:'):downloader.index('- (BOOL)checkSHA:', downloader.index('- (BOOL)checkSHAIgnorePref:'))]
 assert 'readDataOfLength:256 * 1024' in hash_check and 'CC_SHA1_Update' in hash_check
 assert '@autoreleasepool' in hash_check and 'NSFileTypeRegular' in hash_check
 assert '[attributes fileSize] > 0' in hash_check and 'caseInsensitiveCompare:localSHA' in hash_check
-print('Avatar binding, opaque KVO contexts and bounded file verification guards passed')
+print('Avatar binding, manager-owned terminal state and bounded file verification guards passed')

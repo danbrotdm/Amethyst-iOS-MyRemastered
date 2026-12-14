@@ -80,6 +80,7 @@ extern void setPrefInt(NSString *key, NSInteger value);
 @property(nonatomic, copy) NSString *launchVersionId;
 @property(nonatomic, copy) NSString *launchAccountId;
 @property(nonatomic, copy) NSString *launchGameDirectory;
+@property(nonatomic, weak) UIAlertController *jitPrompt;
 @property(nonatomic, strong) UIProgressView *progressView;
 @property(nonatomic, strong) UILabel *progressLabel;
 
@@ -1261,7 +1262,7 @@ extern void setPrefInt(NSString *key, NSInteger value);
 - (BOOL)launchSelectionIsCurrent {
     NSString *accountId = [BaseAuthenticator.current.authData[@"accountId"] description];
     const char *gameDir = getenv("POJAV_GAME_DIR");
-    NSString *directory = gameDir ? @(gameDir) : nil;
+    NSString *directory = gameDir ? [@(gameDir) stringByResolvingSymlinksInPath] : nil;
     NSString *profile = PLProfiles.current.selectedProfileName;
     return BaseAuthenticator.current && [profile isEqualToString:self.launchProfileName]
         && [PLProfiles.current.profiles[profile][@"lastVersionId"] isEqual:self.launchVersionId]
@@ -1312,7 +1313,7 @@ extern void setPrefInt(NSString *key, NSInteger value);
     self.launchVersionId = versionId;
     self.launchAccountId = [currentAuth.authData[@"accountId"] description];
     const char *gameDir = getenv("POJAV_GAME_DIR");
-    self.launchGameDirectory = gameDir ? @(gameDir) : nil;
+    self.launchGameDirectory = gameDir ? [@(gameDir) stringByResolvingSymlinksInPath] : nil;
     self.launchPreparing = YES;
     AmeGameLandscapeLockEnter();
     [self setInteractionEnabled:NO];
@@ -1339,6 +1340,10 @@ extern void setPrefInt(NSString *key, NSInteger value);
 }
 
 - (void)resetLaunchAttempt {
+    if (self.jitPrompt.presentingViewController && !self.jitPrompt.isBeingDismissed) {
+        [self.jitPrompt dismissViewControllerAnimated:YES completion:nil];
+    }
+    self.jitPrompt = nil;
     self.task = nil;
     self.launchPreparing = NO;
     self.launchDownloadVerified = NO;
@@ -1498,6 +1503,30 @@ extern void setPrefInt(NSString *key, NSInteger value);
     }];
 }
 
+// Wait for UIKit to finish dismissing the preceding prompt, rather than presenting
+// on an alert controller that is about to disappear. Bound the retry window.
+- (void)presentJITPrompt:(UIAlertController *)alert attemptsRemaining:(NSUInteger)attemptsRemaining recoverOnFailure:(BOOL)recoverOnFailure {
+    if (self.jitPrompt != alert || ![self ownedLauncherWindow] || self.launchHandoffPending) return;
+    UIViewController *host = [self norightPresenter];
+    if (UIApplication.sharedApplication.applicationState == UIApplicationStateActive &&
+        host.viewIfLoaded.window && !host.isBeingDismissed && !host.isBeingPresented &&
+        !host.presentedViewController && ![host isKindOfClass:UIAlertController.class] &&
+        !host.transitionCoordinator) {
+        [host presentViewController:alert animated:YES completion:nil];
+        return;
+    }
+    if (attemptsRemaining > 0) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            [self presentJITPrompt:alert attemptsRemaining:attemptsRemaining - 1 recoverOnFailure:recoverOnFailure];
+        });
+    } else if (recoverOnFailure) {
+        self.jitPrompt = nil;
+        if (self.launchPreparing || self.task) [self resetLaunchAttempt];
+        else AmeGameLandscapeLockExit();
+        NSLog(@"[JIT] Retry prompt unavailable; launch cancelled so the user can retry.");
+    }
+}
+
 - (void)invokeAfterJITEnabled:(void(^)(void))handler {
     // ★ [JIT-FLOW] 原为 getEntitlementValue(@"jb.pmap_cs.custom_trust")：侧载模板
     //   预写了该 entitlement，导致【每个侧载包】都判成 TrollStore 机，被送进
@@ -1623,7 +1652,8 @@ extern void setPrefInt(NSString *key, NSInteger value);
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:localize(@"i18n_str_437", nil)
                                                                    message:hasTrollStoreJIT ? localize(@"i18n_str_2054", nil) : localize(@"i18n_str_439", nil)
                                                             preferredStyle:UIAlertControllerStyleAlert];
-    [[self norightPresenter] presentViewController:alert animated:YES completion:nil];   // ★ [NORIGHT]
+    self.jitPrompt = alert;
+    [self presentJITPrompt:alert attemptsRemaining:20 recoverOnFailure:NO];
 
     // 后台任务断言：stikjit:// 会把 App 切后台，无断言时 iOS 立即挂起进程，
     // 等待循环被冻结、用户只能看到无限转圈。
@@ -1641,11 +1671,13 @@ extern void setPrefInt(NSString *key, NSInteger value);
                 [UIApplication.sharedApplication endBackgroundTask:jit_bgt];
                 jit_bgt = UIBackgroundTaskInvalid;
             }
+            if (self.jitPrompt != alert || ![self ownedLauncherWindow]) return;
             if (ok) {
                 NSLog(@"[JIT-FLOW] [RightPanel] verified before launch (writable JIT region=%p)",
                       AMEJITVerifiedRegionPtr());
                 // 后台态 dismiss 的 completion 可能悬空，completion:nil + 直接执行。
-                [alert dismissViewControllerAnimated:YES completion:nil];
+                self.jitPrompt = nil;
+                if (alert.presentingViewController) [alert dismissViewControllerAnimated:YES completion:nil];
                 // 等待成功不等于能安全启动：TXM 上调试器可能在等待期间再次脱离，
                 // 存活性复查不过就重挂。
                 if (DeviceHasJITFlags(JIT_FLAG_FORCE_MIRRORED | JIT_FLAG_HAS_TXM) &&
@@ -1661,7 +1693,8 @@ extern void setPrefInt(NSString *key, NSInteger value);
                 //   但我们独立自检（brk #0x69 -> 可写 JIT 区）未过 ⇒ 明确告知，
                 //   绝不静默继续启动（否则就是黑屏/闪退）。
                 NSLog(@"[JIT-FLOW] [RightPanel] stikdebug reported complete but self-check failed (brk #0x69 not serviced) -- NOT launching");
-                [alert dismissViewControllerAnimated:YES completion:nil];
+                self.jitPrompt = nil;
+                if (alert.presentingViewController) [alert dismissViewControllerAnimated:YES completion:nil];
                 [self jit_showTimeoutRetryAlert:handler];
             }
         }, @"RightPanel main wait");
@@ -1675,7 +1708,8 @@ extern void setPrefInt(NSString *key, NSInteger value);
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:localize(@"i18n_str_437", nil)
                                                                    message:localize(@"i18n_str_439", nil)
                                                             preferredStyle:UIAlertControllerStyleAlert];
-    [[self norightPresenter] presentViewController:alert animated:YES completion:nil];   // ★ [NORIGHT]
+    self.jitPrompt = alert;
+    [self presentJITPrompt:alert attemptsRemaining:20 recoverOnFailure:NO];
 
     __block UIBackgroundTaskIdentifier jit_bgt = [UIApplication.sharedApplication beginBackgroundTaskWithName:@"jit26-reattach" expirationHandler:^{}];
 
@@ -1717,7 +1751,9 @@ extern void setPrefInt(NSString *key, NSInteger value);
                 [UIApplication.sharedApplication endBackgroundTask:jit_bgt];
                 jit_bgt = UIBackgroundTaskInvalid;
             }
-            [alert dismissViewControllerAnimated:YES completion:nil];
+            if (self.jitPrompt != alert || ![self ownedLauncherWindow]) return;
+            self.jitPrompt = nil;
+            if (alert.presentingViewController) [alert dismissViewControllerAnimated:YES completion:nil];
             if (ok) {
                 if (handler) handler();
             } else {
@@ -1740,13 +1776,15 @@ extern void setPrefInt(NSString *key, NSInteger value);
         else AmeGameLandscapeLockExit();
     }]];
     [retry addAction:[UIAlertAction actionWithTitle:localize(@"jit.retry", nil) style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
+        self.jitPrompt = nil;
         [self invokeAfterJITEnabled:handler];
     }]];
     if (UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad) {
         retry.popoverPresentationController.sourceView = self.view;
         retry.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(self.view.bounds), CGRectGetMidY(self.view.bounds), 0, 0);
     }
-    [[self norightPresenter] presentViewController:retry animated:YES completion:nil];   // ★ [NORIGHT]
+    self.jitPrompt = retry;
+    [self presentJITPrompt:retry attemptsRemaining:20 recoverOnFailure:YES];
 }
 
 - (void)showAlert:(NSString *)message {

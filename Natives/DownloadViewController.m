@@ -559,7 +559,6 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
 @property (nonatomic, strong) MinecraftResourceDownloadTask *downloadTask;
 @property (nonatomic, strong) InlineMessageView *downloadingAlert;
 
-@property (nonatomic, assign) BOOL isObservingProgress;
 
 // 整合包相关属性
 @property (nonatomic, strong) UITableView *modpackTableView;
@@ -661,51 +660,25 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
 // redesign-download-ui Phase 3：进度展示由 MinecraftResourceDownloadTask 内部阶段上报
 // 驱动统一进度页，无需持有任何进度 VC。
 @property (nonatomic, strong) MinecraftResourceDownloadTask *vanillaPreinstallTask;
-@property (nonatomic, assign) BOOL isObservingVanillaPreinstall;
 @property (nonatomic, copy, nullable) void (^vanillaPreinstallCompletion)(BOOL success);
 
 @end
 
-static void *AirCatalogProgressContext = &AirCatalogProgressContext;
 
 @implementation DownloadViewController
 
 - (void)dealloc {
-    if (self.isObservingProgress) {
-        @try {
-            [self.downloadTask.progress removeObserver:self forKeyPath:@"fractionCompleted"];
-        } @catch (NSException *exception) {
-            // KVO 观察者可能注册在旧的 downloadTask.progress 上，而 downloadTask 已被
-            // 重新赋值为新对象（startVersionDownload: 每次创建新 task），导致从新 progress
-            // 移除时抛出 "not registered as an observer" 异常。忽略此异常即可。
-            NSLog(@"[DownloadVC] dealloc: removeObserver fractionCompleted failed: %@", exception.reason);
-        }
-        self.isObservingProgress = NO;
-    }
-    if (self.downloadTask) {
-        [self.downloadTask.progress cancel];
-        self.downloadTask = nil;
-    }
-    // 清理原版前置安装的 KVO 观察者，避免 VC 释放后 KVO 回调向已释放对象发送消息导致崩溃
-    if (self.isObservingVanillaPreinstall) {
-        @try {
-            [self.vanillaPreinstallTask.progress removeObserver:self forKeyPath:@"fractionCompleted"];
-        } @catch (NSException *exception) {
-            NSLog(@"[DownloadVC] dealloc: removeObserver vanillaPreinstall fractionCompleted failed: %@", exception.reason);
-        }
-        self.isObservingVanillaPreinstall = NO;
-    }
-    if (self.vanillaPreinstallTask) {
-        [self.vanillaPreinstallTask.progress cancel];
-        self.vanillaPreinstallTask = nil;
-    }
-    [[NSNotificationCenter defaultCenter] removeObserver:self name:@"BackgroundUIEffectChanged" object:nil];
-    [[NSNotificationCenter defaultCenter] removeObserver:self name:UIApplicationDidBecomeActiveNotification object:nil];
-    [[NSNotificationCenter defaultCenter] removeObserver:self name:UISceneDidActivateNotification object:nil];
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+    [self.downloadTask cancel];
+    [self.vanillaPreinstallTask cancel];
 }
 
 - (void)viewDidLoad {
     [super viewDidLoad];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(handleCatalogDownloadUpdate:)
+        name:DownloadTaskManagerDidUpdateTaskNotification object:[DownloadTaskManager sharedManager]];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(handleCatalogDownloadUpdate:)
+        name:DownloadTaskManagerTaskCompletedNotification object:[DownloadTaskManager sharedManager]];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(retryVisibleIconsAfterForeground:) name:UIApplicationDidBecomeActiveNotification object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(retryVisibleIconsAfterForeground:) name:UISceneDidActivateNotification object:nil];
 
@@ -750,7 +723,6 @@ static void *AirCatalogProgressContext = &AirCatalogProgressContext;
     self.hasMoreWorlds = YES;
     self.currentSortField = @"follows";
     self.catalogErrors = [NSMutableDictionary dictionary];
-    self.isObservingProgress = NO;
 
     // 关键修复（目标实例不一致）：下载页目标实例在打开时快照当前选中 profile。
     // 由资源管理页（Mods/Shaders/ResourcePacks/DataPacks/Worlds）进入时会由调用方传入
@@ -3372,9 +3344,11 @@ static void *AirCatalogProgressContext = &AirCatalogProgressContext;
     // 而非 POJAV_HOME。POJAV_GAME_DIR 是 Minecraft 实际读取 versions/ 的目录。
     // 若用 POJAV_HOME，version JSON 会存到错误位置，导致 MinecraftResourceDownloadTask
     // 找不到 JSON 而崩溃，且游戏启动时 Java 端 Tools.getVersionInfo() 也会 FileNotFoundException。
-    NSString *gameDir = @(getenv("POJAV_GAME_DIR"));
-    if (gameDir.length == 0) {
-        gameDir = @(getenv("POJAV_HOME"));
+    const char *gameDirEnv = getenv("POJAV_GAME_DIR");
+    NSString *gameDir = gameDirEnv ? [@(gameDirEnv) stringByResolvingSymlinksInPath] : nil;
+    if (!gameDir.length) {
+        if (completion) completion(NO);
+        return;
     }
     NSString *versionDir = [gameDir stringByAppendingPathComponent:
                             [NSString stringWithFormat:@"versions/%@", versionId]];
@@ -3487,10 +3461,11 @@ static void *AirCatalogProgressContext = &AirCatalogProgressContext;
     }
 
     // 用 POJAV_GAME_DIR（与 MinecraftResourceDownloadTask 一致），而非 POJAV_HOME
-    NSString *gameDir = @(getenv("POJAV_GAME_DIR"));
-    if (gameDir.length == 0) {
-        // 极端情况下环境变量缺失，回退到 POJAV_HOME
-        gameDir = @(getenv("POJAV_HOME"));
+    const char *gameDirEnv = getenv("POJAV_GAME_DIR");
+    NSString *gameDir = gameDirEnv ? [@(gameDirEnv) stringByResolvingSymlinksInPath] : nil;
+    if (!gameDir.length) {
+        if (completion) completion(NO);
+        return;
     }
     NSString *versionJsonPath = [gameDir stringByAppendingPathComponent:
                                  [NSString stringWithFormat:@"versions/%@/%@.json", versionId, versionId]];
@@ -3541,6 +3516,11 @@ static void *AirCatalogProgressContext = &AirCatalogProgressContext;
                 return;
             }
 
+            if (![gameDir isEqualToString:[@(getenv("POJAV_GAME_DIR")) stringByResolvingSymlinksInPath]]) {
+                s.vanillaPreinstallCompletion = nil;
+                if (completion) completion(NO);
+                return;
+            }
             // 4. 创建下载任务
             MinecraftResourceDownloadTask *task = [MinecraftResourceDownloadTask new];
             task.maxRetryCount = 3;
@@ -3551,14 +3531,6 @@ static void *AirCatalogProgressContext = &AirCatalogProgressContext;
                 dispatch_async(dispatch_get_main_queue(), ^{
                     __strong typeof(weakSelf) ss = weakSelf;
                     if (!ss || !weakTask || ss.vanillaPreinstallTask != weakTask) return;
-                    if (ss.isObservingVanillaPreinstall) {
-                        @try {
-                            [ss.vanillaPreinstallTask.progress removeObserver:ss forKeyPath:@"fractionCompleted"];
-                        } @catch (NSException *exception) {
-                            NSLog(@"[DownloadVC] vanillaPreinstall handleError: removeObserver failed: %@", exception.reason);
-                        }
-                        ss.isObservingVanillaPreinstall = NO;
-                    }
                     ss.vanillaPreinstallTask = nil;
                     void (^cb)(BOOL) = ss.vanillaPreinstallCompletion;
                     ss.vanillaPreinstallCompletion = nil;
@@ -3601,7 +3573,7 @@ static void *AirCatalogProgressContext = &AirCatalogProgressContext;
                     s.vanillaPreinstallTask = nil;
                     void (^cb)(BOOL) = s.vanillaPreinstallCompletion;
                     s.vanillaPreinstallCompletion = nil;
-                    if (cb) cb(succeeded);
+                    if (cb) cb(succeeded && [gameDir isEqualToString:[@(getenv("POJAV_GAME_DIR")) stringByResolvingSymlinksInPath]]);
                 });
             });
         });
@@ -3638,69 +3610,26 @@ static void *AirCatalogProgressContext = &AirCatalogProgressContext;
 }
 
 - (void)startVersionDownload:(NSDictionary *)version {
-    __weak DownloadViewController *weakSelf = self;
-
+    if (self.downloadTask) return;
     if (self.downloadingAlert) {
         [self.downloadingAlert dismiss];
         self.downloadingAlert = nil;
     }
-
-    // redesign-download-ui Phase 4：进度展示统一由 MinecraftResourceDownloadTask
-    // 内部注册的下载任务（原版 6 阶段 + autoPresentDetail=YES）自动弹出统一进度页，
-    // 此处不再创建底部悬浮进度卡片，仅保留 KVO 完成收尾。
-
-    // 重新赋值 downloadTask 前，先移除旧 task 的 KVO 观察者。
-    // 否则 dealloc 时 self.downloadTask.progress 已是新对象，removeObserver 会抛
-    // "not registered as an observer" 异常。
-    if (self.isObservingProgress && self.downloadTask) {
-        @try {
-            [self.downloadTask.progress removeObserver:self forKeyPath:@"fractionCompleted"];
-        } @catch (NSException *exception) {
-            NSLog(@"[DownloadVC] startVersionDownload: removeObserver on old task failed: %@", exception.reason);
-        }
-        self.isObservingProgress = NO;
-    }
-
     MinecraftResourceDownloadTask *task = [MinecraftResourceDownloadTask new];
     self.downloadTask = task;
     task.maxRetryCount = 3;
+    __weak typeof(self) weakSelf = self;
     __weak MinecraftResourceDownloadTask *weakTask = task;
-
     task.handleError = ^{
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (!weakSelf || !weakTask || weakSelf.downloadTask != weakTask) return;
-            if (weakSelf.isObservingProgress) {
-                @try {
-                    [weakSelf.downloadTask.progress removeObserver:weakSelf forKeyPath:@"fractionCompleted"];
-                } @catch (NSException *exception) {
-                    NSLog(@"[DownloadVC] handleError: removeObserver failed: %@", exception.reason);
-                }
-                weakSelf.isObservingProgress = NO;
-            }
-            weakSelf.view.userInteractionEnabled = YES;
-            weakSelf.downloadTask = nil;
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            if (!strongSelf || !weakTask || strongSelf.downloadTask != weakTask) return;
+            strongSelf.downloadTask = nil;
+            strongSelf.view.userInteractionEnabled = YES;
         });
     };
-
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
         [task downloadVersion:version];
-
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (self.downloadTask != task || !task.progress || task.progress.cancelled) return;
-            if (self.isObservingProgress) {
-                @try {
-                    [self.downloadTask.progress removeObserver:self forKeyPath:@"fractionCompleted"];
-                } @catch (NSException *exception) {
-                    NSLog(@"[DownloadVC] re-register: removeObserver failed: %@", exception.reason);
-                }
-                self.isObservingProgress = NO;
-            }
-            [self.downloadTask.progress addObserver:self
-                                         forKeyPath:@"fractionCompleted"
-                                            options:NSKeyValueObservingOptionInitial
-                                            context:AirCatalogProgressContext];
-            self.isObservingProgress = YES;
-        });
     });
 }
 
@@ -6162,72 +6091,16 @@ static NSString *PLSha1FromPrimaryFile(NSDictionary *primaryFile) {
     return success && (flags & kSCNetworkReachabilityFlagsReachable) && !(flags & kSCNetworkReachabilityFlagsConnectionRequired);
 }
 
-- (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary *)change context:(void *)context {
-    // NSKeyValueObserving contexts are opaque pointers, not Objective-C objects.
-    if (context != AirCatalogProgressContext) {
-        [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
-        return;
+- (void)handleCatalogDownloadUpdate:(NSNotification *)notification {
+    DownloadTaskItem *item = notification.userInfo[DownloadTaskManagerTaskKey];
+    if (!self.downloadTask || item.rawTask != self.downloadTask) return;
+    BOOL succeeded = item.state == DownloadTaskStateCompleted;
+    if (!succeeded && item.state != DownloadTaskStateFailed && item.state != DownloadTaskStateCancelled) return;
+    self.downloadTask = nil;
+    self.view.userInteractionEnabled = YES;
+    if (succeeded) {
+        [[NSNotificationCenter defaultCenter] postNotificationName:@"ReloadProfileList" object:nil];
     }
-    
-    NSProgress *progress = object;
-    if (progress != self.downloadTask.progress || !progress) return;
-
-    // redesign-download-ui Phase 4：进度展示由任务内部阶段上报驱动统一进度页，
-    // 此处仅保留完成收尾（KVO 移除 + ReloadProfileList 通知）。
-    if (!progress.finished || progress.cancelled) return;
-
-    dispatch_async(dispatch_get_main_queue(), ^{
-        if (self.downloadTask.progress != progress || !progress.finished || progress.cancelled) return;
-        if (self.isObservingProgress) {
-            @try {
-                [self.downloadTask.progress removeObserver:self forKeyPath:@"fractionCompleted"];
-            } @catch (NSException *exception) {
-                NSLog(@"[DownloadVC] progress.finished: removeObserver failed: %@", exception.reason);
-            }
-            self.isObservingProgress = NO;
-        }
-
-        self.view.userInteractionEnabled = YES;
-        self.downloadTask = nil;
-
-        // 关键修复（issue #61）：Vanilla 版本下载完成后未发送 ReloadProfileList 通知，
-        // 导致"已安装的版本"列表不刷新、新版本卡片不显示。
-        // downloadVanillaVersion: 中已 saveProfile + setSelectedProfileName（会发 SelectedProfileChanged），
-        // 但版本卡片列表（LauncherRootViewController/VersionManagerViewController）监听的是 ReloadProfileList，
-        // 不补发此通知则 UI 永远不刷新。
-        [[NSNotificationCenter defaultCenter] postNotificationName:@"ReloadProfileList" object:nil];
-    });
-}
-
-/// 原版前置安装的进度处理（redesign-download-ui Phase 3 Task 3.2 简化）：
-/// 进度展示已由 MinecraftResourceDownloadTask 内部的阶段上报驱动统一进度页自动呈现，
-/// 此处仅保留完成收尾逻辑：移除 KVO、刷新版本列表、回调 completion 触发后续加载器安装。
-- (void)handleVanillaPreinstallProgress {
-    MinecraftResourceDownloadTask *task = self.vanillaPreinstallTask;
-    if (!task) return;
-    NSProgress *progress = task.progress;
-    if (!progress.finished) return;
-
-    dispatch_async(dispatch_get_main_queue(), ^{
-        __strong typeof(self) s = self;
-        if (!s) return;
-
-        if (s.isObservingVanillaPreinstall) {
-            @try {
-                [s.vanillaPreinstallTask.progress removeObserver:s forKeyPath:@"fractionCompleted"];
-            } @catch (NSException *exception) {
-                NSLog(@"[DownloadVC] vanillaPreinstall progress.finished: removeObserver failed: %@", exception.reason);
-            }
-            s.isObservingVanillaPreinstall = NO;
-        }
-        s.vanillaPreinstallTask = nil;
-        // 关键修复（issue #61）：原版前置安装完成后也需发送 ReloadProfileList 通知，
-        // 让"已安装的版本"列表及时显示已就绪的原版版本。
-        [[NSNotificationCenter defaultCenter] postNotificationName:@"ReloadProfileList" object:nil];
-        void (^cb)(BOOL) = s.vanillaPreinstallCompletion;
-        s.vanillaPreinstallCompletion = nil;
-        if (cb) cb(YES);
-    });
 }
 
 #pragma mark - Orientation

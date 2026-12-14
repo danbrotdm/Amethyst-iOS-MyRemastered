@@ -6,9 +6,14 @@
 #import "PLProfiles.h"
 #import "ios_uikit_bridge.h"
 #import "utils.h"
+#import "DownloadTaskManager.h"
+#include <stdio.h>
+#include <errno.h>
+#include <string.h>
 
 @interface LauncherPrefGameDirViewController ()<UITextFieldDelegate>
 @property(nonatomic) NSMutableArray *array;
+@property(nonatomic, weak) UITextField *footerField;
 @end
 
 @implementation LauncherPrefGameDirViewController
@@ -29,10 +34,9 @@
 
     NSFileManager *fm = NSFileManager.defaultManager;
     NSArray *files = [fm contentsOfDirectoryAtPath:path error:nil];
-    BOOL isDir;
     for (NSString *file in files) {
-        [fm fileExistsAtPath:path isDirectory:(&isDir)];
-        if (isDir && ![file isEqualToString:@"default"]) {
+        NSDictionary *attributes = [fm attributesOfItemAtPath:[path stringByAppendingPathComponent:file] error:nil];
+        if ([attributes[NSFileType] isEqualToString:NSFileTypeDirectory] && ![file isEqualToString:@"default"]) {
             [self.array addObject:file];
         }
     }
@@ -49,29 +53,63 @@
                                                object:nil];
 }
 
-- (void)changeSelectionTo:(NSString *)name {
-    if (getenv("DEMO_LOCK")) return;
-
-    setPrefObject(@"general.game_directory", name);
-    NSString *multidirPath = [NSString stringWithFormat:@"%s/instances/%@", getenv("POJAV_HOME"), name];
-    NSString *lasmPath = @(getenv("POJAV_GAME_DIR"));
-    NSError *removeError = nil;
-    [NSFileManager.defaultManager removeItemAtPath:lasmPath error:&removeError];
-    // removeItem 失败不一定是致命的（首次切换时 lasmPath 可能不存在），忽略并继续
-
-    NSError *linkError = nil;
-    BOOL linkOK = [NSFileManager.defaultManager createSymbolicLinkAtPath:lasmPath
-                                                       withDestinationPath:multidirPath
-                                                                     error:&linkError];
-    if (!linkOK) {
-        // 符号链接创建失败：POJAV_GAME_DIR 仍是断链，后续所有路径都会失败。
-        // 提示用户并尽早返回，避免把状态搞得更乱。
-        NSLog(@"[GameDir] createSymbolicLink failed: %@", linkError.localizedDescription);
-        showDialog(localize(@"Error", nil),
-                   [NSString stringWithFormat:localize(@"i18n_str_363", nil), linkError.localizedDescription]);
-        return;
+- (BOOL)canChangeGameDirectories {
+    if (getenv("DEMO_LOCK")) return NO;
+    DownloadTaskManager *manager = [DownloadTaskManager sharedManager];
+    if (AmeGameLandscapeLockActive() || [manager hasActiveTasks] ||
+        [manager hasTasksInStates:@[@(DownloadTaskStatePaused)]]) {
+        showDialog(localize(@"Error", nil), @"Finish or cancel active and paused downloads and game launches before changing instances.");
+        return NO;
     }
-    [NSFileManager.defaultManager changeCurrentDirectoryPath:lasmPath];
+    return YES;
+}
+
+- (BOOL)changeSelectionTo:(NSString *)name {
+    if (![self canChangeGameDirectories]) return NO;
+    const char *gameDir = getenv("POJAV_GAME_DIR");
+    const char *home = getenv("POJAV_HOME");
+    if (!gameDir || !home || !name.length) return NO;
+
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *multidirPath = [NSString stringWithFormat:@"%s/instances/%@", home, name];
+    NSString *lasmPath = @(gameDir);
+    NSError *error = nil;
+    if ([name isEqualToString:@"default"] &&
+        ![fm createDirectoryAtPath:multidirPath withIntermediateDirectories:YES attributes:nil error:&error]) {
+        showDialog(localize(@"Error", nil), error.localizedDescription);
+        return NO;
+    }
+    if (![[fm attributesOfItemAtPath:multidirPath error:nil][NSFileType] isEqualToString:NSFileTypeDirectory]) {
+        showDialog(localize(@"Error", nil), @"The selected instance folder does not exist or is not a directory.");
+        return NO;
+    }
+    // Never remove a real folder or replace a regular file at the instance link.
+    NSDictionary *oldAttributes = [fm attributesOfItemAtPath:lasmPath error:nil];
+    if (oldAttributes && ![oldAttributes[NSFileType] isEqualToString:NSFileTypeSymbolicLink]) {
+        showDialog(localize(@"Error", nil), @"The instance link is not a symbolic link. Existing files were left untouched.");
+        return NO;
+    }
+    NSString *tempPath = [lasmPath.stringByDeletingLastPathComponent stringByAppendingPathComponent:
+                          [@".air-instance-link-" stringByAppendingString:NSUUID.UUID.UUIDString]];
+    if (![fm createSymbolicLinkAtPath:tempPath withDestinationPath:multidirPath error:&error]) {
+        showDialog(localize(@"Error", nil), error.localizedDescription);
+        return NO;
+    }
+    NSString *oldCwd = fm.currentDirectoryPath;
+    if (![fm changeCurrentDirectoryPath:multidirPath]) {
+        [fm removeItemAtPath:tempPath error:nil];
+        showDialog(localize(@"Error", nil), @"Could not open the selected instance directory.");
+        return NO;
+    }
+    // rename swaps the sibling symbolic link atomically; failure preserves the old link.
+    if (rename(tempPath.fileSystemRepresentation, lasmPath.fileSystemRepresentation) != 0) {
+        int savedErrno = errno;
+        if (oldCwd) [fm changeCurrentDirectoryPath:oldCwd];
+        [fm removeItemAtPath:tempPath error:nil];
+        showDialog(localize(@"Error", nil), [NSString stringWithUTF8String:strerror(savedErrno)]);
+        return NO;
+    }
+    setPrefObject(@"general.game_directory", name);
     // 切换 pref.instancePath 到新目录的 launcher_preferences.plist
     // （内部会基于 POJAV_GAME_DIR 重新计算，已修复之前需重启启动器的 bug）
     toggleIsolatedPref(NO);
@@ -89,6 +127,7 @@
 
     // 发送通知刷新版本配置和编辑 profile 界面
     [[NSNotificationCenter defaultCenter] postNotificationName:@"SelectedProfileChanged" object:nil];
+    return YES;
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section
@@ -114,18 +153,24 @@
         cell.detailTextLabel.text = @"...";
     }
     view = cell.contentView.subviews.firstObject;
-    view.placeholder = self.array[indexPath.row];
-    view.text = self.array[indexPath.row];
+    NSString *name = [self.array[indexPath.row] copy];
+    view.userInteractionEnabled = indexPath.row != 0;
+    view.placeholder = name;
+    view.text = name;
+    cell.detailTextLabel.text = @"...";
     cell.textLabel.hidden = YES;
     cell.textLabel.text = view.text;
 
-    // Calculate the instance size
+    // Calculate the size for the bound name, not a mutable row index.
+    NSString *directory = [NSString stringWithFormat:@"%s/instances/%@", getenv("POJAV_HOME"), name];
+    __weak UITableViewCell *weakCell = cell;
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
         unsigned long long folderSize = 0;
-        NSString *directory = [NSString stringWithFormat:@"%s/instances/%@", getenv("POJAV_HOME"), self.array[indexPath.row]];
         [NSFileManager.defaultManager nr_getAllocatedSize:&folderSize ofDirectoryAtURL:[NSURL fileURLWithPath:directory] error:nil];
         dispatch_async(dispatch_get_main_queue(), ^{
-            cell.detailTextLabel.text = [NSByteCountFormatter stringFromByteCount:folderSize countStyle:NSByteCountFormatterCountStyleMemory];
+            UITableViewCell *boundCell = weakCell;
+            if (![boundCell.textLabel.text isEqualToString:name]) return;
+            boundCell.detailTextLabel.text = [NSByteCountFormatter stringFromByteCount:folderSize countStyle:NSByteCountFormatterCountStyleMemory];
         });
     });
 
@@ -146,22 +191,16 @@ viewForFooterInSection:(NSInteger)section
     view.autocorrectionType = UITextAutocorrectionTypeNo;
     view.autocapitalizationType = UITextAutocapitalizationTypeNone;
     view.delegate = self;
+    self.footerField = view;
     view.placeholder = localize(@"preference.multidir.add_directory", nil);
     view.returnKeyType = UIReturnKeyDone;
     return view;
 }
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
-    [self changeSelectionTo:self.array[indexPath.row]];
+    if (indexPath.row < self.array.count) [self changeSelectionTo:self.array[indexPath.row]];
     [tableView deselectRowAtIndexPath:indexPath animated:NO];
-    for (int i = 0; i < self.array.count; i++) {
-        UITableViewCell *cell = [self.tableView cellForRowAtIndexPath:[NSIndexPath indexPathForRow:i inSection:0]];
-        if (i == indexPath.row) {
-            cell.accessoryType = UITableViewCellAccessoryCheckmark;
-        } else {
-            cell.accessoryType = UITableViewCellAccessoryNone;
-        }
-    }
+    [tableView reloadData];
 }
 
 - (id)createOpenScheme:(NSString *)scheme at:(NSString *)directory {
@@ -177,7 +216,9 @@ viewForFooterInSection:(NSInteger)section
     NSArray *menuItems;
     NSMutableArray *openItems = [[NSMutableArray alloc] init];
 
-    NSString *directory = [NSString stringWithFormat:@"%s/instances/%@", getenv("POJAV_HOME"), self.array[indexPath.row]];
+    if (indexPath.row >= self.array.count) return nil;
+    NSString *name = [self.array[indexPath.row] copy];
+    NSString *directory = [NSString stringWithFormat:@"%s/instances/%@", getenv("POJAV_HOME"), name];
     NSDictionary *apps = @{
         @"shareddocuments": @"Files",
         @"filza": @"Filza",
@@ -209,7 +250,9 @@ viewForFooterInSection:(NSInteger)section
             image:[UIImage systemImageNamed:@"pencil"]
             identifier:nil
             handler:^(UIAction *action) {
-                UITableViewCell *view = [self.tableView cellForRowAtIndexPath:indexPath];
+                NSUInteger row = [self.array indexOfObject:name];
+                if (row == NSNotFound || ![self canChangeGameDirectories]) return;
+                UITableViewCell *view = [self.tableView cellForRowAtIndexPath:[NSIndexPath indexPathForRow:row inSection:0]];
                 [view.contentView.subviews.firstObject becomeFirstResponder];
             }
         ];
@@ -219,7 +262,8 @@ viewForFooterInSection:(NSInteger)section
             image:[UIImage systemImageNamed:@"trash"]
             identifier:nil
             handler:^(UIAction *action) {
-                [self actionDeleteAtIndexPath:indexPath];
+                NSUInteger row = [self.array indexOfObject:name];
+                if (row != NSNotFound) [self actionDeleteAtIndexPath:[NSIndexPath indexPathForRow:row inSection:0]];
             }
         ];
         delete.attributes = UIMenuElementAttributesDestructive;
@@ -231,7 +275,7 @@ viewForFooterInSection:(NSInteger)section
         configurationWithIdentifier:nil
         previewProvider:nil
         actionProvider:^UIMenu *(NSArray<UIMenuElement *> *suggestedActions) {
-            return [UIMenu menuWithTitle:self.array[indexPath.row] children:menuItems];
+            return [UIMenu menuWithTitle:name children:menuItems];
         }
     ];
 }
@@ -255,22 +299,24 @@ viewForFooterInSection:(NSInteger)section
 
 - (void)actionDeleteAtIndexPath:(NSIndexPath *)indexPath
 {
-    UITableViewCell *view = [self.tableView cellForRowAtIndexPath:indexPath];
+    if (indexPath.row == 0 || indexPath.row >= self.array.count || ![self canChangeGameDirectories]) return;
+    NSString *name = [self.array[indexPath.row] copy];
+    UIView *view = [self.tableView cellForRowAtIndexPath:indexPath] ?: (UIView *)self.tableView;
     NSString *title = localize(@"preference.title.confirm", nil);
-    NSString *message = [NSString stringWithFormat:localize(@"preference.title.confirm.delete_game_directory", nil), self.array[indexPath.row]];
+    NSString *message = [NSString stringWithFormat:localize(@"preference.title.confirm.delete_game_directory", nil), name];
     UIAlertController *confirmAlert = [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleActionSheet];
     confirmAlert.popoverPresentationController.sourceView = view;
     confirmAlert.popoverPresentationController.sourceRect = view.bounds;
     UIAlertAction *ok = [UIAlertAction actionWithTitle:localize(@"OK", nil) style:UIAlertActionStyleDestructive handler:^(UIAlertAction * _Nonnull action) {
-        NSString *directory = [NSString stringWithFormat:@"%s/instances/%@", getenv("POJAV_HOME"), self.array[indexPath.row]];
-        NSError *error;
-        if([NSFileManager.defaultManager removeItemAtPath:directory error:&error]) {
-            if ([getPrefObject(@"general.game_directory") isEqualToString:self.array[indexPath.row]]) {
-                [self changeSelectionTo:self.array[0]];
-                [self.tableView cellForRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:0]].accessoryType = UITableViewCellAccessoryCheckmark;
-            }
-            [self.array removeObjectAtIndex:indexPath.row];
-            [self.tableView deleteRowsAtIndexPaths:@[indexPath] withRowAnimation:UITableViewRowAnimationAutomatic];
+        NSUInteger row = [self.array indexOfObject:name];
+        if (row == NSNotFound || row == 0 || ![self canChangeGameDirectories]) return;
+        if ([getPrefObject(@"general.game_directory") isEqualToString:name] &&
+            ![self changeSelectionTo:@"default"]) return;
+        NSString *directory = [NSString stringWithFormat:@"%s/instances/%@", getenv("POJAV_HOME"), name];
+        NSError *error = nil;
+        if ([NSFileManager.defaultManager removeItemAtPath:directory error:&error]) {
+            [self.array removeObjectAtIndex:row];
+            [self.tableView reloadData];
         } else {
             showDialog(localize(@"Error", nil), error.localizedDescription);
         }
@@ -288,49 +334,55 @@ viewForFooterInSection:(NSInteger)section
 #pragma mark UITextField
 
 - (void)textFieldDidEndEditing:(UITextField *)sender {
-    BOOL isFooterView = sender.superview == self.tableView;
-    if (!sender.hasText || [sender.text isEqualToString:sender.placeholder]) {
-        if (isFooterView) {
-            return;
-        }
-        sender.text = sender.placeholder;
+    BOOL isFooterView = sender == self.footerField;
+    NSString *name = [sender.text copy];
+    NSString *previous = [sender.placeholder copy];
+    if (!name.length || [name isEqualToString:previous]) {
+        sender.text = isFooterView ? @"" : previous;
         return;
     }
-
-    NSError *error;
-
-    NSString *dest = [NSString stringWithFormat:@"%s/instances/%@", getenv("POJAV_HOME"), sender.text];
-    if (isFooterView) {
-        [NSFileManager.defaultManager createDirectoryAtPath:dest withIntermediateDirectories:NO attributes:nil error:&error];
-    } else {
-        NSString *source = [NSString stringWithFormat:@"%s/instances/%@", getenv("POJAV_HOME"), sender.placeholder];
-        [NSFileManager.defaultManager moveItemAtPath:source toPath:dest error:&error];
+    NSUInteger row = isFooterView ? NSNotFound : [self.array indexOfObject:previous];
+    if ((!isFooterView && (row == NSNotFound || row == 0)) || ![self canChangeGameDirectories]) {
+        sender.text = isFooterView ? @"" : previous;
+        return;
     }
-
-    if (error == nil) {
-        [self changeSelectionTo:sender.text];
+    if ([name containsString:@"/"] || [name isEqualToString:@"."] ||
+        [name isEqualToString:@".."] || [self.array containsObject:name]) {
+        sender.text = isFooterView ? @"" : previous;
+        showDialog(localize(@"Error", nil), @"Choose a unique instance name without slashes.");
+        return;
+    }
+    NSError *error = nil;
+    NSString *dest = [NSString stringWithFormat:@"%s/instances/%@", getenv("POJAV_HOME"), name];
+    NSFileManager *fm = NSFileManager.defaultManager;
+    BOOL success;
+    if (isFooterView) {
+        success = [fm createDirectoryAtPath:dest withIntermediateDirectories:NO attributes:nil error:&error];
+    } else {
+        // Move the link away from the selected directory before renaming it.
+        if ([getPrefObject(@"general.game_directory") isEqualToString:previous] &&
+            ![self changeSelectionTo:@"default"]) {
+            sender.text = previous;
+            return;
+        }
+        NSString *source = [NSString stringWithFormat:@"%s/instances/%@", getenv("POJAV_HOME"), previous];
+        success = [fm moveItemAtPath:source toPath:dest error:&error];
+    }
+    if (success) {
         if (isFooterView) {
-            NSIndexPath *indexPath = [NSIndexPath indexPathForRow:self.array.count inSection:0];
-            [self.array addObject:sender.text];
-            [self.tableView beginUpdates];
-            [self.tableView insertRowsAtIndexPaths:@[indexPath] withRowAnimation:UITableViewRowAnimationAutomatic];
-            [self.tableView endUpdates];
-            [self tableView:self.tableView didSelectRowAtIndexPath:indexPath];
-            // Clear text
+            [self.array addObject:name];
             sender.text = @"";
         } else {
-            int index = [self.array indexOfObject:sender.placeholder];
-            self.array[index] = sender.placeholder = sender.text;
-            NSIndexPath *indexPath = [NSIndexPath indexPathForRow:index inSection:0];
-            [self tableView:self.tableView didSelectRowAtIndexPath:indexPath];
+            self.array[row] = name;
+            sender.placeholder = name;
+            sender.text = name;
         }
+        [self changeSelectionTo:name];
     } else {
-        // Restore to the previous name if we encounter an error
-        if (!isFooterView) {
-            sender.text = sender.placeholder;
-        }
+        sender.text = isFooterView ? @"" : previous;
         showDialog(localize(@"Error", nil), error.localizedDescription);
     }
+    [self.tableView reloadData];
 }
 
 - (BOOL)textField:(UITextField *)textField shouldChangeCharactersInRange:(NSRange)range replacementString:(NSString *)string {

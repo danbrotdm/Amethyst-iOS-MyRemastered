@@ -1,4 +1,5 @@
 #import "LauncherRightPanelViewController.h"
+#import "AmeRootTabController.h"
 #import "authenticator/BaseAuthenticator.h"
 #import "AccountListViewController.h"
 #import "SurfaceViewController.h"
@@ -44,6 +45,7 @@ static void *ProgressObserverContext = &ProgressObserverContext;
 //   下面两个数组用于"整组停用/恢复"setupUI 里的内部约束,避免 0×0 与 required 约束打架。
 @property(nonatomic, strong) NSArray<NSLayoutConstraint *> *norightPanelConstraints;   // setupUI 里那一大组
 @property(nonatomic, strong) NSArray<NSLayoutConstraint *> *norightExtraConstraints;   // 两条防重叠守卫
+@property(nonatomic, assign) BOOL refinedPanelVisible;
 @property(nonatomic, assign) BOOL norightPanelCollapsed;
 @property(nonatomic, assign) BOOL norightAvatarOnly;                                       // ★ [UI-ADAPT] 头像专用紧凑布局是否生效
 @property(nonatomic, strong) NSArray<NSLayoutConstraint *> *norightAvatarOnlyConstraints;  // ★ [UI-ADAPT]
@@ -99,6 +101,7 @@ static void *ProgressObserverContext = &ProgressObserverContext;
 @end
 
 @implementation LauncherRightPanelViewController
+@synthesize refinedPanelVisible = _refinedPanelVisible;
 
 #pragma mark - Lifecycle
 
@@ -112,6 +115,10 @@ static void *ProgressObserverContext = &ProgressObserverContext;
     [[BackgroundManager sharedManager] makeViewControllerTransparent:self];
 
     [self setupUI];
+    if (self.refinedLauncherPanel) {
+        [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(norightBroadcastState)
+            name:UIApplicationDidBecomeActiveNotification object:nil];
+    }
     [self updateAccountInfo];
     [self updateVersionInfo];
     
@@ -405,6 +412,38 @@ static void *ProgressObserverContext = &ProgressObserverContext;
     [self.executeJarBtn addTarget:self action:@selector(executeJar) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:self.executeJarBtn];
     
+    if (self.refinedLauncherPanel) {
+        self.avatarImageView.layer.cornerRadius = 28;
+        self.avatarImageView.isAccessibilityElement = YES;
+        self.avatarImageView.accessibilityLabel = self.usernameLabel.text;
+        self.avatarImageView.accessibilityTraits = UIAccessibilityTraitButton;
+        self.jitStatusLabel.numberOfLines = 2;
+        self.jitStatusLabel.adjustsFontSizeToFitWidth = YES;
+        self.jitStatusLabel.minimumScaleFactor = 0.75;
+        self.progressLabel.adjustsFontSizeToFitWidth = YES;
+        self.progressLabel.minimumScaleFactor = 0.7;
+        for (UIButton *button in @[self.executeJarBtn, self.manageVersionBtn, self.downloadCenterButton]) {
+            button.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
+            button.titleLabel.numberOfLines = 2;
+            button.titleLabel.textAlignment = NSTextAlignmentCenter;
+            button.titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+            button.contentEdgeInsets = UIEdgeInsetsMake(3, 3, 3, 3);
+            button.backgroundColor = [UIColor tertiarySystemFillColor];
+            button.layer.cornerRadius = 10;
+        }
+        // Keep the original progress labels as state sources, but compose the
+        // download status into one button title; the former overlays could collide
+        // with long translated titles in the narrower launch panel.
+        self.downloadCenterActivityIndicator.alpha = 0;
+        self.downloadCenterBadgeLabel.alpha = 0;
+        self.downloadCenterProgressLabel.alpha = 0;
+        [self.downloadCenterButton setImage:nil forState:UIControlStateNormal];
+        self.downloadCenterButton.contentHorizontalAlignment = UIControlContentHorizontalAlignmentCenter;
+        self.downloadCenterButton.imageEdgeInsets = UIEdgeInsetsZero;
+        self.downloadCenterButton.titleEdgeInsets = UIEdgeInsetsZero;
+        self.launchButton.contentEdgeInsets = UIEdgeInsetsMake(4, 5, 4, 5);
+    }
+
     // 约束布局：
     // - 上半部分（头像/用户名/版本/进度）自上而下锚定在顶部
     // - 下半部分（执行Jar/选择版本/JIT/启动按钮）自下而上锚定在底部
@@ -445,7 +484,7 @@ static void *ProgressObserverContext = &ProgressObserverContext;
         self.downloadToJitConstraint = [self.downloadCenterButton.bottomAnchor constraintEqualToAnchor:self.jitStatusLabel.topAnchor constant:-8], // ★ [LAUNCHA]
         [self.downloadCenterButton.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:12],
         [self.downloadCenterButton.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-12],
-        [self.downloadCenterButton.heightAnchor constraintEqualToConstant:36],
+        [self.downloadCenterButton.heightAnchor constraintEqualToConstant:(self.refinedLauncherPanel ? 44 : 36)],
 
         // 活动指示器（按钮右侧，垂直居中）
         [self.downloadCenterActivityIndicator.trailingAnchor constraintEqualToAnchor:self.downloadCenterButton.trailingAnchor constant:-12],
@@ -465,13 +504,13 @@ static void *ProgressObserverContext = &ProgressObserverContext;
         // 执行Jar 按钮（最底部，左半区）
         self.bottomRowMarginConstraint = [self.executeJarBtn.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-12], // ★ [LAUNCHA]
         [self.executeJarBtn.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:12],
-        [self.executeJarBtn.heightAnchor constraintEqualToConstant:38],
+        [self.executeJarBtn.heightAnchor constraintEqualToConstant:(self.refinedLauncherPanel ? 44 : 38)],
 
         // 管理版本按钮（最底部，右半区，与执行Jar 同一排）
         [self.manageVersionBtn.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-12],
         [self.manageVersionBtn.leadingAnchor constraintEqualToAnchor:self.executeJarBtn.trailingAnchor constant:8],
         [self.manageVersionBtn.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-12],
-        [self.manageVersionBtn.heightAnchor constraintEqualToConstant:38],
+        [self.manageVersionBtn.heightAnchor constraintEqualToConstant:(self.refinedLauncherPanel ? 44 : 38)],
 
         // 两个按钮宽度相等（各占一半，减去中间 8pt 间距）
         [self.executeJarBtn.widthAnchor constraintEqualToAnchor:self.manageVersionBtn.widthAnchor],
@@ -490,7 +529,9 @@ static void *ProgressObserverContext = &ProgressObserverContext;
         [self.jitStatusLabel.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-12],
         self.jitHeightConstraint = [self.jitStatusLabel.heightAnchor constraintEqualToConstant:20], // ★ [LAUNCHA]
     ];   // ★ [NORIGHT]
-    [NSLayoutConstraint activateConstraints:self.norightPanelConstraints];
+    if (!self.refinedLauncherPanel || self.refinedPanelVisible) {
+        [NSLayoutConstraint activateConstraints:self.norightPanelConstraints];
+    }
 
     // ★ [NOOVERLAP-2] 下载中心按钮【顶部】不得高于进度条底部 + 8:
     //   上半截(头像→版本→进度条)自上而下、下半截(按钮→JIT→启动按钮)自下而上,
@@ -514,7 +555,23 @@ static void *ProgressObserverContext = &ProgressObserverContext;
 
     // ★ [NORIGHT] 两条"防重叠"守卫也纳入可停用集合(与上面那一大组同生共死)。
     self.norightExtraConstraints = @[norightDownloadTopGuard, norightJITTopGuard];
-    [NSLayoutConstraint activateConstraints:self.norightExtraConstraints];
+    if (!self.refinedLauncherPanel || self.refinedPanelVisible) {
+        [NSLayoutConstraint activateConstraints:self.norightExtraConstraints];
+    }
+    if (self.refinedLauncherPanel) [self ameApplyLaunchButtonAppearance];
+}
+
+- (void)setRefinedPanelVisible:(BOOL)visible {
+    if (_refinedPanelVisible == visible) return;
+    _refinedPanelVisible = visible;
+    if (!self.isViewLoaded || !self.refinedLauncherPanel) return;
+    if (visible) {
+        [NSLayoutConstraint activateConstraints:self.norightPanelConstraints ?: @[]];
+        [NSLayoutConstraint activateConstraints:self.norightExtraConstraints ?: @[]];
+    } else {
+        [NSLayoutConstraint deactivateConstraints:self.norightPanelConstraints ?: @[]];
+        [NSLayoutConstraint deactivateConstraints:self.norightExtraConstraints ?: @[]];
+    }
 }
 
 #pragma mark - ★ [LAUNCHA] 竖屏紧凑启动键（方向自适应）
@@ -522,6 +579,7 @@ static void *ProgressObserverContext = &ProgressObserverContext;
 /// 当前是否竖屏：以 view 实际尺寸判定（与 LauncherRootViewController 的 ameIsPortraitNow 口径一致，
 /// 比 traitCollection 更可靠——iPad 分屏/旋转时 size class 可能不变）。
 - (BOOL)ameIsPortraitNow {
+    if (self.refinedLauncherPanel) return NO;
     CGSize size = self.view.bounds.size;
     if (size.width <= 0 || size.height <= 0) return NO;
     return size.width <= size.height;
@@ -544,6 +602,13 @@ static void *ProgressObserverContext = &ProgressObserverContext;
     self.launchToExecuteConstraint.constant = portrait ? -6.0 : -8.0;
     self.downloadToJitConstraint.constant   = portrait ? -6.0 : -8.0;
     self.bottomRowMarginConstraint.constant = portrait ? -10.0 : -12.0;
+    if (self.refinedLauncherPanel) {
+        self.launchHeightConstraint.constant = 48;
+        self.jitHeightConstraint.constant = 28;
+        self.jitToLaunchConstraint.constant = -6;
+        self.launchToExecuteConstraint.constant = -6;
+        self.downloadToJitConstraint.constant = -6;
+    }
 
     // ---- ② 观感 ----
     if (portrait) {
@@ -581,7 +646,9 @@ static void *ProgressObserverContext = &ProgressObserverContext;
         self.launchButton.layer.shadowOffset = CGSizeMake(0, 2);
         self.launchButton.layer.shadowRadius = 4;
         self.launchButton.layer.shadowOpacity = 0.3;
-        self.launchButton.titleLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleTitle3];
+        self.launchButton.titleLabel.font = self.refinedLauncherPanel ?
+            [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold] :
+            [UIFont preferredFontForTextStyle:UIFontTextStyleTitle3];
         [self.launchButton setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
         [self.launchButton setImage:nil forState:UIControlStateNormal];
         self.launchButton.tintColor = [UIColor whiteColor];
@@ -701,8 +768,13 @@ static void *ProgressObserverContext = &ProgressObserverContext;
 
     if (allTasks.count == 0) {
         // 无任何下载任务，隐藏下载中心按钮
-        self.downloadCenterButton.hidden = YES;
+        self.downloadCenterButton.hidden = !self.refinedLauncherPanel;
         self.downloadCenterBadgeLabel.hidden = YES;
+        if (self.refinedLauncherPanel) {
+            self.downloadCenterProgressLabel.text = @"";
+            [self.downloadCenterButton setTitle:localize(@"i18n_str_136", nil) forState:UIControlStateNormal];
+            self.downloadCenterButton.accessibilityValue = nil;
+        }
         [self.downloadCenterActivityIndicator stopAnimating];
         [self norightPostState];   // ★ [TOPBAR2] 无任务也广播(顶栏 pill 回到纯入口态)
         return;
@@ -751,6 +823,14 @@ static void *ProgressObserverContext = &ProgressObserverContext;
         // 有暂停/失败/取消的任务但没有活跃任务
         self.downloadCenterProgressLabel.text = localize(@"i18n_str_125", nil);
         [self.downloadCenterActivityIndicator stopAnimating];
+    }
+    if (self.refinedLauncherPanel) {
+        NSString *base = localize(@"i18n_str_136", nil);
+        NSString *status = self.downloadCenterProgressLabel.text ?: @"";
+        [self.downloadCenterButton setTitle:[NSString stringWithFormat:@"%@\n%@", base, status]
+                                   forState:UIControlStateNormal];
+        self.downloadCenterButton.accessibilityLabel = base;
+        self.downloadCenterButton.accessibilityValue = status;
     }
     [self norightPostState];   // ★ [TOPBAR2] 角标/百分比 → 顶栏「下载中心」pill
 }
@@ -1866,7 +1946,10 @@ static void *ProgressObserverContext = &ProgressObserverContext;
 - (void)norightPostState {
     NSMutableDictionary *info = [NSMutableDictionary dictionary];
     if (self.versionLabel.text)  info[@"version"] = self.versionLabel.text;
-    if (self.usernameLabel.text) info[@"user"]    = self.usernameLabel.text;
+    if (self.usernameLabel.text) {
+        info[@"user"] = self.usernameLabel.text;
+        if (self.refinedLauncherPanel) self.avatarImageView.accessibilityLabel = self.usernameLabel.text;
+    }
     if (self.jitStatusLabel.text)      info[@"jit"]      = self.jitStatusLabel.text;
     if (self.jitStatusLabel.textColor) info[@"jitColor"] = self.jitStatusLabel.textColor;
     NSString *title = [self.launchButton titleForState:UIControlStateNormal];
@@ -1874,7 +1957,8 @@ static void *ProgressObserverContext = &ProgressObserverContext;
     info[@"launchEnabled"] = @(self.launchButton.enabled);
     // ★ [TOPBAR2] 下载中心状态:数值**直接取自**本类原按钮的 badge/progress 标签,不重算、不复制。
     //   顶栏「下载中心」pill 只做展示,与右栏原按钮永远同口径。
-    info[@"dcActive"]   = @(!self.downloadCenterButton.hidden);
+    info[@"dcActive"]   = @(self.refinedLauncherPanel ?
+        ([DownloadTaskManager sharedManager].allTasks.count > 0) : !self.downloadCenterButton.hidden);
     info[@"dcBadge"]    = self.downloadCenterBadgeLabel.hidden ? @"" : (self.downloadCenterBadgeLabel.text ?: @"");
     info[@"dcProgress"] = self.downloadCenterProgressLabel.text ?: @"";
     [[NSNotificationCenter defaultCenter] postNotificationName:AmeRightPanelStateNotification
@@ -1890,6 +1974,10 @@ static void *ProgressObserverContext = &ProgressObserverContext;
     while (guard++ < 16) {
         UIViewController *next = host.presentedViewController;
         if (next) { host = next; continue; }
+        if ([host isKindOfClass:[PLAirRefinedController class]]) {
+            host = ((PLAirRefinedController *)host).tabs;
+            continue;
+        }
         if ([host isKindOfClass:[UITabBarController class]]) {
             UIViewController *sel = [(UITabBarController *)host selectedViewController];
             if (sel && sel != host) { host = sel; continue; }

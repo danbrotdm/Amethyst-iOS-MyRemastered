@@ -2,6 +2,7 @@
 #import <objc/runtime.h>
 #import "LauncherPreferences.h"
 #import "UIKit+hook.h"
+#import "AmeRootTabController.h"
 #import "utils.h"
 
 __weak UIWindow *mainWindow, *externalWindow;
@@ -177,11 +178,20 @@ void init_hookUIKitConstructor(void) {
 
 - (UIViewController *)visibleViewController {
     UIViewController *current = self.rootViewController;
-    while (current.presentedViewController) {
-        if ([current.presentedViewController isKindOfClass:UIAlertController.class] || [current.presentedViewController isKindOfClass:NSClassFromString(@"UIInputWindowController")]) {
-            break;
+    while (current) {
+        UIViewController *presented = current.presentedViewController;
+        if (presented && ![presented isKindOfClass:UIAlertController.class] &&
+            ![presented isKindOfClass:NSClassFromString(@"UIInputWindowController")]) {
+            current = presented;
+            continue;
         }
-        current = current.presentedViewController;
+        // Preserve currentVC's previous UITabBarController result when Air's
+        // new shell owns the same tabs, including modals hosted by the tabs.
+        if ([current isKindOfClass:[PLAirRefinedController class]]) {
+            current = ((PLAirRefinedController *)current).tabs;
+            continue;
+        }
+        break;
     }
     if ([current isKindOfClass:UINavigationController.class]) {
         return [(UINavigationController *)current visibleViewController];

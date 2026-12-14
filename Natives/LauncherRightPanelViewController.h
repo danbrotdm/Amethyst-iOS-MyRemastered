@@ -35,6 +35,12 @@ extern NSString * const AmeRightPanelRequestStateNotification;
 
 @interface LauncherRightPanelViewController : UIViewController
 
+// Set before view loading when the refined shell owns the panel.
+@property(nonatomic, assign) BOOL refinedLauncherPanel;
+// Temporarily suspend only layout constraints while the shared panel is hidden.
+// Do not change its state/control visibility or observers.
+- (void)setRefinedPanelVisible:(BOOL)visible;
+
 // 更新账户信息显示
 - (void)updateAccountInfo;
 

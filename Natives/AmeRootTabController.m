@@ -11,6 +11,13 @@
 //    用户实测一次性报了三个 bug —— 那条路已废弃。
 //
 #import "AmeRootTabController.h"
+#import "LauncherRootViewController.h"
+#import "LauncherRightPanelViewController.h"
+#import "BackgroundManager.h"
+#import "LauncherPreferences.h"
+#import "PLAirLayoutPolicy.h"
+#import <objc/message.h>
+#import <math.h>
 #import "utils.h"   // ★ [I18N] localize()
 #import "ios_uikit_bridge.h"   // ★ [GAME-LANDSCAPE] 游戏方向锁状态查询(AmeGameLandscapeLockActive)
 #import "DownloadViewController.h"
@@ -24,7 +31,15 @@
 
 NSString * const AmeTabTappedNotification = @"AmeTabTapped";   // ★ [ROOTTAB]
 
-@interface AmeRootTabController () <UITabBarControllerDelegate>   // ★ 声明协议,消掉 delegate 赋值警告
+NSString * const PLAirRefinedLayoutDidChangeNotification = @"PLAirRefinedLayoutDidChange";
+
+@interface PLAirRefinedController (Selection)
+- (void)refreshRailSelection;
+@end
+
+@interface AmeRootTabController () <UITabBarControllerDelegate>
+@property(nonatomic, weak) PLAirRefinedController *refinedHost;
+@property(nonatomic, readwrite) BOOL refinedLayoutActive;
 @end
 
 // ★ [TAB-INST-REVERT] 已删除分段容器 InstancesTabViewController:「实例」标签(index 3)
@@ -78,6 +93,27 @@ NSString * const AmeTabTappedNotification = @"AmeTabTapped";   // ★ [ROOTTAB]
 @end
 
 @implementation AmeRootTabController
+@synthesize refinedLayoutActive = _refinedLayoutActive;
+
+- (void)setSelectedIndex:(NSUInteger)selectedIndex {
+    [super setSelectedIndex:selectedIndex];
+    [self.refinedHost refreshRailSelection];
+}
+
+- (void)setSelectedViewController:(UIViewController *)selectedViewController {
+    [super setSelectedViewController:selectedViewController];
+    [self.refinedHost refreshRailSelection];
+}
+
+- (void)setRefinedLayoutActive:(BOOL)active {
+    if (_refinedLayoutActive == active) return;
+    _refinedLayoutActive = active;
+    SEL selector = NSSelectorFromString(@"setTabBarHidden:animated:");
+    if ([self respondsToSelector:selector]) {
+        ((void (*)(id, SEL, BOOL, BOOL))objc_msgSend)(self, selector, active, NO);
+    }
+    [[NSNotificationCenter defaultCenter] postNotificationName:PLAirRefinedLayoutDidChangeNotification object:self];
+}
 
 /// 页面统一包进导航控制器:页面里若自己 push/present 也能正常工作
 static UIViewController *AmeWrapInNav(UIViewController *vc) {
@@ -159,6 +195,7 @@ static UIViewController *AmeWrapInNav(UIViewController *vc) {
  didSelectViewController:(UIViewController *)viewController {
     NSInteger idx = [tabBarController.viewControllers indexOfObject:viewController];
     if (idx == NSNotFound) return;
+    [self.refinedHost refreshRailSelection];
     NSLog(@"[ROOTTAB] tap index=%ld", (long)idx);
     // 广播给关心导航的老代码(LauncherMenuViewController 等);页面本身由 UIKit 负责切
     [[NSNotificationCenter defaultCenter] postNotificationName:AmeTabTappedNotification
@@ -175,5 +212,230 @@ static UIViewController *AmeWrapInNav(UIViewController *vc) {
                                           toViewController:(UIViewController *)toViewController {
     return [[AmeTabInstantAnimator alloc] init];
 }
+
+@end
+
+#pragma mark - Refined landscape shell
+
+@interface PLAirRefinedController ()
+@property(nonatomic, strong, readwrite) AmeRootTabController *tabs;
+@property(nonatomic, strong) LauncherRightPanelViewController *launchPanel;
+@property(nonatomic, strong) UIView *rail;
+@property(nonatomic, strong) UIView *center;
+@property(nonatomic, strong) UIView *centerBacking;
+@property(nonatomic, strong) UIView *panelContainer;
+@property(nonatomic, copy) NSArray<UIButton *> *railButtons;
+@end
+
+@implementation PLAirRefinedController
+
++ (BOOL)isSupported {
+    // Public iOS 18 API; older systems retain their native tab layout.
+    return [AmeRootTabController instancesRespondToSelector:NSSelectorFromString(@"setTabBarHidden:animated:")];
+}
+
+- (instancetype)initWithHome:(UIViewController *)home {
+    self = [super init];
+    if (self) {
+        _launchPanel = [[LauncherRightPanelViewController alloc] init];
+        _launchPanel.refinedLauncherPanel = YES;
+        // Inject before building the tabs: UIKit may load the selected child immediately.
+        ((LauncherRootViewController *)home).sharedRightPanelController = _launchPanel;
+        _tabs = [AmeRootTabController tabControllerWithHomeViewController:home];
+        _tabs.refinedHost = self;
+    }
+    return self;
+}
+
+- (void)loadView {
+    self.view = [[UIView alloc] initWithFrame:UIScreen.mainScreen.bounds];
+    self.view.backgroundColor = [UIColor clearColor];
+
+    self.rail = [[UIView alloc] initWithFrame:CGRectZero];
+    self.center = [[UIView alloc] initWithFrame:self.view.bounds];
+    self.centerBacking = [[UIView alloc] initWithFrame:self.center.bounds];
+    self.centerBacking.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    self.centerBacking.userInteractionEnabled = NO;
+    [self.center addSubview:self.centerBacking];
+    self.panelContainer = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 170, 360)];
+    for (UIView *card in @[self.rail, self.centerBacking, self.panelContainer]) {
+        card.layer.cornerRadius = 14;
+        card.layer.cornerCurve = kCACornerCurveContinuous;
+        card.clipsToBounds = YES;
+    }
+    self.rail.hidden = YES;
+    self.centerBacking.hidden = YES;
+    self.panelContainer.hidden = YES;
+    [self.view addSubview:self.center];
+    [self.view addSubview:self.rail];
+    [self.view addSubview:self.panelContainer];
+
+    // Correct controller containment: never move UIKit's internal tab views.
+    [self addChildViewController:self.tabs];
+    self.tabs.view.frame = self.center.bounds;
+    self.tabs.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [self.center addSubview:self.tabs.view];
+    [self.tabs didMoveToParentViewController:self];
+
+    // Exactly one panel, including in portrait. Hidden container has a legal size,
+    // so existing download/JIT/launch constraints and observers stay intact.
+    [self addChildViewController:self.launchPanel];
+    self.launchPanel.view.frame = self.panelContainer.bounds;
+    self.launchPanel.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [self.panelContainer addSubview:self.launchPanel.view];
+    [self.launchPanel didMoveToParentViewController:self];
+
+    NSArray<NSString *> *icons = @[@"house", @"arrow.down.circle", @"sparkles", @"puzzlepiece", @"gearshape"];
+    NSMutableArray<UIButton *> *buttons = [NSMutableArray arrayWithCapacity:icons.count];
+    for (NSUInteger i = 0; i < icons.count; i++) {
+        UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+        button.tag = i;
+        UIImageSymbolConfiguration *symbol = [UIImageSymbolConfiguration configurationWithPointSize:23 weight:UIImageSymbolWeightMedium];
+        [button setImage:[UIImage systemImageNamed:icons[i] withConfiguration:symbol] forState:UIControlStateNormal];
+        UINavigationController *nav = (UINavigationController *)self.tabs.viewControllers[i];
+        button.accessibilityLabel = nav.viewControllers.firstObject.tabBarItem.title ?: nav.tabBarItem.title;
+        button.layer.cornerRadius = 11;
+        button.layer.cornerCurve = kCACornerCurveContinuous;
+        [button addTarget:self action:@selector(railTapped:) forControlEvents:UIControlEventTouchUpInside];
+        [self.rail addSubview:button];
+        [buttons addObject:button];
+    }
+    self.railButtons = buttons;
+    [self refreshRailSelection];
+    [self refreshCardAppearance];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(refreshCardAppearance)
+        name:@"BackgroundUIEffectChanged" object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(refreshCardAppearance)
+        name:@"LauncherAppearanceChanged" object:nil];
+}
+
+- (void)refreshCardAppearance {
+    if (!self.isViewLoaded) return;
+    for (UIView *card in @[self.rail, self.centerBacking, self.panelContainer]) {
+        [[BackgroundManager sharedManager] applyEffectToView:card];
+    }
+    [self refreshRailSelection];
+}
+
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
+- (void)railTapped:(UIButton *)button {
+    NSUInteger index = (NSUInteger)button.tag;
+    if (index >= self.tabs.viewControllers.count) return;
+    BOOL reselected = self.tabs.selectedIndex == index;
+    self.tabs.selectedIndex = index;
+    UIViewController *vc = self.tabs.selectedViewController;
+    if (reselected && [vc isKindOfClass:[UINavigationController class]]) {
+        [(UINavigationController *)vc popToRootViewControllerAnimated:NO];
+    }
+    if (index == 0) {
+        // Home's own nested account page is not a navigation-stack entry.
+        [[NSNotificationCenter defaultCenter] postNotificationName:@"ShowHomePage" object:nil];
+    }
+    [self.tabs tabBarController:self.tabs didSelectViewController:vc];
+    [self refreshRailSelection];
+}
+
+- (void)refreshRailSelection {
+    UIColor *accent = accentColor() ?: [UIColor systemBlueColor];
+    for (UIButton *button in self.railButtons) {
+        BOOL selected = (NSUInteger)button.tag == self.tabs.selectedIndex;
+        button.selected = selected;
+        button.tintColor = selected ? accent : [UIColor secondaryLabelColor];
+        button.backgroundColor = selected ? [accent colorWithAlphaComponent:0.18] : [UIColor clearColor];
+        button.accessibilityTraits = UIAccessibilityTraitButton | (selected ? UIAccessibilityTraitSelected : 0);
+    }
+}
+
+- (PLAirNotchSide)physicalNotchSideForWidth:(CGFloat)width {
+    UIWindow *window = self.view.window;
+    UIWindowScene *scene = window.windowScene;
+    if (!scene || !UIInterfaceOrientationIsLandscape(scene.interfaceOrientation) ||
+        window.screen != UIScreen.mainScreen || ![[UIDevice.currentDevice.model lowercaseString] containsString:@"iphone"])
+        return PLAirNotchUnknown;
+    // Confirm this is a full-width screen, not an external display or a windowed
+    // surface. The fixed screen coordinate space is always portrait-up.
+    id<UICoordinateSpace> fixed = scene.screen.fixedCoordinateSpace;
+    CGRect portrait = fixed.bounds;
+    if (CGRectGetHeight(portrait) <= CGRectGetWidth(portrait) ||
+        fabs(CGRectGetHeight(portrait) - width) > 2) return PLAirNotchUnknown;
+    CGPoint top = [fixed convertPoint:CGPointMake(CGRectGetMidX(portrait), CGRectGetMinY(portrait))
+                   toCoordinateSpace:self.view];
+    CGPoint bottom = [fixed convertPoint:CGPointMake(CGRectGetMidX(portrait), CGRectGetMaxY(portrait))
+                      toCoordinateSpace:self.view];
+    return PLAirNotchSideFromFixedSpace(top.x, bottom.x, width);
+}
+
+- (void)viewWillLayoutSubviews {
+    [super viewWillLayoutSubviews];
+    CGRect b = self.view.bounds;
+    UIEdgeInsets sa = self.view.safeAreaInsets;
+    CGFloat w = CGRectGetWidth(b), h = CGRectGetHeight(b);
+    PLAirNotchSide notch = [self physicalNotchSideForWidth:w];
+    PLAirRefinedGeometry g = PLAirRefinedLayout(w, h, sa.top, sa.bottom, sa.left, sa.right, notch);
+    // Do not display three panels over a temporarily unresolved scene orientation.
+    BOOL active = g.active && self.view.window && UIInterfaceOrientationIsLandscape(self.view.window.windowScene.interfaceOrientation);
+    BOOL changed = active != self.tabs.refinedLayoutActive;
+    if (!active) {
+        [self.launchPanel setRefinedPanelVisible:NO];
+        self.rail.hidden = YES;
+        self.panelContainer.hidden = YES;
+        self.centerBacking.hidden = YES;
+        self.center.layer.cornerRadius = 0;
+        self.center.clipsToBounds = NO;
+        self.center.frame = b;
+        if (changed) [self.tabs setRefinedLayoutActive:NO];
+        return;
+    }
+
+    self.rail.frame = CGRectMake(g.left, g.top, g.railWidth, g.height);
+    self.center.frame = CGRectMake(g.centerX, g.top, g.centerWidth, g.height);
+    self.panelContainer.frame = CGRectMake(g.panelX, g.top, g.panelWidth, g.height);
+    self.launchPanel.view.frame = self.panelContainer.bounds;
+    if (changed) {
+        self.rail.hidden = NO;
+        self.centerBacking.hidden = NO;
+        self.panelContainer.hidden = NO;
+        self.center.layer.cornerRadius = 14;
+        self.center.layer.cornerCurve = kCACornerCurveContinuous;
+        self.center.clipsToBounds = YES;
+        [self.launchPanel setRefinedPanelVisible:YES];
+        [self.tabs setRefinedLayoutActive:YES];
+    }
+    CGFloat slot = (g.height - 16) / MAX(1, self.railButtons.count);
+    for (NSUInteger i = 0; i < self.railButtons.count; i++) {
+        self.railButtons[i].frame = CGRectMake((g.railWidth - 44) / 2, 8 + i * slot + (slot - 44) / 2, 44, 44);
+    }
+    [self refreshRailSelection];
+}
+
+- (void)viewSafeAreaInsetsDidChange {
+    [super viewSafeAreaInsetsDidChange];
+    [self.view setNeedsLayout];
+}
+
+- (void)viewWillTransitionToSize:(CGSize)size withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator {
+    [super viewWillTransitionToSize:size withTransitionCoordinator:coordinator];
+    // Re-evaluate after rotation even when width and the two system insets are
+    // identical (180-degree landscape rotation).
+    [coordinator animateAlongsideTransition:^(id<UIViewControllerTransitionCoordinatorContext> context) {
+        [self.view setNeedsLayout];
+        [self.view layoutIfNeeded];
+    } completion:^(id<UIViewControllerTransitionCoordinatorContext> context) {
+        [self.view setNeedsLayout];
+    }];
+}
+
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    [self.view setNeedsLayout];
+}
+
+- (BOOL)shouldAutorotate { return [self.tabs shouldAutorotate]; }
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations { return [self.tabs supportedInterfaceOrientations]; }
+- (UIViewController *)childViewControllerForStatusBarStyle { return self.tabs; }
+- (UIViewController *)childViewControllerForStatusBarHidden { return self.tabs; }
 
 @end

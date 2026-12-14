@@ -177,8 +177,17 @@ extern UIWindow *mainWindow;
 //   （SurfaceViewController 不在这棵树里，且切语言只可能发生在启动器设置页）。
 - (void)ameInstallLauncherRootUIWithSettingsLanguagePage:(BOOL)pushLanguagePage {
     UIViewController *home = [self ameMakeLauncherHomeViewController];
-    AmeRootTabController *tabs = [AmeRootTabController tabControllerWithHomeViewController:home];
-    self.window.rootViewController = tabs;
+    AmeRootTabController *tabs;
+    if ([[UIDevice.currentDevice.model lowercaseString] containsString:@"iphone"] &&
+        [home isKindOfClass:[LauncherRootViewController class]] &&
+        [PLAirRefinedController isSupported]) {
+        PLAirRefinedController *shell = [[PLAirRefinedController alloc] initWithHome:home];
+        tabs = shell.tabs;
+        self.window.rootViewController = shell;
+    } else {
+        tabs = [AmeRootTabController tabControllerWithHomeViewController:home];
+        self.window.rootViewController = tabs;
+    }
     [[BackgroundManager sharedManager] applyBackgroundToWindow:self.window];
 
     if (!pushLanguagePage) return;
@@ -301,6 +310,19 @@ extern UIWindow *mainWindow;
 }
 
 - (void)sceneDidBecomeActive:(UIScene *)scene {
+    if ([self.window.rootViewController isKindOfClass:[PLAirRefinedController class]]) {
+        [self.window.rootViewController.view setNeedsLayout];
+    }
+}
+
+// A 180-degree landscape turn can keep the same bounds and symmetric insets.
+// The scene callback still tells us to recompute the physical camera edge.
+- (void)windowScene:(UIWindowScene *)windowScene
+        didUpdateCoordinateSpace:(id<UICoordinateSpace>)previousCoordinateSpace
+        interfaceOrientation:(UIInterfaceOrientation)previousInterfaceOrientation
+        traitCollection:(UITraitCollection *)previousTraitCollection {
+    UIViewController *root = self.window.rootViewController;
+    if ([root isKindOfClass:[PLAirRefinedController class]]) [root.view setNeedsLayout];
 }
 
 - (void)sceneWillResignActive:(UIScene *)scene {

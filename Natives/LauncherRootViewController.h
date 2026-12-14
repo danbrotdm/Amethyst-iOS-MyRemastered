@@ -10,6 +10,10 @@
 @property(nonatomic, strong, readonly) UIViewController *contentViewController;      // 中间内容
 @property(nonatomic, strong, readonly) UIViewController *rightPanelViewController;   // 右侧面板
 
+// Injected before the home view loads by the refined shell. The shell owns
+// containment and the one launch controller; Home retains only the reference.
+@property(nonatomic, strong) UIViewController *sharedRightPanelController;
+
 // 切换中间内容
 - (void)setContentViewController:(UIViewController *)viewController animated:(BOOL)animated;
 

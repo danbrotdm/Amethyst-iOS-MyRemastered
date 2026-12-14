@@ -1,5 +1,6 @@
 #import "LauncherNewsViewController.h"
 #import "PLAirLayoutPolicy.h"
+#import "AmeRootTabController.h"
 #import <math.h>
 #import "HomeCustomizeViewController.h"
 #import "authenticator/BaseAuthenticator.h"
@@ -1289,6 +1290,7 @@ static NSString *festivalGreeting(void) {
 @property (nonatomic, strong) UICollectionView *collectionView;
 @property (nonatomic, strong) UIView *headerView;
 @property (nonatomic, strong) UILabel *headerTitleLabel;
+@property (nonatomic, assign) BOOL lastRefinedLayout;
 @property (nonatomic, strong) UIButton *customizeButton;
 
 // ★ [HOME6] 两套头部约束集(竖/横),同一属性只被一套钉住
@@ -1425,6 +1427,8 @@ static NSString *festivalGreeting(void) {
     
     [self setupHeader];
     [self setupCollectionView];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(refinedLayoutChanged:)
+        name:PLAirRefinedLayoutDidChangeNotification object:nil];
     [self applyHomeSafeAreaInsets];   // ★ [HOME6] 首次按实时安全区铺一次(竖/横通用)
     [self updateSkinDisplay];
     [self checkMinecraftVersions];
@@ -1867,8 +1871,25 @@ static NSString *festivalGreeting(void) {
     return MAX(44.0, ceil(text + button.currentImage.size.width + 24.0));
 }
 
+- (BOOL)hasRefinedLaunchPanel {
+    UITabBarController *tabs = self.tabBarController;
+    return [tabs isKindOfClass:[AmeRootTabController class]] &&
+           ((AmeRootTabController *)tabs).refinedLayoutActive;
+}
+
+- (void)refinedLayoutChanged:(NSNotification *)note {
+    if (note.object != self.tabBarController || !self.isViewLoaded) return;
+    [self applyHomeSafeAreaInsets];
+}
+
 - (void)updateHomeHeaderFit {
     if (!self.headerRows) return;
+    BOOL refined = [self hasRefinedLaunchPanel];
+    self.lastRefinedLayout = refined;
+    self.norightJITPill.hidden = refined || self.homeEditing;
+    self.headerActionRow.hidden = refined || self.homeEditing;
+    self.norightLaunchCapsule.hidden = refined;
+    self.headerTitleLabel.font = [UIFont systemFontOfSize:(refined ? 21 : kHome6HeaderTitleSize) weight:UIFontWeightBold];
     CGFloat safeWidth = CGRectGetWidth(self.view.bounds) - self.view.safeAreaInsets.left - self.view.safeAreaInsets.right;
     if (safeWidth <= 0) return;
     CGFloat width = MAX(0, safeWidth - 2 * kHome6HeaderPadH);
@@ -1885,6 +1906,8 @@ static NSString *festivalGreeting(void) {
                        [self fitWidthForHomeButton:self.customizeButton title:custom] + 5 * kTopBar2PillGap;
     for (NSUInteger i = 0; i < buttons.count; i++) required += [self fitWidthForHomeButton:buttons[i] title:titles[i]];
     BOOL twoRows = self.homeEditing || PLAirHomeUsesTwoRows(width, MAX(560.0, required));
+    // A hidden action row collapses vertically, avoiding a zero-width nested stack.
+    if (refined) twoRows = YES;
     if (self.headerUsesTwoRows != twoRows) {
         [self.headerActionRow removeFromSuperview];
         if (twoRows) [self.headerRows addArrangedSubview:self.headerActionRow];
@@ -1892,9 +1915,9 @@ static NSString *festivalGreeting(void) {
         self.headerActionRow.distribution = twoRows ? UIStackViewDistributionFillEqually : UIStackViewDistributionFill;
         self.headerUsesTwoRows = twoRows;
     }
-    CGFloat rowHeight = kHome6HeaderHeight + ((twoRows && !self.homeEditing) ? kHome6PillHeight + 4 : 0);
+    CGFloat rowHeight = kHome6HeaderHeight + ((twoRows && !self.homeEditing && !refined) ? kHome6PillHeight + 4 : 0);
     if (self.headerHeightConstraint.constant != rowHeight) self.headerHeightConstraint.constant = rowHeight;
-    NSString *customTitle = twoRows ? @"" : custom;
+    NSString *customTitle = (refined || twoRows) ? @"" : custom;
     if (![self.customizeButton.currentTitle isEqualToString:customTitle])
         [self.customizeButton setTitle:customTitle forState:UIControlStateNormal];
     CGFloat actionWidth = (width - 2 * kTopBar2PillGap) / 3.0;
@@ -3213,7 +3236,11 @@ static NSString *festivalGreeting(void) {
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
     CGFloat safeWidth = CGRectGetWidth(self.view.bounds) - self.view.safeAreaInsets.left - self.view.safeAreaInsets.right;
-    if (fabs(safeWidth - self.lastHeaderSafeWidth) > 0.5) [self updateHomeHeaderFit];
+    if (self.lastRefinedLayout != [self hasRefinedLaunchPanel]) {
+        [self applyHomeSafeAreaInsets];
+    } else if (fabs(safeWidth - self.lastHeaderSafeWidth) > 0.5) {
+        [self updateHomeHeaderFit];
+    }
 }
 
 /// ★ [HOME6] 按「实时」安全区重排:横屏岛侧(≈59)让开、另一侧贴边(0);底部 Home 条 / 标签栏。
@@ -3233,7 +3260,7 @@ static NSString *festivalGreeting(void) {
     if (cv) {
         // 顶部由 headerView 承担;左右交给 section contentInsets(bentoSectionWithGroup:);底部在此兜底。
         // ★ [NORIGHT] 底部再补「启动胶囊高 + 呼吸」⇒ 最后一张卡不会被底部启动胶囊压住。
-        CGFloat norightBottomRoom = kNoRightCapsuleHeight + 10.0;
+        CGFloat norightBottomRoom = [self hasRefinedLaunchPanel] ? 0 : kNoRightCapsuleHeight + 10.0;
         cv.contentInset = UIEdgeInsetsMake(0, 0, sa.bottom + kBentoEdgeV + norightBottomRoom, 0);
         cv.verticalScrollIndicatorInsets = UIEdgeInsetsMake(0, 0, sa.bottom, 0);
     }

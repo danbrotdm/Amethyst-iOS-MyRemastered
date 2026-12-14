@@ -624,6 +624,9 @@ static const CGFloat kPortraitCardCorner      = 16.0;   // 竖屏底部卡圆角
     [self setContentViewController:newsVC animated:NO];
     
     // 右侧面板 - 账户和启动
+    if (self.sharedRightPanelController) {
+        _rightPanelViewController = self.sharedRightPanelController;
+    } else {
     LauncherRightPanelViewController *rightPanelVC = [[LauncherRightPanelViewController alloc] init];
     [self addChildViewController:rightPanelVC];
     rightPanelVC.view.translatesAutoresizingMaskIntoConstraints = NO;
@@ -640,6 +643,7 @@ static const CGFloat kPortraitCardCorner      = 16.0;   // 竖屏底部卡圆角
     //   存在 —— 通知监听、启动全链路、执行 Jar、版本选择、下载中心弹窗一律照旧。
     [rightPanelVC norightCollapsePanelLayout:YES];
     _rightPanelViewController = rightPanelVC;
+    }
     
     // 注册通知监听
     [[NSNotificationCenter defaultCenter] addObserver:self
@@ -983,6 +987,7 @@ static const CGFloat kPortraitCardCorner      = 16.0;   // 竖屏底部卡圆角
 
 /// FCL 风格：账户管理在中间内容区显示（不再 FormSheet 弹窗）
 - (void)showAccountManager {
+    AmeHomeSwitchToTab(self, 0, NO);
     AccountListViewController *vc = [[AccountListViewController alloc] initWithStyle:UITableViewStyleInsetGrouped];
     // 账户选择后通知右侧面板刷新（使用已有的 UpdateAccountInfo 通知）
     vc.whenItemSelected = ^void() {

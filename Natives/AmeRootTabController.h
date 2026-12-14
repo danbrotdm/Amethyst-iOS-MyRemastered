@@ -14,9 +14,20 @@
 /// 直接调用已有的 handleMenuSelection: —— 导航语义一个字不变。
 extern NSString * const AmeTabTappedNotification;
 
+extern NSString * const PLAirRefinedLayoutDidChangeNotification;
+
 @interface AmeRootTabController : UITabBarController
+@property(nonatomic, readonly) BOOL refinedLayoutActive;
 /// 用给定主页(内容)建控制器:5 个标签 = 主页 / 下载 / AI / 实例 / 设置。
 /// 主页承载真实内容(LauncherRootViewController 或 CardLayout),其余 4 个是空壳,
 /// 点中后只广播通知并立刻把选中切回主页 —— 内容始终在屏幕上,底栏始终是系统的。
 + (instancetype)tabControllerWithHomeViewController:(UIViewController *)home;
+@end
+
+/* Full-screen UIKit containment shell for the refined iPhone landscape design.
+ * The same native tabs and single launch controller remain alive in portrait. */
+@interface PLAirRefinedController : UIViewController
+@property(nonatomic, strong, readonly) AmeRootTabController *tabs;
+- (instancetype)initWithHome:(UIViewController *)home;
++ (BOOL)isSupported;
 @end

@@ -14,6 +14,18 @@
 #import "ios_uikit_bridge.h"
 #import "utils.h"
 
+// Display the readable picker title, never use it as the persisted value.
+static NSString *PLAirPickDisplayValue(id value, NSDictionary *item) {
+    NSArray *keys = item[@"pickKeys"];
+    NSArray *titles = item[@"pickList"];
+    NSUInteger index = value && keys ? [keys indexOfObject:value] : NSNotFound;
+    if (index != NSNotFound && index < titles.count && [titles[index] isKindOfClass:[NSString class]]) {
+        return titles[index];
+    }
+    if ([value isKindOfClass:[NSNumber class]]) return [value boolValue] ? @"YES" : @"NO";
+    return [value isKindOfClass:[NSString class]] ? value : [value description];
+}
+
 // UIKit may create a reused cell at its old width. Resize only the flexible
 // accessories, before UIKit positions the labels; switches keep their native size.
 @interface PLAirPreferenceCell : UITableViewCell
@@ -351,13 +363,7 @@
         cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
         cell.selectionStyle = UITableViewCellSelectionStyleGray;
         id value = weakSelf.getPreference(section, key);
-        if ([value isKindOfClass:[NSString class]]) {
-            cell.detailTextLabel.text = value;
-        } else if ([value isKindOfClass:[NSNumber class]]) {
-            cell.detailTextLabel.text = [value boolValue] ? @"YES" : @"NO";
-        } else {
-            cell.detailTextLabel.text = [value description];
-        }
+        cell.detailTextLabel.text = PLAirPickDisplayValue(value, item);
     };
 
     self.typeSlider = ^void(UITableViewCell *cell, NSString *section, NSString *key, NSDictionary *item) {
@@ -549,6 +555,10 @@
 
     NSArray *pickKeys = item[@"pickKeys"];
     NSArray *pickList = item[@"pickList"];
+    NSUInteger count = MIN(pickKeys.count, pickList.count);
+    if (count == 0) return;
+    NSString *section = self.prefSections[indexPath.section];
+    id selectedValue = self.getPreference(section, item[@"key"]);
 
     // 修复 iPhone 上选项弹出菜单被过度压缩不可调整的问题。
     // 根因：UIContextMenuInteraction 紧凑菜单（preferredLayout=3）锚点取自窄小的
@@ -556,21 +566,22 @@
     // 修复：iPhone 上改用 UIAlertController actionSheet，提供标准尺寸的全宽选择器，
     // 每个选项有足够空间可正常点击。iPad 上保留 UIContextMenuInteraction 紧凑菜单
     // （锚点 popover 在大屏上更自然）。
-    if ([UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPhone) {
+    if ([UIDevice.currentDevice.model.lowercaseString containsString:@"iphone"] ||
+        [UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPhone || !cell) {
         UIAlertController *alert = [UIAlertController alertControllerWithTitle:message
                                                                        message:nil
                                                                 preferredStyle:UIAlertControllerStyleActionSheet];
-        for (int i = 0; i < pickList.count; i++) {
+        for (NSUInteger i = 0; i < count; i++) {
             NSString *title = pickList[i];
             NSString *value = pickKeys[i];
             // 在标题前加 ✓ 标记当前选中项，让用户能直观看到当前值
-            if ([cell.detailTextLabel.text isEqualToString:value]) {
+            if ([selectedValue isEqual:value]) {
                 title = [NSString stringWithFormat:@"✓ %@", title];
             }
             UIAlertAction *action = [UIAlertAction actionWithTitle:title
                                                               style:UIAlertActionStyleDefault
                                                             handler:^(UIAlertAction *a) {
-                cell.detailTextLabel.text = value;
+                cell.detailTextLabel.text = PLAirPickDisplayValue(value, item);
                 self.setPreference(self.prefSections[indexPath.section], item[@"key"], value);
                 void(^invokeAction)(NSString *) = item[@"action"];
                 if (invokeAction) {
@@ -584,27 +595,28 @@
                                                  handler:nil]];
         // 配置 popoverPresentationController，防御性处理（iPhone 上 actionSheet 从底部弹出，
         // popoverPresentationController 不会生效，但设置 sourceView 避免 iPad 分屏时崩溃）
-        alert.popoverPresentationController.sourceView = cell;
-        alert.popoverPresentationController.sourceRect = cell.bounds;
+        UIView *anchor = cell ?: self.tableView;
+        alert.popoverPresentationController.sourceView = anchor;
+        alert.popoverPresentationController.sourceRect = anchor.bounds;
         [self presentViewController:alert animated:YES completion:nil];
         return;
     }
 
     // iPad：保留 UIContextMenuInteraction 紧凑菜单
     NSMutableArray<UIAction *> *menuItems = [[NSMutableArray alloc] init];
-    for (int i = 0; i < pickList.count; i++) {
+    for (NSUInteger i = 0; i < count; i++) {
         [menuItems addObject:[UIAction
             actionWithTitle:pickList[i]
             image:nil identifier:nil
             handler:^(UIAction *action) {
-                cell.detailTextLabel.text = pickKeys[i];
+                cell.detailTextLabel.text = PLAirPickDisplayValue(pickKeys[i], item);
                 self.setPreference(self.prefSections[indexPath.section], item[@"key"], pickKeys[i]);
                 void(^invokeAction)(NSString *) = item[@"action"];
                 if (invokeAction) {
                     invokeAction(pickKeys[i]);
                 }
             }]];
-        if ([cell.detailTextLabel.text isEqualToString:pickKeys[i]]) {
+        if ([selectedValue isEqual:pickKeys[i]]) {
             menuItems.lastObject.state = UIMenuElementStateOn;
         }
     }

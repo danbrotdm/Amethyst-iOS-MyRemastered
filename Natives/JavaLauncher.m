@@ -38,18 +38,37 @@
 #import "PLProfiles.h"
 // ★ [LAUNCH-PROGRESS] 启动阶段上报(遮罩进度条/阶段文字/步骤骨架的数据源)
 #import "AmeLaunchProgress.h"
+#import "NMToast.h"
+#import "PLAirMemoryPolicy.h"
 
 #define fm NSFileManager.defaultManager
 
 extern char **environ;
 
-BOOL validateVirtualMemorySpace(size_t size) {
-    size <<= 20; // convert to MB
+static AirHeapProbeResult airValidateVirtualMemorySpace(size_t size) {
+    if (size == 0 || size > (SIZE_MAX >> 20)) return AirHeapProbeFatal;
+    size <<= 20; // convert to bytes
     void *map = mmap(0, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    // check if process successfully maps and unmaps a contiguous range
-    if(map == MAP_FAILED || munmap(map, size) != 0)
-        return NO;
-    return YES;
+    if (map == MAP_FAILED) {
+        int error = errno;
+        NSLog(@"[AirMemory] VA reservation of %zu MiB failed (errno=%d)", size >> 20, error);
+        return error == ENOMEM ? AirHeapProbeTrySmaller : AirHeapProbeFatal;
+    }
+    // A failed unmap is not a reason to keep reserving additional ranges.
+    if (munmap(map, size) != 0) {
+        NSLog(@"[AirMemory] VA preflight unmap failed (errno=%d)", errno);
+        return AirHeapProbeFatal;
+    }
+    return AirHeapProbeFits;
+}
+
+BOOL validateVirtualMemorySpace(size_t size) {
+    return airValidateVirtualMemorySpace(size) == AirHeapProbeFits;
+}
+
+static AirHeapProbeResult airProbeHeapMB(int megabytes, void *context) {
+    (void)context;
+    return airValidateVirtualMemorySpace((size_t)megabytes);
 }
 
 #pragma mark - 独立 native 崩溃捕获
@@ -1755,20 +1774,27 @@ int launchJVM(NSString *accountId, id launchTarget, int width, int height, int m
     setenv("JAVA_HOME", javaHome.UTF8String, 1);
     NSLog(@"[JavaLauncher] JAVA_HOME has been set to %@", javaHome);
 
-    // Task141：启动内存单一事实源（见 ame141_currentLaunchAllocMem）。
-    int allocmem = ame141_currentLaunchAllocMem();
-    NSLog(@"[JavaLauncher] Max RAM allocation is set to %d MB", allocmem);
-    // ★ [LAUNCH-PROGRESS] 阶段4/8：运行环境(Java 已定位 + JAVA_HOME 已设 + 内存已定)
+    // Task141: obtain the fresh memory budget, then adapt the launch-local heap
+    // to contiguous VA availability. User preferences are not modified.
+    int requestedHeapMB = ame141_currentLaunchAllocMem();
     AmeLaunchProgressSetStage(AmeLaunchStageRuntime);
-    if (!validateVirtualMemorySpace(allocmem)) {
+    if (requestedHeapMB < AirMinimumHeapMB) {
         UIKit_returnToSplitView();
-        if (getEntitlementValue(@"com.apple.developer.kernel.increased-memory-limit")) {
-            showDialog(localize(@"Error", nil), @"Insufficient contiguous virtual memory space. Lower memory allocation and try again.");
-        } else {
-            showDialog(localize(@"Error", nil), @"Insufficient contiguous virtual memory space. Increased Memory Limit entitlement is missing, please add it via GetMoreRam app.");
-        }
+        showDialog(localize(@"Error", nil), localize(@"Not enough available memory to safely start Java. Close other apps or restart Air and try again.", nil));
         return 1;
     }
+    int allocmem = airMemoryFindReservableHeapMB(requestedHeapMB, airProbeHeapMB, NULL);
+    if (allocmem == 0) {
+        UIKit_returnToSplitView();
+        showDialog(localize(@"Error", nil), localize(@"Insufficient contiguous virtual memory. Lower the RAM allocation and try again. Extended virtual addressing and increased memory limit are separate entitlements.", nil));
+        return 1;
+    }
+    if (allocmem < requestedHeapMB) {
+        NSLog(@"[AirMemory] VA reservation reduced launch heap from %d to %d MiB", requestedHeapMB, allocmem);
+        NSString *message = [NSString stringWithFormat:localize(@"Available virtual memory is limited. RAM reduced from %d MB to %d MB for this launch.", nil), requestedHeapMB, allocmem];
+        [NMToast showMessage:message];
+    }
+    NSLog(@"[JavaLauncher] Max RAM allocation is set to %d MB", allocmem);
 
     int margc = -1;
     const char *margv[1000];

@@ -48,6 +48,7 @@ BOOL getEntitlementValue(NSString *key);
 /// 系统在 JVM 启动阶段直接 SIGKILL（不可捕获，日志表现为进程凭空消失、无崩溃栈）。
 /// 本函数同时按设备物理内存收敛上限，保证 jetsam 上限（allocmem + 1024）
 /// 给系统与其它进程留出余量。设 AMETHYST_MEM_NO_CLAMP=1 可关闭收敛。
+/// Returns 0 when there is not enough memory for a safe JVM launch.
 int ame141_currentLaunchAllocMem(void);
 
 UIEdgeInsets getDefaultSafeArea();

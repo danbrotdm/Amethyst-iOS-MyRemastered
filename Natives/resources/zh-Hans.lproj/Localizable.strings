@@ -2121,3 +2121,8 @@
 "terracotta_log" = "日志";
 "terracotta_log_empty" = "暂无日志";
 "terracotta_copy_log" = "复制日志";
+
+/* Air memory preflight */
+"Not enough available memory to safely start Java. Close other apps or restart Air and try again." = "可用内存不足，无法安全启动 Java。请关闭其他应用或重启 Air 后再试。";
+"Insufficient contiguous virtual memory. Lower the RAM allocation and try again. Extended virtual addressing and increased memory limit are separate entitlements." = "连续虚拟地址空间不足。请调低内存分配后重试。扩展虚拟寻址与提高内存限制是不同的权限。";
+"Available virtual memory is limited. RAM reduced from %d MB to %d MB for this launch." = "可用虚拟地址空间有限，本次启动的内存已从 %d MB 自动降低至 %d MB。";

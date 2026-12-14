@@ -2287,3 +2287,8 @@
 "terracotta_log" = "Log";
 "terracotta_log_empty" = "No log yet";
 "terracotta_copy_log" = "Copy log";
+
+/* Air memory preflight */
+"Not enough available memory to safely start Java. Close other apps or restart Air and try again." = "Not enough available memory to safely start Java. Close other apps or restart Air and try again.";
+"Insufficient contiguous virtual memory. Lower the RAM allocation and try again. Extended virtual addressing and increased memory limit are separate entitlements." = "Insufficient contiguous virtual memory. Lower the RAM allocation and try again. Extended virtual addressing and increased memory limit are separate entitlements.";
+"Available virtual memory is limited. RAM reduced from %d MB to %d MB for this launch." = "Available virtual memory is limited. RAM reduced from %d MB to %d MB for this launch.";

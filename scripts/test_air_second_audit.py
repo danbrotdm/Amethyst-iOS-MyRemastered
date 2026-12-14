@@ -24,17 +24,35 @@ assert 'item.state == DownloadTaskStateCompleted' in catalog
 assert 'self.jitPrompt != alert' in panel and 'host.isBeingDismissed' in panel
 assert 'attemptsRemaining - 1' in panel
 # Exercise replace-via-sibling-link semantics on the host, including a failed rename.
-with tempfile.TemporaryDirectory() as directory:
-    root = Path(directory)
+def check_link_replacement(directory):
+    # Darwin's temporary directory can be under /var, which aliases /private/var.
+    # Compare canonical identities, not the spelling of the parent path.
+    root = directory.resolve(strict=True)
     a, b = root / "a", root / "b"
     a.mkdir(); b.mkdir()
     link, temp = root / "current", root / "temporary"
     link.symlink_to(a, target_is_directory=True)
     temp.symlink_to(b, target_is_directory=True)
-    try: os.replace(root / "missing", link)
-    except FileNotFoundError: pass
-    assert link.resolve() == a
-    pinned = link.resolve()
+    try:
+        os.replace(root / "missing", link)
+    except FileNotFoundError:
+        pass
+    else:
+        raise AssertionError("Replacing with a nonexistent source unexpectedly succeeded")
+    assert link.resolve(strict=True) == a
+    pinned = link.resolve(strict=True)
     os.replace(temp, link)
-    assert link.resolve() == b and pinned == a
+    assert link.resolve(strict=True) == b and pinned == a
+    assert not temp.is_symlink()
+
+with tempfile.TemporaryDirectory() as directory:
+    parent = Path(directory)
+    direct = parent / "direct"
+    direct.mkdir()
+    check_link_replacement(direct)
+    real = parent / "physical"
+    real.mkdir()
+    alias = parent / "alias"
+    alias.symlink_to(real.resolve(strict=True), target_is_directory=True)
+    check_link_replacement(alias)
 print("Instance identity, atomic replacement, terminal catalog and bounded JIT prompt guards passed")

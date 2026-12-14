@@ -130,15 +130,21 @@ jobs:
 
       - name: Verify Air launch, UI, download, memory and JNA preflight
         if: matrix.platform_name == 'ios'
+        env:
+          # Source guards read internationalized Objective-C and Java files.
+          # Keep decoding consistent even on runners using an ASCII locale.
+          PYTHONUTF8: "1"
         run: |
           set -euo pipefail
           for test in scripts/test_air_*.py; do
+            echo "[preflight] $test"
             python3 "$test"
           done
           python3 scripts/test_air_launch_selection.py --compile
           TEMP_TEST_DIR=$(mktemp -d)
           trap 'rm -rf "$TEMP_TEST_DIR"' EXIT
           for test in scripts/test_air_*.c; do
+            echo "[preflight] $test"
             cc -std=c11 -Wall -Wextra -Werror "$test" -o "$TEMP_TEST_DIR/test"
             "$TEMP_TEST_DIR/test"
           done

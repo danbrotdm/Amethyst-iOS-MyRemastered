@@ -19,17 +19,21 @@ jobs:
           - platform: 2
             platform_name: ios
 
-    runs-on: macos-26
+    runs-on: macos-26-intel
 
     # 发布 nightly release 需要 contents: write
     permissions:
       contents: write
 
     steps:
-      - name: Select and verify Xcode 26+ on Apple Silicon
+      - name: Select and verify Xcode 26+ on the Intel host
         id: toolchain
         run: |
-          test "$(uname -m)" = arm64 || { echo "::error::Expected an Apple Silicon runner"; exit 1; }
+          test "$(uname -m)" = x86_64 || { echo "::error::Expected an Intel runner"; exit 1; }
+          echo "Host: $(uname -m); build target: arm64-apple-ios14.0"
+          BREW_PREFIX=$(brew --prefix)
+          echo "$BREW_PREFIX/bin" >> "$GITHUB_PATH"
+          echo "BREW_PREFIX=$BREW_PREFIX" >> "$GITHUB_ENV"
           echo "== 可用 Xcode =="
           ls -d /Applications/Xcode*.app 2>/dev/null || true
           echo "== 默认 =="
@@ -75,14 +79,14 @@ jobs:
 
       - name: Fix Homebrew openssl link (openssl@1.1 vs openssl@3)
         run: |
-          # runner 镜像 /opt/homebrew/bin/openssl 的元数据仍记在 openssl@1.1 名下,
+          # Resolve Homebrew prefix on the current host instead of using an ARM-only path.
           # 导致后续 brew install(如 ldid)顺带升级 openssl@3 到 3.6.5 时 link 失败
           # (Could not symlink bin/openssl / Target is a symlink belonging to openssl@1.1)。
-          sudo rm -f /opt/homebrew/bin/openssl || true
+          sudo rm -f "$BREW_PREFIX/bin/openssl" || true
           brew unlink openssl@1.1 || true
           brew uninstall --ignore-dependencies openssl@1.1 || true
           brew link --overwrite openssl@3 || true
-          ls -l /opt/homebrew/bin/openssl || true
+          ls -l "$BREW_PREFIX/bin/openssl" || true
 
       - name: Install GNU Make
         env:
@@ -103,7 +107,7 @@ jobs:
       - name: Verify host build dependencies
         run: |
           set -euo pipefail
-          export PATH=/opt/homebrew/bin:$PATH
+          export PATH="$BREW_PREFIX/bin:$PATH"
           for tool in gmake cmake ldid wget python3; do
             command -v "$tool" || { echo "::error::Missing build dependency: $tool"; exit 1; }
           done
@@ -116,6 +120,9 @@ jobs:
           printf 'int air_ci_probe(void) { return 0; }\n' > "$TMP/probe.c"
           xcrun --sdk iphoneos clang -target arm64-apple-ios14.0 -isysroot "$SDKPATH" -c "$TMP/probe.c" -o "$TMP/probe.o"
           test "$(xcrun lipo -archs "$TMP/probe.o")" = arm64
+          printf 'public func airProbe() -> Int { 0 }\n' > "$TMP/probe.swift"
+          xcrun --sdk iphoneos swiftc -target arm64-apple-ios14.0 -sdk "$SDKPATH" -parse-as-library -emit-object "$TMP/probe.swift" -o "$TMP/swift.o"
+          test "$(xcrun lipo -archs "$TMP/swift.o")" = arm64
 
       - name: Remove work folders
         run: |
@@ -260,7 +267,7 @@ jobs:
           BUILD_MOBILEGL: ${{ vars.BUILD_MOBILEGL }}
         run: |
           set -o pipefail
-          export PATH=/opt/homebrew/bin:$PATH
+          export PATH="$BREW_PREFIX/bin:$PATH"
           export SLIMMED=0
           export BUILD_MOBILEGL="${BUILD_MOBILEGL:-1}"
           echo "[ci] BUILD_MOBILEGL=${BUILD_MOBILEGL} vars=${{ vars.BUILD_MOBILEGL }} src=$(test -d Natives/external/MobileGL && echo yes || echo no)"
@@ -289,6 +296,38 @@ jobs:
           else
             gmake -j$(sysctl -n hw.ncpu) dsym package PLATFORM=${{ matrix.platform }} 2>&1 | tee ci-logs/build.log
           fi
+
+      - name: Verify iOS architecture in both installation archives
+        if: matrix.platform_name == 'ios'
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import glob, struct, zipfile
+          files = glob.glob("artifacts/com.air-devs.air-*-ios.ipa") + glob.glob("artifacts/com.air-devs.air-*-ios-trollstore.tipa")
+          assert len(files) == 2, f"Expected one IPA and one TIPA, found {files}"
+          for path in files:
+              with zipfile.ZipFile(path) as archive:
+                  data = archive.read("Payload/AngelAuraAmethyst.app/AngelAuraAmethyst")
+              magic, cpu, _, kind, count, size, _, _ = struct.unpack_from("<8I", data)
+              assert (magic, cpu, kind) == (0xfeedfacf, 0x0100000c, 2), f"{path}: expected an ARM64 Mach-O executable"
+              off = 32
+              build = None
+              for _ in range(count):
+                  assert off + 8 <= 32 + size <= len(data), f"{path}: invalid load commands"
+                  cmd, length = struct.unpack_from("<II", data, off)
+                  assert length >= 8 and off + length <= 32 + size
+                  if cmd == 0x32:
+                      assert length >= 24
+                      build = struct.unpack_from("<III", data, off + 8)
+                      break
+                  off += length
+              assert build is not None, f"{path}: missing LC_BUILD_VERSION"
+              platform, minimum, sdk = build
+              assert platform == 2, f"{path}: not an iOS device executable (platform={platform})"
+              assert minimum <= 0x000e0000, f"{path}: minimum iOS unexpectedly increased"
+              assert sdk >> 16 >= 26, f"{path}: iOS SDK too old"
+              print(f"Verified {path}: iOS ARM64, minOS={minimum >> 16}.{(minimum >> 8) & 255}, SDK={sdk >> 16}.{(sdk >> 8) & 255}")
+          PY
 
       - name: Surface iOS build errors as check annotations
         # 主构建（gmake dsym package）的真实编译错误只存在于 job log，而 job log

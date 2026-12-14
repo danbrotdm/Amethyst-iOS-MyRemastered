@@ -1577,6 +1577,7 @@ int launchJVM(NSString *accountId, id launchTarget, int width, int height, int m
     BOOL launchJar = NO;
     NSString *gameDir;
     NSString *defaultJRETag;
+    NSString *legacyHome = nil;
     if ([launchTarget isKindOfClass:NSDictionary.class]) {
         // Get preferred Java version from current profile
         // 26.x 官方强制要求 Java 25（Mojang 自 26.x 起将 javaVersion.majorVersion 设为 25），
@@ -1592,6 +1593,34 @@ int launchJVM(NSString *accountId, id launchTarget, int width, int height, int m
             } else {
                 NSDebugLog(@"[PLProfiles] Applying javaVersion (%d)", preferredJavaVersion);
                 minVersion = preferredJavaVersion;
+            }
+        }
+        // Java 8u472 can fault in call_stub before Java agents or the game run.
+        // Pick a mirror-capable runtime BEFORE creating the VM, never retry a
+        // crashed VM in-process. Keep explicit profile pins and loaders intact.
+        if (@available(iOS 26.0, *)) {
+            NSString *gameID = [launchTarget[@"id"] description];
+            NSString *entry = [launchTarget[@"mainClass"] description];
+            BOOL vanilla = !entry.length || [entry isEqualToString:@"net.minecraft.client.main.Main"] ||
+                [entry isEqualToString:@"net.minecraft.client.Minecraft"] ||
+                [entry isEqualToString:@"com.mojang.minecraft.Minecraft"] ||
+                [entry isEqualToString:@"com.mojang.rubydung.RubyDung"] ||
+                ([entry isEqualToString:@"net.minecraft.launchwrapper.Launch"] &&
+                 [[launchTarget[@"minecraftArguments"] description] containsString:@"net.minecraft.launchwrapper." ]);
+            if (airLegacyAuto(gameID.UTF8String, minVersion, preferredJavaVersion,
+                              [launchTarget[@"inheritsFrom"] description].length > 0, vanilla)) {
+                for (NSNumber *major in @[@21, @17]) {
+                    NSString *relative = [NSString stringWithFormat:@"java_runtimes/java-%@-openjdk", major];
+                    NSString *home = [NSBundle.mainBundle.bundlePath stringByAppendingPathComponent:relative];
+                    if ([fm isReadableFileAtPath:[home stringByAppendingPathComponent:@"lib/libjli.dylib"]] &&
+                        [fm isReadableFileAtPath:[home stringByAppendingPathComponent:@"lib/server/libjvm.dylib"]] &&
+                        [fm isReadableFileAtPath:[home stringByAppendingPathComponent:@"lib/modules"]]) {
+                        legacyHome = home;
+                        minVersion = major.intValue;
+                        break;
+                    }
+                }
+                NSLog(@"[AirLegacy] %@ Auto runtime: %@", gameID, legacyHome.lastPathComponent ?: @"no bundled 21/17; normal resolver");
             }
         }
         if (minVersion <= 8) {
@@ -1862,7 +1891,7 @@ int launchJVM(NSString *accountId, id launchTarget, int width, int height, int m
     //   class version 68 仅 Java 24+ 可加载，故 Java 17/21 不能共用，需用 caciocavallo17 目录的纯 Java 17 jar。
 
     NSLog(@"[JavaLauncher] Looking for Java %d or later", minVersion);
-    NSString *javaHome = getSelectedJavaHome(defaultJRETag, minVersion);
+    NSString *javaHome = legacyHome ?: getSelectedJavaHome(defaultJRETag, minVersion);
 
     if (javaHome == nil) {
         UIKit_returnToSplitView();

@@ -1,5 +1,6 @@
 // Auto selection and startup evidence for the iOS launcher.
 #pragma once
+#include "PLAirLegacy.h"
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
@@ -42,7 +43,7 @@ static inline bool airAutoUsesMobileGlues(const char *renderer, const char *vers
 // Unknown metadata, installers and Vulkan-era releases keep their existing route.
 static inline bool airClassicGL(const char *v) {
     if (!v || !*v) return false;
-    if (airRendererVersionAffected(v)) return true;
+    if (airEarlyId(v) || airRendererVersionAffected(v)) return true;
     if (strncmp(v, "1.", 2) || v[2] < '0' || v[2] > '9') return false;
     char *end;
     long minor = strtol(v + 2, &end, 10);

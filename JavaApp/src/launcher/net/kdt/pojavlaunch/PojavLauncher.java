@@ -271,19 +271,8 @@ public class PojavLauncher {
         // 由 JavaLauncher.m 在 NSDictionary 启动分支以 args[2] 传入
         String serverIp = (args.length > 2 && args[2] != null) ? args[2] : "";
 
-        // Set language to Chinese on first launch
-        // For Minecraft 1.11 and later: zh_cn (lowercase)
-        // For Minecraft 1.6 to 1.10: zh_CN (uppercase)
-        // For Minecraft 1.1 to 1.5: zh_CN (uppercase, lowercase crashes)
-        MCOptionUtils.load();
-        String minecraftVersion = version.id;
-        if (minecraftVersion.compareTo("1.11") >= 0) {
-            MCOptionUtils.setDefault("lang", "zh_cn");
-        } else if (minecraftVersion.compareTo("1.1") >= 0) {
-            MCOptionUtils.setDefault("lang", "zh_CN");
-        }
-        // For Minecraft 1.0 and earlier, no language option
-        MCOptionUtils.save();
+        // Leave the language to Minecraft: do not write an unsolicited lang
+        // option on fresh profiles or overwrite previously selected languages.
         String configPath = null;
         // ★ [DEMINE] 原为 version.logging.client.file.id 直接链式取值：logging 非空但
         //   client / file / id 为 null(自定义或精简的 version json)时 NPE ⇒ main 线程

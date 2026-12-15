@@ -16,6 +16,7 @@
 #import "MinecraftResourceUtils.h"
 #import "PLProfiles.h"
 #import "SurfaceViewController.h"
+#import "PLAirLayoutPolicy.h"
 #import "utils.h"
 #import "GameMenuOverlayView.h"
 #import "TrackedTextField.h"
@@ -1080,7 +1081,7 @@ static UIView *findSDL_uikitview(UIView *root);
     self.rootView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, self.view.frame.size.width + 30.0, self.view.frame.size.height)];
     [self.view addSubview:self.rootView];
 
-    self.ctrlView = [[ControlLayout alloc] initWithFrame:getSafeArea(self.view.frame)];
+    self.ctrlView = [[ControlLayout alloc] initWithFrame:[self airControlFrame]];
     [self performSelector:@selector(initCategory_Navigation)];
 
     self.surfaceView = [[GameSurfaceView alloc] initWithFrame:self.view.frame];
@@ -1348,8 +1349,23 @@ static UIView *findSDL_uikitview(UIView *root);
     if (self.launchPreferredWidth.constant != width) self.launchPreferredWidth.constant = width;
 }
 
+- (CGRect)airControlFrame {
+    CGRect bounds = self.view.bounds;
+    CGRect configured = getSafeArea(bounds);
+    CGRect safe = UIEdgeInsetsInsetRect(bounds, self.view.safeAreaInsets);
+    if (CGRectIsEmpty(safe)) return configured;
+    CGRect area = CGRectIntersection(configured, safe);
+    if (CGRectIsEmpty(area)) area = safe;
+    return CGRectInset(area, PLAirControlPadding(CGRectGetWidth(area)),
+                             PLAirControlPadding(CGRectGetHeight(area)));
+}
+
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
+    if (self.ctrlView && self.ctrlView.superview == self.rootView) {
+        CGRect target = [self airControlFrame];
+        if (!CGRectEqualToRect(target, self.ctrlView.frame)) self.ctrlView.frame = target;
+    }
     [self airFitLaunchChecklist];
     // 更新启动遮罩层渐变背景的 frame（旋转/尺寸变化时）
     if (self.launchGradientLayer && self.launchOverlayView) {
@@ -1417,7 +1433,7 @@ static UIView *findSDL_uikitview(UIView *root);
 
     self.shouldHideControlsFromRecording = getPrefFloat(@"control.recording_hide");
     [self.ctrlView hideViewFromCapture:self.shouldHideControlsFromRecording];
-    self.ctrlView.frame = getSafeArea(self.view.frame);
+    self.ctrlView.frame = [self airControlFrame];
 
     self.slideableHotbar = getPrefBool(@"control.slideable_hotbar");
     self.enableMouseGestures = getPrefBool(@"control.gesture_mouse");
@@ -2217,8 +2233,7 @@ static BOOL ame87_mcVersionRequiresTextureBuffer(NSString *mcVersionId) {
         self.inputTextField.frame = CGRectMake(0, -32.0, size.width, 30.0);
         [self viewWillTransitionToSize_LogView:frame];
         [self viewWillTransitionToSize_Navigation:frame];
-        self.ctrlView.frame = getSafeArea(self.view.frame);
-        [self.ctrlView.subviews makeObjectsPerformSelector:@selector(update)];
+        self.ctrlView.frame = [self airControlFrame];
         [self updateSavedResolution];
         [GyroInput updateOrientation];
     } completion:^(id<UIViewControllerTransitionCoordinatorContext>  _Nonnull context) {

@@ -22,9 +22,11 @@ static inline double PLAirCatalogSidebarWidth(double safeWidth, double safeHeigh
     if (isVersionTab || safeWidth < 560 || safeHeight < 420) return 0;
     return PLAirClamp(safeWidth * 0.3, 160, 280);
 }
-/* A full-screen iPhone in landscape can have conservative symmetric iOS side
- * insets. Only reclaim the non-camera side when the physical top of the phone
- * has been mapped confidently. Already-asymmetric or unknown insets are kept. */
+/* Air measurements are logical points. Keep controls inside the visible playfield. */
+enum { PLAirControlEdge = 6, PLAirMenuGutter = 12, PLAirMenuGap = 8 };
+static inline double PLAirControlPadding(double span) {
+    return PLAirClamp((span - 44) / 2, 0, PLAirControlEdge);
+}
 typedef enum { PLAirNotchUnknown = 0, PLAirNotchLeft, PLAirNotchRight } PLAirNotchSide;
 typedef struct { double left, right; } PLAirHorizontalInsets;
 typedef struct {
@@ -48,7 +50,7 @@ static inline PLAirRefinedGeometry PLAirRefinedLayoutForTab(double width, double
         double top, double bottom, double left, double right, PLAirNotchSide side, int wantsPanel) {
     PLAirRefinedGeometry g = {0};
     PLAirHorizontalInsets sa = PLAirRefinedInsets(left, right, side);
-    const double edge = 6, gap = 8;
+    const double edge = PLAirControlEdge, gap = PLAirMenuGap;
     const double usableW = width - sa.left - sa.right - 2 * edge;
     const double usableH = height - top - bottom - 2 * edge;
     /* A short or narrow landscape window still gets the navigation rail.

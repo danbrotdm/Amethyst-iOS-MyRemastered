@@ -12,7 +12,7 @@
 
 #import "AccountLoginViewController.h"
 #import "BackgroundManager.h"
-#import "ScreenUtils.h"
+#import "PLAirLayoutPolicy.h"
 #import "utils.h"
 
 @interface AccountLoginViewController () <UIScrollViewDelegate>
@@ -81,7 +81,7 @@
     self.cardStack.translatesAutoresizingMaskIntoConstraints = NO;
     self.cardStack.axis = UILayoutConstraintAxisVertical;
     self.scrollView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
-    self.cardStack.spacing = 10.0;
+    self.cardStack.spacing = PLAirMenuGap;
     self.cardStack.alignment = UIStackViewAlignmentFill;
     [self.scrollView addSubview:self.cardStack];
 
@@ -92,10 +92,10 @@
         [self.scrollView.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor],
 
         [self.cardStack.topAnchor constraintEqualToAnchor:self.scrollView.contentLayoutGuide.topAnchor constant:16.0],
-        [self.cardStack.leadingAnchor constraintEqualToAnchor:self.scrollView.contentLayoutGuide.leadingAnchor constant:16.0],
-        [self.cardStack.trailingAnchor constraintEqualToAnchor:self.scrollView.contentLayoutGuide.trailingAnchor constant:-16.0],
+        [self.cardStack.leadingAnchor constraintEqualToAnchor:self.scrollView.contentLayoutGuide.leadingAnchor constant:PLAirMenuGutter],
+        [self.cardStack.trailingAnchor constraintEqualToAnchor:self.scrollView.contentLayoutGuide.trailingAnchor constant:-PLAirMenuGutter],
         [self.cardStack.bottomAnchor constraintEqualToAnchor:self.scrollView.contentLayoutGuide.bottomAnchor constant:-16.0],
-        [self.cardStack.widthAnchor constraintEqualToAnchor:self.scrollView.frameLayoutGuide.widthAnchor constant:-32.0],
+        [self.cardStack.widthAnchor constraintEqualToAnchor:self.scrollView.frameLayoutGuide.widthAnchor constant:-(2 * PLAirMenuGutter)],
     ]];
 
     // 标题区
@@ -235,7 +235,7 @@
     [card addSubview:chevron];
 
     // 布局约束
-    CGFloat padding = 12.0;
+    CGFloat padding = PLAirMenuGutter;
     CGFloat iconSize = 36.0;
     CGFloat iconInset = 18.0;
 

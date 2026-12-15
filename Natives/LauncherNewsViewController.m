@@ -39,8 +39,8 @@ NSString * const kShortcutActionMultiplayer = @"multiplayer";
 
 // MARK: - ★ [BENTO] 便当盒布局常量
 // 主页磁贴从“一排等宽卡片”改成大小不一的便当盒拼贴。所有几何参数集中在这里。
-static const CGFloat   kBentoGap        = 10.0;   // 格子之间的间距(横竖一致)
-static const CGFloat   kBentoEdgeH      = 15.0;   // section 左右内边距(每个 item 再各留 gap/2 ⇒ 视觉边距 20)
+static const CGFloat   kBentoGap        = PLAirMenuGap;   // 格子之间的间距(横竖一致)
+static const CGFloat   kBentoEdgeH      = PLAirMenuGutter;
 static const CGFloat   kBentoEdgeV      = 6.0;    // section 上下内边距
 static const CGFloat   kBentoSmallMin   = 112.0;   // 小格可见高度下限
 static const CGFloat   kBentoSmallMax   = 124.0;  // 小格可见高度上限
@@ -53,8 +53,8 @@ static const NSInteger kBentoMaxCols      = 4;      // ★ [UI-ADAPT] 最多 4 �
 // MARK: - ★ [HOME6] 卡片便当盒(⑥)常量
 //   唯一设计依据:D:\hermes workplace\amethyst-air\_uiwork\home\home6.html
 //   该稿 em 基准 = 真机 15pt ⇒ 下列 pt = 稿中 em × 15(逐条对应见 HOME6_REPORT.md ③)。
-static const CGFloat   kHome6HeaderHeight    = 52.0;   // .c6 .chd padding .5em/.45em + 行高 ≈ 34(原 44)
-static const CGFloat   kHome6HeaderPadH      = 13.0;   // .chd padding 左右 .85em(原 20)
+static const CGFloat   kHome6HeaderHeight    = 48.0;   // .c6 .chd padding .5em/.45em + 行高 ≈ 34(原 44)
+static const CGFloat   kHome6HeaderPadH      = PLAirMenuGutter;   // .chd padding 左右 .85em(原 20)
 static const CGFloat   kHome6HeaderTitleSize = 18.0;   // .c6 .chd .h1 font-size:1.02em(原 Title1≈28)
 static const CGFloat   kHome6PillFontSize    = 12.0;   // .c6 .cus font-size:.64em
 static const CGFloat   kHome6PillHeight      = 44.0;   // .c6 .cus padding .4em/.78em + 字形高

@@ -40,6 +40,9 @@ static void check(double w, double h, double t, double b, double l, double r, PL
 }
 
 int main(void) {
+    assert(near(PLAirControlPadding(402), 6));
+    assert(near(PLAirControlPadding(48), 2));
+    assert(near(PLAirControlPadding(40), 0));
     /* iPhone 16 Pro at logical points, never physical resolution. */
     assert(PLAirNotchSideFromFixedSpace(0, 852, 852) == PLAirNotchLeft);
     assert(PLAirNotchSideFromFixedSpace(852, 0, 852) == PLAirNotchRight);

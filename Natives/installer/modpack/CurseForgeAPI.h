@@ -37,6 +37,9 @@ extern NSString *const CurseForgeResponseSnippetKey;
                   completion:(void (^)(NSArray * _Nullable results, NSError * _Nullable error))completion;
 
 /// 异步获取某个项目的所有版本
+- (void)fetchVersionPageForProject:(NSString *)projectID offset:(int)offset
+                       completion:(void (^)(NSArray<ModVersion *> * _Nullable, int, NSError * _Nullable))completion;
+
 - (void)getVersionsForModWithID:(NSString *)modID
                      completion:(void (^)(NSArray<ModVersion *> * _Nullable versions, NSError * _Nullable error))completion;
 

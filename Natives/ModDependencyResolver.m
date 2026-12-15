@@ -62,6 +62,8 @@ static const NSInteger kMaxDepth = 8;
 #pragma mark -
 
 @interface ModDependencyResolver ()
+@property(nonatomic, strong) NSMutableArray *pendingLookups;
+@property(nonatomic) NSUInteger activeLookups;
 @property(nonatomic, strong) dispatch_queue_t stateQueue;   /* 保护 visited/collected */
 @property(nonatomic, strong) NSMutableSet<NSString *> *visitedKeys;
 @property(nonatomic, strong) NSMutableArray<ModDependencyItem *> *collectedRequired;
@@ -80,6 +82,7 @@ static const NSInteger kMaxDepth = 8;
 
 - (instancetype)init {
     if ((self = [super init])) {
+        _pendingLookups = [NSMutableArray array];
         _stateQueue = dispatch_queue_create("ame.mod.dependency.resolver", DISPATCH_QUEUE_SERIAL);
     }
     return self;
@@ -130,6 +133,16 @@ static const NSInteger kMaxDepth = 8;
     }];
 }
 
+// Called only on stateQueue. Never wait on a thread needed by a network callback.
+- (void)startPendingLookups {
+    while (self.activeLookups < kMaxConcurrentLookups && self.pendingLookups.count) {
+        void (^lookup)(void) = self.pendingLookups.firstObject;
+        [self.pendingLookups removeObjectAtIndex:0];
+        self.activeLookups++;
+        lookup();
+    }
+}
+
 #pragma mark - 递归展开
 
 /// 从一份版本详情取出直接依赖，逐个处理（必要时继续向下展开）。
@@ -140,6 +153,11 @@ static const NSInteger kMaxDepth = 8;
                     gameVersion:(NSString *)gameVersion
                           depth:(NSInteger)depth
                      completion:(void (^)(NSError *))completion {
+    NSArray<ModDependencyItem *> *direct = [self parseDependenciesFromDetail:detail apiSource:apiSource];
+    if (direct.count == 0) {
+        completion(nil);
+        return;
+    }
     if (depth >= kMaxDepth) {
         [self noteTruncated:@"(max depth reached)"];
         completion(nil);
@@ -151,21 +169,23 @@ static const NSInteger kMaxDepth = 8;
         return;
     }
 
-    NSArray<ModDependencyItem *> *direct = [self parseDependenciesFromDetail:detail apiSource:apiSource];
-    if (direct.count == 0) {
-        completion(nil);
-        return;
-    }
-
-    // 逐个处理：已访问/已安装的跳过，新项目入队后按需继续展开版本详情。
     NSMutableArray<ModDependencyItem *> *toProcess = [NSMutableArray new];
     for (ModDependencyItem *dep in direct) {
         NSString *depKey = [self dependencyKeyForProjectId:dep.projectId];
         if (depKey == nil) continue;
 
-        @synchronized (self.visitedKeys) {
-            if ([self.visitedKeys containsObject:depKey]) continue;   // 环 / 重复
+        if ([self.visitedKeys containsObject:depKey]) continue;
+        if (dep.kind == ModDependencyKindRequired) {
+            if (self.collectedRequired.count >= kMaxProjects) {
+                [self noteTruncated:depKey];
+                break;
+            }
             [self.visitedKeys addObject:depKey];
+            for (ModDependencyItem *prior in self.collectedOptional.copy) {
+                if ([prior.projectId isEqualToString:depKey]) [self.collectedOptional removeObject:prior];
+            }
+        } else if ([[self.collectedOptional valueForKey:@"projectId"] containsObject:depKey]) {
+            continue;
         }
         if (dep.projectId.length > 0 && [installed containsObject:dep.projectId]) {
             continue;   // 已安装同项目（任一版本）→ 不重复装
@@ -189,35 +209,31 @@ static const NSInteger kMaxDepth = 8;
 
     // 并发上限：分批查版本详情。
     dispatch_group_t group = dispatch_group_create();
-    dispatch_semaphore_t sem = dispatch_semaphore_create(kMaxConcurrentLookups);
     __block NSError *firstError = nil;
-
     for (ModDependencyItem *dep in toProcess) {
-        dispatch_semaphore_wait(sem, DISPATCH_TIME_FOREVER);
         dispatch_group_enter(group);
-        [self fetchVersionDetailForDependency:dep
-                                       loader:loader
-                                  gameVersion:gameVersion
-                                   completion:^(NSDictionary *detail2, NSError *error) {
-            if (error && firstError == nil) firstError = error;
-            if ([detail2 isKindOfClass:[NSDictionary class]]) {
-                // 继续向下展开。用同一把信号量串行化，深度由 depth+1 控制。
-                [self expandFromVersionDetail:detail2
-                                    apiSource:dep.apiSource
-                                   installed:installed
-                                       loader:loader
-                                  gameVersion:gameVersion
-                                        depth:depth + 1
-                                   completion:^(NSError *e2) {
-                    if (e2 && firstError == nil) firstError = e2;
-                    dispatch_semaphore_signal(sem);
-                    dispatch_group_leave(group);
+        dispatch_async(self.stateQueue, ^{
+            [self.pendingLookups addObject:[^{
+                [self fetchVersionDetailForDependency:dep loader:loader gameVersion:gameVersion
+                    completion:^(NSDictionary *detail2, NSError *error) {
+                    dispatch_async(self.stateQueue, ^{
+                        self.activeLookups--;
+                        if (!firstError) firstError = error;
+                        if (detail2) {
+                            [self expandFromVersionDetail:detail2 apiSource:dep.apiSource installed:installed
+                                loader:loader gameVersion:gameVersion depth:depth + 1 completion:^(NSError *childError) {
+                                if (!firstError) firstError = childError;
+                                dispatch_group_leave(group);
+                            }];
+                        } else {
+                            dispatch_group_leave(group);
+                        }
+                        [self startPendingLookups];
+                    });
                 }];
-            } else {
-                dispatch_semaphore_signal(sem);
-                dispatch_group_leave(group);
-            }
-        }];
+            } copy]];
+            [self startPendingLookups];
+        });
     }
 
     dispatch_group_notify(group, self.stateQueue, ^{
@@ -286,28 +302,26 @@ static const NSInteger kMaxDepth = 8;
     // 两个源都用 getVersionsForModWithID:（已存在），拿到 ModVersion 列表后
     // 挑一个与本实例兼容的，取其 rawDictionary 作为 version detail 继续展开。
     void (^handle)(NSArray<ModVersion *> *, NSError *) = ^(NSArray<ModVersion *> *versions, NSError *error) {
-        if (error || versions.count == 0) {
+        if (error) {
             completion(nil, error);
             return;
         }
         ModVersion *picked = nil;
-        // 优先精确匹配 gameVersions + loaders；都不匹配时退回第一个版本
-        // （宁可多装一个可能不兼容的前置，也好过整条依赖链断掉不提示）。
         for (ModVersion *v in versions) {
-            if (gameVersion.length > 0 && ![v.gameVersions containsObject:gameVersion]) continue;
-            if (loader.length > 0 && v.loaders.count > 0) {
-                NSString *lowered = loader.lowercaseString;
-                BOOL loaderOK = NO;
-                for (NSString *l in v.loaders) {
-                    if ([[l lowercaseString] containsString:lowered] ||
-                        [lowered containsString:[l lowercaseString]]) { loaderOK = YES; break; }
-                }
-                if (!loaderOK) continue;
-            }
+            if (dep.versionId.length && ![[v.rawDictionary[@"id"] description] isEqualToString:dep.versionId]) continue;
+            if (gameVersion.length && ![v.gameVersions containsObject:gameVersion]) continue;
+            if (loader.length && v.loaders.count && ![v.loaders containsObject:loader.lowercaseString]) continue;
+            if (![v.primaryFile[@"url"] isKindOfClass:NSString.class] || ![v.primaryFile[@"url"] length]) continue;
             picked = v;
             break;
         }
-        if (picked == nil) picked = versions.firstObject;
+        if (!picked) {
+            NSString *reason = [NSString stringWithFormat:NSLocalizedString(@"No compatible file for dependency %@ (%@ %@).", nil),
+                                dep.projectId, gameVersion ?: @"", loader ?: @""];
+            completion(nil, [NSError errorWithDomain:@"ModDependencyResolver" code:1 userInfo:@{NSLocalizedDescriptionKey:reason}]);
+            return;
+        }
+        dep.resolvedVersion = picked;
         completion(picked.rawDictionary, nil);
     };
 

@@ -38,6 +38,8 @@ static NSArray<NSDictionary *> *SortOptionItems(void) {
 }
 
 @interface ModVersionViewController () <UITableViewDataSource, UITableViewDelegate>
+@property (nonatomic) int nextFileOffset;
+@property (nonatomic) BOOL fetchingFiles;
 
 // 主表格视图（展示版本列表）
 @property (nonatomic, strong) UITableView *tableView;
@@ -492,28 +494,10 @@ static NSArray<NSDictionary *> *SortOptionItems(void) {
 
 /// 下载源 chip 点击：切换 Modrinth / CurseForge，并重新拉取版本列表
 - (void)sourceChipTapped:(UIButton *)sender {
-    NSInteger newSource = sender.tag;
-    if (newSource == self.selectedSource) return; // 未切换则忽略
-
-    // ★ [MODPACK-FIX] CurseForge 源：无 key 也可用（无 key 时 baseURL 强制落 MCIM 镜像，
-    // 实测 200），门控改用 isSourceAvailable——key 仅官方直连需要。
-    if (newSource == kSourceCurseForge && ![CurseForgeAPI isSourceAvailable]) {
-        [self showSourceAlertWithTitle:localize(@"i18n_str_465", nil)
-                                message:localize(@"i18n_str_466", nil)];
-        return;
-    }
-
-    self.selectedSource = newSource;
-    // 更新 chips 选中样式
-    for (UIButton *chip in self.sourceChipStack.arrangedSubviews) {
-        if (![chip isKindOfClass:[UIButton class]]) continue;
-        [self applyChipStyle:chip selected:(chip.tag == self.selectedSource)];
-    }
-    // 清空已有数据，重新拉取
-    self.allVersions = nil;
-    self.filteredVersions = nil;
-    [self.tableView reloadData];
-    [self fetchVersionsFromCurrentSource];
+    if (sender.tag == self.selectedSource) return;
+    // IDs belong to a single provider. Switch the catalog, never reuse an ID.
+    if ([self.delegate respondsToSelector:@selector(versionPickerRequestedSource:)])
+        [self.delegate versionPickerRequestedSource:sender.tag];
 }
 
 /// 游戏版本 chip 点击：切换选中版本，重新筛选
@@ -594,8 +578,8 @@ static NSArray<NSDictionary *> *SortOptionItems(void) {
     [self.view addSubview:self.activityIndicator];
 
     [NSLayoutConstraint activateConstraints:@[
-        [self.activityIndicator.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
-        [self.activityIndicator.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor],
+        [self.activityIndicator.centerXAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.centerXAnchor],
+        [self.activityIndicator.centerYAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.centerYAnchor],
     ]];
 }
 
@@ -603,19 +587,59 @@ static NSArray<NSDictionary *> *SortOptionItems(void) {
 
 /// 根据当前选中的下载源拉取版本列表
 /// Modrinth 源 → ModrinthAPI；CurseForge 源 → CurseForgeAPI
+- (void)loadFilePage {
+    if (self.fetchingFiles) return;
+    self.fetchingFiles = YES;
+    self.navigationItem.rightBarButtonItem.enabled = NO;
+    [self.activityIndicator startAnimating];
+    __weak typeof(self) weakSelf = self;
+    [[CurseForgeAPI sharedInstance] fetchVersionPageForProject:self.modItem.onlineID offset:self.nextFileOffset
+        completion:^(NSArray<ModVersion *> *versions, int next, NSError *error) {
+        __strong typeof(weakSelf) owner = weakSelf;
+        if (!owner) return;
+        owner.fetchingFiles = NO;
+        [owner.activityIndicator stopAnimating];
+        if (error) {
+            owner.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemRefresh target:owner action:@selector(loadFilePage)];
+            if (owner.view.window) {
+                UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"CurseForge" message:error.localizedDescription preferredStyle:UIAlertControllerStyleAlert];
+                [alert addAction:[UIAlertAction actionWithTitle:localize(@"i18n_str_44", nil) style:UIAlertActionStyleDefault handler:nil]];
+                [owner presentViewController:alert animated:YES completion:nil];
+            }
+            return;
+        }
+        owner.nextFileOffset = next;
+        owner.navigationItem.rightBarButtonItem = next ? [[UIBarButtonItem alloc] initWithTitle:NSLocalizedString(@"Load more", nil) style:UIBarButtonItemStylePlain target:owner action:@selector(loadFilePage)] : nil;
+        if (!versions.count && !owner.allVersions.count) {
+            owner.allVersions = @[];
+            [owner processFilters];
+            [owner applyFiltersAndSort];
+            return;
+        }
+        if (!owner.allVersions.count) {
+            [owner handleVersionsResponse:versions error:nil];
+            return;
+        }
+        NSString *game = owner.selectedGameVersion;
+        NSString *loader = owner.selectedLoader;
+        owner.allVersions = [owner.allVersions arrayByAddingObjectsFromArray:versions];
+        [owner processFilters];
+        owner.selectedGameVersion = game;
+        [owner rebuildVersionChips];
+        owner.selectedLoader = loader;
+        [owner rebuildLoaderChips];
+        [owner applyFiltersAndSort];
+    }];
+}
+
 - (void)fetchVersionsFromCurrentSource {
     [self.activityIndicator startAnimating];
 
     if (self.selectedSource == kSourceCurseForge) {
-        // ===== CurseForge 源 =====
-        // CurseForgeAPI.getVersionsForModWithID: 返回 ModVersion 数组（含 CurseForge 的 fileId/projectId）
-        [[CurseForgeAPI sharedInstance] getVersionsForModWithID:self.modItem.onlineID
-                                                     completion:^(NSArray<ModVersion *> * _Nullable versions, NSError * _Nullable error) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                [self handleVersionsResponse:versions error:error];
-            });
-        }];
-    } else {
+        [self loadFilePage];
+        return;
+    }
+    {
         // ===== Modrinth 源（默认）=====
         [[ModrinthAPI sharedInstance] getVersionsForModWithID:self.modItem.onlineID
                                                    completion:^(NSArray<ModVersion *> * _Nullable versions, NSError * _Nullable error) {
@@ -682,7 +706,7 @@ static NSArray<NSDictionary *> *SortOptionItems(void) {
     // FCL 风格：默认选中"全部"，但如果 preferredGameVersion/preferredLoader
     // 在可选列表中，则自动选中匹配项（让用户无需手动筛选）
     self.selectedGameVersion = self.availableGameVersions.firstObject ?: localize(@"resman.mods.filter.all", nil);
-    self.selectedLoader = self.availableLoaders.firstObject ?: localize(@"resman.mods.filter.all", nil);
+    self.selectedLoader = localize(@"resman.mods.filter.all", nil);
 
     // 自动选中 preferred 版本（大小写不敏感比较）
     if (self.preferredGameVersion.length > 0) {
@@ -753,6 +777,17 @@ static NSArray<NSDictionary *> *SortOptionItems(void) {
     }
 
     self.filteredVersions = sorted;
+    if (!sorted.count) {
+        UILabel *empty = [[UILabel alloc] initWithFrame:CGRectMake(0, 0, CGRectGetWidth(self.tableView.bounds), 64)];
+        empty.textAlignment = NSTextAlignmentCenter;
+        empty.numberOfLines = 2;
+        empty.font = [UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
+        empty.textColor = UIColor.secondaryLabelColor;
+        empty.text = self.nextFileOffset ? NSLocalizedString(@"No matches on this page. Tap Load more for older files.", nil) : localize(@"resman.download.filter_empty", nil);
+        self.tableView.tableFooterView = empty;
+    } else {
+        self.tableView.tableFooterView = nil;
+    }
 
     [self.tableView reloadData];
 }
@@ -814,7 +849,7 @@ static NSArray<NSDictionary *> *SortOptionItems(void) {
     if ([self.delegate respondsToSelector:@selector(modVersionViewController:didSelectVersion:)]) {
         [self.delegate modVersionViewController:self didSelectVersion:selectedVersion];
     }
-    [self.navigationController popViewControllerAnimated:YES];
+    // The delegate owns navigation after validating the file.
 }
 
 @end

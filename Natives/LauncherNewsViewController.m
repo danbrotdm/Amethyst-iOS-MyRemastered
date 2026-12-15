@@ -22,6 +22,7 @@
 #import "AnnouncementItem.h"
 #import "AnnouncementListViewController.h"
 #import "IconLoader.h"
+#import "AvatarManager.h"
 #import <SafariServices/SafariServices.h>
 #import <QuartzCore/QuartzCore.h>
 #import "UIKit+GlassSurface.h"   // ★ [HOME6] 液态玻璃四要素(运行时取 UIGlassEffect,不用 iOS26 编译期符号)
@@ -1333,6 +1334,7 @@ static NSString *festivalGreeting(void) {
 @property (nonatomic, strong) NSString *currentUsername;
 @property (nonatomic, strong) UIImage *currentSkin;
 @property (nonatomic, strong) UIImage *currentAvatar;
+@property (nonatomic) NSUInteger artworkRequest;
 @property (nonatomic, assign) BOOL isLoadingVersions;
 
 // 公告/更新检测
@@ -1517,7 +1519,10 @@ static NSString *festivalGreeting(void) {
         }
         NSString *jit = info[@"jit"];
         if ([jit isKindOfClass:[NSString class]]) {
-            self.norightJITPill.text = [NSString stringWithFormat:@" %@ ", jit];
+            NSString *mark = [jit isEqualToString:localize(@"i18n_str_421", nil)] ? @"✓" :
+                             [jit isEqualToString:localize(@"i18n_str_422", nil)] ? @"○" : @"…";
+            self.norightJITPill.text = [NSString stringWithFormat:@"  %@ JIT  ", mark];
+            self.norightJITPill.accessibilityLabel = jit;
         }
         UIColor *jitColor = info[@"jitColor"];
         if ([jitColor isKindOfClass:[UIColor class]]) {
@@ -1644,10 +1649,11 @@ static NSString *festivalGreeting(void) {
     self.norightJITPill.translatesAutoresizingMaskIntoConstraints = NO;
     self.norightJITPill.font = [UIFont systemFontOfSize:10.0 weight:UIFontWeightSemibold];
     self.norightJITPill.textAlignment = NSTextAlignmentCenter;
-    self.norightJITPill.layer.cornerRadius = 8.0;
+    self.norightJITPill.layer.cornerRadius = 13.0;
     self.norightJITPill.layer.cornerCurve = kCACornerCurveContinuous;
     self.norightJITPill.layer.masksToBounds = YES;
-    self.norightJITPill.text = [NSString stringWithFormat:@" %@ ", localize(@"i18n_str_413", nil)];
+    self.norightJITPill.text = @"  … JIT  ";
+    self.norightJITPill.accessibilityLabel = localize(@"i18n_str_413", nil);
     self.norightJITPill.textColor = [UIColor secondaryLabelColor];
     self.norightJITPill.backgroundColor = [UIColor tertiarySystemFillColor];
     [self.headerView addSubview:self.norightJITPill];
@@ -1733,7 +1739,7 @@ static NSString *festivalGreeting(void) {
     self.norightJITPill.minimumScaleFactor = 0.8;
     self.norightJITPill.lineBreakMode = NSLineBreakByTruncatingTail;
     [self.norightJITPill setContentCompressionResistancePriority:UILayoutPriorityDefaultHigh forAxis:UILayoutConstraintAxisHorizontal];
-    [self.norightJITPill.heightAnchor constraintLessThanOrEqualToConstant:kHome6PillHeight].active = YES;
+    [self.norightJITPill.heightAnchor constraintEqualToConstant:26].active = YES;
     [self.norightJITPill.widthAnchor constraintLessThanOrEqualToAnchor:self.headerPrimaryRow.widthAnchor multiplier:0.55].active = YES;
     for (UIButton *button in @[self.customizeButton, self.homeEditDoneButton, self.topbarExecuteJarPill,
                               self.topbarVersionPickerPill, self.topbarDownloadCenterPill]) {
@@ -1947,25 +1953,27 @@ static NSString *festivalGreeting(void) {
         [self.customizeButton setTitle:customTitle forState:UIControlStateNormal];
     CGFloat actionWidth = (width - 2 * kTopBar2PillGap) / 3.0;
     NSArray *symbols = @[@"doc.badge.arrow.up", @"square.stack.3d.up.fill", @"arrow.down.circle"];
-    NSArray *shortTitles = @[@"JAR", @"Version", @"Downloads"];
+    NSArray *compactTitles = @[@"JAR", version, downloads];
+    BOOL iconsOnly = NO;
+    for (NSString *caption in compactTitles) {
+        if ([caption sizeWithAttributes:@{NSFontAttributeName:buttons.firstObject.titleLabel.font}].width > actionWidth - 42)
+            iconsOnly = YES;
+    }
     for (NSUInteger i = 0; i < buttons.count; i++) {
         UIButton *button = buttons[i];
-        NSString *title = titles[i];
-        if (twoRows) {
-            title = i == 2 ? downloads : titles[i];
-            if ([title sizeWithAttributes:@{NSFontAttributeName:button.titleLabel.font}].width > actionWidth - 16)
-                title = shortTitles[i];
-        }
-        UIImage *image = twoRows ? nil : [UIImage systemImageNamed:symbols[i]];
-        if ((button.currentImage != nil) != (image != nil)) [button setImage:image forState:UIControlStateNormal];
+        NSString *title = twoRows ? (iconsOnly ? @"" : compactTitles[i]) : titles[i];
+        UIImage *image = [UIImage systemImageNamed:symbols[i]];
+        if (!button.currentImage) [button setImage:image forState:UIControlStateNormal];
+        button.imageEdgeInsets = title.length ? UIEdgeInsetsMake(0, -3, 0, 3) : UIEdgeInsetsZero;
         button.titleLabel.adjustsFontSizeToFitWidth = YES;
         button.titleLabel.minimumScaleFactor = 0.8;
-        button.titleEdgeInsets = twoRows ? UIEdgeInsetsZero : UIEdgeInsetsMake(0, 3, 0, -3);
+        button.titleEdgeInsets = !title.length ? UIEdgeInsetsZero : UIEdgeInsetsMake(0, 3, 0, -3);
         if (@available(iOS 15.0, *)) {
             UIButtonConfiguration *config = button.configuration;
             if (config && (![config.title isEqualToString:title] || (config.image != nil) != (image != nil))) {
                 config.title = title;
                 config.image = image;
+                config.imagePadding = title.length ? 5 : 0;
                 config.contentInsets = NSDirectionalEdgeInsetsMake(0, 5, 0, 5);
                 button.configuration = config;
             }
@@ -2092,11 +2100,13 @@ static NSString *festivalGreeting(void) {
     const CGFloat gap = kBentoGap;
     // A single-column list need not round tall previews up to two uniform
     // rows. Respect the user's stored size and use a content-specific minimum.
+    BOOL compactLandscape = [self hasRefinedLaunchPanel] || self.traitCollection.verticalSizeClass == UIUserInterfaceSizeClassCompact;
     if (C == 1) {
         NSMutableArray<NSCollectionLayoutItem *> *items = [NSMutableArray arrayWithCapacity:tiles.count];
         CGFloat totalHeight = 0;
         for (HomeTileConfig *tile in tiles) {
             CGFloat height = MAX([self heightForTileConfig:tile], [self minimumFitHeightForTile:tile]);
+            if (compactLandscape && !self.homeEditing) height = [self minimumFitHeightForTile:tile];
             [items addObject:[self bentoItemWithWidthFraction:1.0 height:height insets:NSDirectionalEdgeInsetsMake(0, 0, 0, 0)]];
             totalHeight += height;
         }
@@ -2108,7 +2118,7 @@ static NSString *festivalGreeting(void) {
         group.interItemSpacing = [NSCollectionLayoutSpacing fixedSpacing:gap];
         return [self bentoSectionWithGroup:group];
     }
-    const CGFloat unitH = [self bentoRowUnitForTiles:tiles];   // 统一行单元高(像小组件:1×1 等大)
+    const CGFloat unitH = compactLandscape ? 124 : [self bentoRowUnitForTiles:tiles];   // 统一行单元高(像小组件:1×1 等大)
 
     // ★ [FIX2] 本条 section 的左右内边距 —— 必须与 bentoSectionWithGroup: 里设的完全一致。
     //   自定义 item 的坐标系是 **group 自己的坐标空间**,而 group 宽 = section 可用宽
@@ -2129,7 +2139,9 @@ static NSString *festivalGreeting(void) {
     for (HomeTileConfig *tile in tiles) {
         NSInteger cspan = MIN(AmeTileSpanColumns(tile.tileSize), C);
         NSInteger rspan = AmeTileSpanRows(tile.tileSize);
-        // Preserve the stored tile size, but expand text-heavy cards when needed.
+        // Avoid rounding 124pt previews up to two rows on short screens.
+        if (compactLandscape && !self.homeEditing && tile.tileType != HomeTileTypeAnnouncement)
+            rspan = 1;
         CGFloat minimumHeight = [self minimumFitHeightForTile:tile];
         if (tile.tileType == HomeTileTypeProfile || tile.tileType == HomeTileTypeAnnouncement)
             cspan = MAX(cspan, MIN(2, C));
@@ -2865,82 +2877,28 @@ static NSString *festivalGreeting(void) {
 // MARK: - Data Loading
 
 - (void)updateSkinDisplay {
-    BaseAuthenticator *auth = BaseAuthenticator.current;
-    
-    if (auth && auth.authData) {
-        NSString *username = auth.authData[@"username"];
-        if (username) {
-            if ([username hasPrefix:@"Demo."]) {
-                username = [username substringFromIndex:5];
-            }
-            self.currentUsername = username;
-        } else {
-            self.currentUsername = localize(@"i18n_str_351", nil);
-        }
-        
-        // 加载头像 (与右侧面板相同来源)
-        NSString *avatarURL = auth.authData[@"profilePicURL"];
-        if (avatarURL) {
-            avatarURL = [avatarURL stringByReplacingOccurrencesOfString:@"\\/" withString:@"/"];
-            dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-                NSData *data = [NSData dataWithContentsOfURL:[NSURL URLWithString:avatarURL]];
-                if (data) {
-                    UIImage *img = [UIImage imageWithData:data];
-                    dispatch_async(dispatch_get_main_queue(), ^{
-                        self.currentAvatar = img;
-                        [self reloadProfileSection];
-                    });
-                }
-            });
-        }
-        
-        // 加载皮肤全身图 (原有API)
-        NSString *uuid = auth.authData[@"uuid"];
-        if (uuid) {
-            [self loadSkinForUUID:uuid];
-        } else {
-            [self loadDefaultSkin];
-        }
-    } else {
-        self.currentUsername = localize(@"i18n_str_357", nil);
-        self.currentAvatar = nil;
-        [self loadDefaultSkin];
+    if (!NSThread.isMainThread) {
+        dispatch_async(dispatch_get_main_queue(), ^{ [self updateSkinDisplay]; });
+        return;
     }
-    
+    NSDictionary *account = BaseAuthenticator.current.authData;
+    NSUInteger request = ++self.artworkRequest;
+    NSString *name = account[@"username"];
+    self.currentUsername = [name isKindOfClass:NSString.class] && name.length ?
+        ([name hasPrefix:@"Demo."] ? [name substringFromIndex:5] : name) :
+        localize(account ? @"i18n_str_351" : @"i18n_str_357", nil);
+    self.currentAvatar = nil;
+    self.currentSkin = nil;
     [self reloadProfileSection];
-}
-
-- (void)loadSkinForUUID:(NSString *)uuid {
-    NSString *skinURL = [NSString stringWithFormat:@"http://111.170.35.224:3000/renders/body/%@?overlay", uuid];
-    
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        NSData *data = [NSData dataWithContentsOfURL:[NSURL URLWithString:skinURL]];
-        UIImage *skin = data ? [UIImage imageWithData:data] : nil;
-        
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (skin) {
-                self.currentSkin = skin;
-            } else {
-                [self loadDefaultSkin];
-                return;
-            }
-            [self reloadProfileSection];
-        });
-    });
-}
-
-- (void)loadDefaultSkin {
-    NSString *steveSkinURL = @"http://111.170.35.224:3000/renders/body/8667ba71b85a4004af54457a9734eed7?overlay";
-    
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        NSData *data = [NSData dataWithContentsOfURL:[NSURL URLWithString:steveSkinURL]];
-        UIImage *steve = data ? [UIImage imageWithData:data] : nil;
-        
-        dispatch_async(dispatch_get_main_queue(), ^{
-            self.currentSkin = steve ?: [UIImage systemImageNamed:@"person.fill"];
-            [self reloadProfileSection];
-        });
-    });
+    if (!account) return;
+    __weak typeof(self) weakSelf = self;
+    [[AvatarManager sharedManager] loadArtworkForAccount:account includeBody:YES completion:^(UIImage *avatar, UIImage *body) {
+        __strong typeof(weakSelf) owner = weakSelf;
+        if (!owner || owner.artworkRequest != request) return;
+        owner.currentAvatar = avatar;
+        owner.currentSkin = body;
+        [owner reloadProfileSection];
+    }];
 }
 
 - (void)reloadProfileSection {

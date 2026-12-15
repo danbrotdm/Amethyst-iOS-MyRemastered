@@ -297,7 +297,9 @@
         }
         // ★ [SETTINGS-VISIBLE] 界面风格(玻璃):读 NSUserDefaults 的 background_glass_* 键(与背景设置子页同源)
         if ([section isEqualToString:@"general"] && [key isEqualToString:@"glass_style"]) {
-            return localize([NSString stringWithFormat:@"preference.style.%@", AMEGlassStyleStringFromEnum(AMEGlassStyleConfigured())], nil);
+            AMEGlassStyle style = AMEGlassStyleConfigured();
+            if (style == AMEGlassStyleLiquid && !AMEGlassStyleSystemSupportsLiquid()) style = AMEGlassStyleNative;
+            return AMEGlassStyleStringFromEnum(style);
         }
         if ([section isEqualToString:@"general"] && [key isEqualToString:@"glass_handdrawn"]) {
             return @(AMEGlassStyleHandDrawnOverlayEnabled());
@@ -337,6 +339,7 @@
             if (s == AMEGlassStyleLiquid && !AMEGlassStyleSystemSupportsLiquid()) {
                 s = AMEGlassStyleNative;   // ★ iOS<26 强制原生
             }
+            if (s == AMEGlassStyleLiquid) [BackgroundManager sharedManager].uiEffect = BackgroundUIEffectBlur;
             AMEGlassStyleSetConfigured(s);
             return;
         }
@@ -457,22 +460,16 @@
               @"icon": @"circle.lefthalf.filled",
               @"type": self.typePickField,
               @"enableCondition": whenNotInGame,
-              @"pickKeys": @[
-                  @"auto",
-                  @"native",
-                  @"liquid"
-              ],
-              @"pickList": @[
-                  localize(@"preference.style.auto", nil),
-                  localize(@"preference.style.native", nil),
-                  localize(@"preference.style.liquid", nil)
-              ]
+              @"pickKeys": AMEGlassStyleSystemSupportsLiquid() ? @[@"auto", @"native", @"liquid"] : @[@"auto", @"native"],
+              @"pickList": AMEGlassStyleSystemSupportsLiquid()
+                  ? @[localize(@"preference.style.auto", nil), localize(@"preference.style.native", nil), localize(@"preference.style.liquid", nil)]
+                  : @[localize(@"preference.style.auto", nil), localize(@"preference.style.native", nil)]
             },
             @{@"key": @"glass_handdrawn",
               @"hasDetail": @NO,
               @"icon": @"sparkles",
               @"type": self.typeSwitch,
-              @"enableCondition": ^BOOL(){ return whenNotInGame() && AMEGlassStyleSystemSupportsLiquid(); }
+              @"enableCondition": ^BOOL(){ return whenNotInGame() && AMEGlassStyleUsesLiquidGlass(); }
             },
             // ★ [I18N] 启动器界面语言：跟随系统 + 白名单语言（AmeLauncherSupportedLanguageCodes）。
             // 不写 title（让父类在生成 cell 时按 preference.title.<key> 现取 localize，

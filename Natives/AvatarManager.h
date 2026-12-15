@@ -10,6 +10,10 @@ NS_ASSUME_NONNULL_BEGIN
 
 + (instancetype)sharedManager;
 
+/// Delivers custom / Xbox / Minecraft artwork on the main thread.
+- (void)loadArtworkForAccount:(NSDictionary *)data includeBody:(BOOL)includeBody
+                   completion:(void (^)(UIImage * _Nullable avatar, UIImage * _Nullable body))completion;
+
 /// 保存指定账户的自定义头像图片。
 /// accountName 为 nil 或空串时调用无效。
 - (void)saveAvatarForAccount:(NSString *)accountName

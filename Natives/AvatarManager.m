@@ -95,4 +95,133 @@
     }
 }
 
+static void AirFetchArtwork(NSURL *url, void (^done)(NSData *)) {
+    if (![url.scheme.lowercaseString isEqual:@"https"] || !url.host.length) { done(nil); return; }
+    // Home and the panel usually refresh together. Share a single in-flight request.
+    static NSMutableDictionary<NSURL *, NSMutableArray *> *pending;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ pending = [NSMutableDictionary dictionary]; });
+    @synchronized (pending) {
+        if (pending[url]) {
+            [pending[url] addObject:[done copy]];
+            return;
+        }
+        pending[url] = [NSMutableArray arrayWithObject:[done copy]];
+    }
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
+    request.HTTPShouldHandleCookies = NO;
+    request.timeoutInterval = 8;
+    [[NSURLSession.sharedSession dataTaskWithRequest:request completionHandler:^(NSData *bytes, NSURLResponse *response, NSError *error) {
+        NSInteger status = [response isKindOfClass:NSHTTPURLResponse.class] ? ((NSHTTPURLResponse *)response).statusCode : 0;
+        NSArray *callbacks;
+        @synchronized (pending) {
+            callbacks = [pending[url] copy];
+            [pending removeObjectForKey:url];
+        }
+        NSData *result = !error && status == 200 && bytes.length <= 4194304 ? bytes : nil;
+        for (void (^callback)(NSData *) in callbacks) callback(result);
+    }] resume];
+}
+
+static NSURL *AirTextureURL(id value) {
+    if (![value isKindOfClass:NSString.class]) return nil;
+    NSURLComponents *parts = [NSURLComponents componentsWithString:value];
+    if (![parts.host.lowercaseString isEqual:@"textures.minecraft.net"] || ![parts.path hasPrefix:@"/texture/"]) return nil;
+    parts.scheme = @"https";
+    return parts.URL;
+}
+
+// Existing accounts may only have profileId and an obsolete username-based URL.
+static void AirLoadSkin(NSDictionary *account, void (^done)(NSData *)) {
+    NSURL *texture = AirTextureURL(account[@"activeSkinURL"]);
+    if (texture) { AirFetchArtwork(texture, done); return; }
+    NSString *uuid = account[@"profileId"];
+    if (![uuid isKindOfClass:NSString.class] || !uuid.length) uuid = account[@"uuid"];
+    if (![uuid isKindOfClass:NSString.class]) { done(nil); return; }
+    uuid = [uuid stringByReplacingOccurrencesOfString:@"-" withString:@""];
+    NSCharacterSet *hex = [NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdefABCDEF"];
+    if (uuid.length != 32 || [uuid isEqual:@"00000000000000000000000000000000"] ||
+        [uuid rangeOfCharacterFromSet:hex.invertedSet].location != NSNotFound) { done(nil); return; }
+    NSURL *url = [NSURL URLWithString:[@"https://sessionserver.mojang.com/session/minecraft/profile/" stringByAppendingString:uuid]];
+    AirFetchArtwork(url, ^(NSData *bytes) {
+        id profile = bytes ? [NSJSONSerialization JSONObjectWithData:bytes options:0 error:nil] : nil;
+        NSArray *properties = [profile isKindOfClass:NSDictionary.class] ? profile[@"properties"] : nil;
+        if ([properties isKindOfClass:NSArray.class]) {
+            for (NSDictionary *prop in properties) {
+                if (![prop isKindOfClass:NSDictionary.class] || ![prop[@"name"] isEqual:@"textures"] ||
+                    ![prop[@"value"] isKindOfClass:NSString.class]) continue;
+                NSData *raw = [[NSData alloc] initWithBase64EncodedString:prop[@"value"] options:0];
+                id node = raw ? [NSJSONSerialization JSONObjectWithData:raw options:0 error:nil] : nil;
+                for (NSString *key in @[@"textures", @"SKIN", @"url"])
+                    node = [node isKindOfClass:NSDictionary.class] ? node[key] : nil;
+                AirFetchArtwork(AirTextureURL(node), done);
+                return;
+            }
+        }
+        done(nil);
+    });
+}
+
+static UIImage *AirSkinPortrait(UIImage *skin, BOOL body) {
+    CGImageRef atlas = skin.CGImage;
+    if (!atlas || CGImageGetWidth(atlas) != 64) return nil;
+    size_t height = CGImageGetHeight(atlas);
+    if (height != 64 && height != 32) return nil;
+    CGSize size = body ? CGSizeMake(16, 32) : CGSizeMake(8, 8);
+    UIGraphicsBeginImageContextWithOptions(size, NO, 8);
+    CGContextSetInterpolationQuality(UIGraphicsGetCurrentContext(), kCGInterpolationNone);
+    void (^part)(int,int,int,int,int,int) = ^(int x,int y,int w,int h,int dx,int dy) {
+        CGImageRef piece = CGImageCreateWithImageInRect(atlas, CGRectMake(x,y,w,h));
+        if (!piece) return;
+        [[UIImage imageWithCGImage:piece] drawInRect:CGRectMake(dx,dy,w,h)];
+        CGImageRelease(piece);
+    };
+    part(8,8,8,8,body ? 4 : 0,0);
+    part(40,8,8,8,body ? 4 : 0,0);
+    if (body) {
+        part(20,20,8,12,4,8);
+        part(44,20,4,12,0,8);
+        part(4,20,4,12,4,20);
+        if (height == 64) {
+            part(36,52,4,12,12,8);
+            part(20,52,4,12,8,20);
+            part(20,36,8,12,4,8);
+            part(44,36,4,12,0,8);
+            part(52,52,4,12,12,8);
+            part(4,36,4,12,4,20);
+            part(4,52,4,12,8,20);
+        } else {
+            part(44,20,4,12,12,8);
+            part(4,20,4,12,8,20);
+        }
+    }
+    UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return image;
+}
+
+- (void)loadArtworkForAccount:(NSDictionary *)data includeBody:(BOOL)includeBody
+                   completion:(void (^)(UIImage *, UIImage *))completion {
+    // Never keep login credentials alive in image request blocks.
+    NSDictionary *account = @{@"profileId":data[@"profileId"] ?: @"", @"uuid":data[@"uuid"] ?: @"",
+                              @"activeSkinURL":data[@"activeSkinURL"] ?: @""};
+
+    NSString *key = [data[@"accountId"] description];
+    UIImage *custom = key.length ? [self avatarForAccount:key] : nil;
+    NSString *value = data[@"profilePicURL"];
+    NSURL *url = [value isKindOfClass:NSString.class] ? [NSURL URLWithString:[value stringByReplacingOccurrencesOfString:@"\\/" withString:@"/"]] : nil;
+    if ([url.host.lowercaseString isEqual:@"api.rms.net.cn"]) url = nil;
+    void (^finish)(UIImage *, UIImage *) = ^(UIImage *avatar, UIImage *body) {
+        dispatch_async(dispatch_get_main_queue(), ^{ completion(avatar, body); });
+    };
+    AirFetchArtwork(custom ? nil : url, ^(NSData *bytes) {
+        UIImage *picture = custom ?: (bytes ? [UIImage imageWithData:bytes] : nil);
+        if (picture) finish(picture, nil);
+        if (picture && !includeBody) return;
+        AirLoadSkin(account, ^(NSData *png) {
+            UIImage *skin = png ? [UIImage imageWithData:png] : nil;
+            finish(picture ?: AirSkinPortrait(skin, NO), includeBody ? AirSkinPortrait(skin, YES) : nil);
+        });
+    });
+}
 @end

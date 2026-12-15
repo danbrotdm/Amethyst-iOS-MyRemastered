@@ -1678,7 +1678,7 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
 
 - (void)setupEmptyLabel {
     self.emptyLabel = [[UILabel alloc] init];
-    self.emptyLabel.textAlignment = NSTextAlignmentNatural;
+    self.emptyLabel.textAlignment = NSTextAlignmentCenter;
     self.emptyLabel.textColor = UIColor.labelColor;
     self.emptyLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
     self.emptyLabel.adjustsFontForContentSizeCategory = YES;
@@ -1702,7 +1702,7 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
         self.loadingIndicator, self.emptyLabel, self.catalogRetryButton
     ]];
     self.catalogStatusView.axis = UILayoutConstraintAxisVertical;
-    self.catalogStatusView.alignment = UIStackViewAlignmentLeading;
+    self.catalogStatusView.alignment = UIStackViewAlignmentCenter;
     self.catalogStatusView.spacing = 12;
     self.catalogStatusView.translatesAutoresizingMaskIntoConstraints = NO;
     self.catalogStatusView.hidden = YES;
@@ -1985,11 +1985,7 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
 
 /// ★ [HIG] 侧栏分段控件 → 复用原有下载源点击逻辑
 - (void)sidebarSourceSegmentChanged:(UISegmentedControl *)sender {
-    NSString *type = self.currentSourceTypeForSegment;
-    if (type.length == 0) {                 // 兜底:按当前 tab 推断
-        NSInteger tab = self.tabSegment.selectedSegmentIndex;
-        type = (tab == 0) ? @"mod" : (tab == 1 ? @"shader" : (tab == 2 ? @"resourcepack" : (tab == 3 ? @"datapack" : (tab == 4 ? @"modpack" : @"world"))));
-    }
+    NSString *type = [self currentTabType];
     self.currentSourceTypeForSegment = type;   // ★ 供下方以 nil sender 调用的点击方法回退取用
     NSInteger tag = [self tagForType:type];
     if (sender.selectedSegmentIndex == 0) {
@@ -5682,6 +5678,8 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
 - (void)downloadModAtIndexPath:(NSIndexPath *)indexPath {
     if (indexPath.row >= self.modList.count) return;
 
+    self.pendingDownloadType = nil;
+    self.pendingModpackDict = nil;
     NSDictionary *mod = self.modList[indexPath.row];
     ModItem *modItem = [[ModItem alloc] initWithOnlineData:mod];
 
@@ -5844,10 +5842,16 @@ static NSString *PLSha1FromPrimaryFile(NSDictionary *primaryFile) {
     return nil;
 }
 
+- (void)versionPickerRequestedSource:(NSInteger)source {
+    [self.navigationController popViewControllerAnimated:YES];
+    if (source == 2) [self sidebarCurseforgeClicked:nil];
+    else [self sidebarModrinthClicked:nil];
+}
+
 - (void)modVersionViewController:(ModVersionViewController *)viewController didSelectVersion:(ModVersion *)version {
     NSDictionary *primaryFile = version.primaryFile;
     if (!primaryFile || ![primaryFile[@"url"] isKindOfClass:[NSString class]]) {
-        [self showError:localize(@"i18n_str_265", nil)];
+        [InlineMessageView showInViewController:viewController title:localize(@"i18n_str_42", nil) message:localize(@"i18n_str_265", nil) type:InlineMessageTypeError];
         return;
     }
 
@@ -5862,6 +5866,17 @@ static NSString *PLSha1FromPrimaryFile(NSDictionary *primaryFile) {
         return;
     }
 
+    NSString *game = viewController.preferredGameVersion;
+    NSString *loader = viewController.preferredLoader.lowercaseString;
+    if (![@[@"fabric", @"forge", @"neoforge", @"quilt"] containsObject:loader]) loader = nil;
+    if ((game.length && version.gameVersions.count && ![version.gameVersions containsObject:game]) ||
+        (loader.length && version.loaders.count && ![version.loaders containsObject:loader])) {
+        NSString *message = [NSString stringWithFormat:NSLocalizedString(@"This file does not match the selected instance (%@ %@). Choose a compatible version.", nil), game ?: @"", loader ?: @""];
+        [InlineMessageView showInViewController:viewController title:localize(@"i18n_str_42", nil) message:message type:InlineMessageTypeError];
+        return;
+    }
+    if (!game.length) game = self.currentGameVersion ?: version.gameVersions.firstObject;
+    if (!loader.length) loader = self.currentModLoader ?: (version.loaders.count == 1 ? version.loaders.firstObject : nil);
     ModItem *itemToDownload = viewController.modItem;
     itemToDownload.selectedVersionDownloadURL = primaryFile[@"url"];
     itemToDownload.fileName = primaryFile[@"filename"] ?: [NSString stringWithFormat:@"%@.jar", itemToDownload.displayName];
@@ -5882,14 +5897,18 @@ static NSString *PLSha1FromPrimaryFile(NSDictionary *primaryFile) {
     [self.navigationController popViewControllerAnimated:YES];
 
     __weak typeof(self) weakSelf = self;
-    [[ModDependencyResolver sharedResolver] resolveDependenciesFromVersionDetail:selectedVersion.rawDictionary
+    [[[ModDependencyResolver alloc] init] resolveDependenciesFromVersionDetail:selectedVersion.rawDictionary
                                                                        apiSource:selectedVersion.apiSource
                                                             installedProjectIds:nil
-                                                                          loader:self.currentModLoader
-                                                                     gameVersion:self.currentGameVersion
+                                                                          loader:loader
+                                                                     gameVersion:game
                                                                       completion:^(ModDependencyPlan *plan, NSError *error) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
         if (!strongSelf) return;
+        if (error || plan.truncated.count) {
+            [strongSelf showError:error.localizedDescription ?: NSLocalizedString(@"Could not resolve all required dependencies.", nil)];
+            return;
+        }
         NSArray<ModDependencyItem *> *deps = plan.required ?: @[];
         if (deps.count == 0) {
             [strongSelf startDownloadForModItem:itemToDownload];
@@ -5912,7 +5931,7 @@ static NSString *PLSha1FromPrimaryFile(NSDictionary *primaryFile) {
 - (void)assetVersionViewController:(AssetVersionViewController *)viewController didSelectVersion:(ModVersion *)version {
     NSDictionary *primaryFile = version.primaryFile;
     if (!primaryFile || ![primaryFile[@"url"] isKindOfClass:[NSString class]]) {
-        [self showError:localize(@"i18n_str_265", nil)];
+        [InlineMessageView showInViewController:viewController title:localize(@"i18n_str_42", nil) message:localize(@"i18n_str_265", nil) type:InlineMessageTypeError];
         return;
     }
 
@@ -5975,9 +5994,9 @@ static NSString *PLSha1FromPrimaryFile(NSDictionary *primaryFile) {
         if (!strongSelf || !nextStep) return;
         if (remaining.count == 0) {
             if (failures.count > 0) {
-                NSLog(@"[DLVC] %lu dependency(ies) failed for %@: %@",
-                      (unsigned long)failures.count, owner.displayName,
-                      [failures componentsJoinedByString:@", "]);
+                NSString *message = [NSString stringWithFormat:NSLocalizedString(@"Required downloads failed for %@: %@", nil), owner.displayName, [failures componentsJoinedByString:@", "]];
+                dispatch_async(dispatch_get_main_queue(), ^{ [strongSelf showError:message]; });
+                return;
             }
             if (completion) completion();
             return;
@@ -5985,41 +6004,27 @@ static NSString *PLSha1FromPrimaryFile(NSDictionary *primaryFile) {
         ModDependencyItem *dep = remaining.firstObject;
         [remaining removeObjectAtIndex:0];
 
-        // 拉该前置的版本列表，挑一个匹配当前实例 loader / MC 版本的，再下载。
-        void (^pickAndDownload)(NSArray<ModVersion *> *, NSError *) = ^(NSArray<ModVersion *> *versions, NSError *error) {
-            ModVersion *picked = nil;
-            for (ModVersion *v in versions) {
-                if (strongSelf.currentGameVersion.length > 0 &&
-                    ![v.gameVersions containsObject:strongSelf.currentGameVersion]) continue;
-                picked = v; break;
-            }
-            if (picked == nil) picked = versions.firstObject;
-            NSDictionary *pf = picked.primaryFile;
-            if (error || ![pf[@"url"] isKindOfClass:[NSString class]]) {
-                [failures addObject:dep.projectId ?: @"?"];
-                nextStep();
-                return;
-            }
-            ModItem *depItem = [[ModItem alloc] init];
-            depItem.displayName = picked.name ?: dep.projectId;
-            depItem.fileName = pf[@"filename"] ?: [NSString stringWithFormat:@"%@.jar", dep.projectId];
-            depItem.selectedVersionDownloadURL = pf[@"url"];
-            depItem.fileSHA1 = PLSha1FromPrimaryFile(pf);
-            [[ModService sharedService] downloadMod:depItem
-                                          toProfile:profileName
-                                       expectedSHA1:depItem.fileSHA1
-                                           progress:nil
-                                         completion:^(NSError *dlError) {
-                if (dlError) [failures addObject:dep.projectId ?: @"?"];
-                nextStep();
-            }];
-        };
-
-        if (dep.apiSource == 1) {
-            [[ModrinthAPI sharedInstance] getVersionsForModWithID:dep.projectId completion:pickAndDownload];
-        } else {
-            [[CurseForgeAPI sharedInstance] getVersionsForModWithID:dep.projectId completion:pickAndDownload];
+        // Install the same file whose dependency graph was checked.
+        ModVersion *picked = dep.resolvedVersion;
+        NSDictionary *pf = picked.primaryFile;
+        if (![pf[@"url"] isKindOfClass:[NSString class]]) {
+            [failures addObject:dep.projectId ?: @"?"];
+            nextStep();
+            return;
         }
+        ModItem *depItem = [[ModItem alloc] init];
+        depItem.displayName = picked.name ?: dep.projectId;
+        depItem.fileName = pf[@"filename"] ?: [NSString stringWithFormat:@"%@.jar", dep.projectId];
+        depItem.selectedVersionDownloadURL = pf[@"url"];
+        depItem.fileSHA1 = PLSha1FromPrimaryFile(pf);
+        [[ModService sharedService] downloadMod:depItem
+                                      toProfile:profileName
+                                   expectedSHA1:depItem.fileSHA1
+                                       progress:nil
+                                     completion:^(NSError *dlError) {
+            if (dlError) [failures addObject:dep.projectId ?: @"?"];
+            nextStep();
+        }];
     };
     weakStep = startStep;
     startStep();
@@ -6129,7 +6134,7 @@ static NSString *PLSha1FromPrimaryFile(NSDictionary *primaryFile) {
     
     NSDictionary *primaryFile = version.primaryFile;
     if (!primaryFile || ![primaryFile[@"url"] isKindOfClass:[NSString class]]) {
-        [self showError:localize(@"i18n_str_265", nil)];
+        [InlineMessageView showInViewController:viewController title:localize(@"i18n_str_42", nil) message:localize(@"i18n_str_265", nil) type:InlineMessageTypeError];
         return;
     }
     

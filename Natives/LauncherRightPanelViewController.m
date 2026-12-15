@@ -51,6 +51,7 @@ extern void setPrefInt(NSString *key, NSInteger value);
 @property(nonatomic, strong) NSArray<NSLayoutConstraint *> *norightAvatarOnlyConstraints;  // ★ [UI-ADAPT]
 
 @property(nonatomic, strong) UIImageView *avatarImageView;
+@property(nonatomic) NSUInteger artworkRequest;
 @property(nonatomic, strong) UILabel *usernameLabel;
 @property(nonatomic, strong) UILabel *versionLabel;
 @property(nonatomic, strong) UIButton *launchButton;
@@ -135,6 +136,7 @@ extern void setPrefInt(NSString *key, NSInteger value);
                                              selector:@selector(updateAccountInfo)
                                                  name:@"UpdateAccountInfo"
                                                object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(updateAccountInfo) name:@"AccountChanged" object:nil];
     // 监听版本/配置切换通知
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(updateVersionInfo)
@@ -446,6 +448,8 @@ extern void setPrefInt(NSString *key, NSInteger value);
         self.downloadCenterButton.imageEdgeInsets = UIEdgeInsetsZero;
         self.downloadCenterButton.titleEdgeInsets = UIEdgeInsetsZero;
         self.launchButton.contentEdgeInsets = UIEdgeInsetsMake(4, 5, 4, 5);
+        [self setupLandscapeLaunchPanel];
+        return;
     }
 
     // 约束布局：
@@ -565,6 +569,61 @@ extern void setPrefInt(NSString *key, NSInteger value);
     if (self.refinedLauncherPanel) [self ameApplyLaunchButtonAppearance];
 }
 
+- (void)setupLandscapeLaunchPanel {
+    // Keep the label as the shared version state. Only the picker is visible.
+    [self.versionLabel removeFromSuperview];
+    [self.downloadCenterActivityIndicator removeFromSuperview];
+    [self.downloadCenterProgressLabel removeFromSuperview];
+    [self.downloadCenterBadgeLabel removeFromSuperview];
+    self.manageVersionBtn.accessibilityLabel = localize(@"i18n_str_38", nil);
+    [self.manageVersionBtn setImage:[UIImage systemImageNamed:@"chevron.down"] forState:UIControlStateNormal];
+    self.manageVersionBtn.semanticContentAttribute = UISemanticContentAttributeForceRightToLeft;
+    self.manageVersionBtn.imageEdgeInsets = UIEdgeInsetsMake(0, 4, 0, -4);
+    self.executeJarBtn.accessibilityLabel = self.executeJarBtn.currentTitle;
+    [self.executeJarBtn setTitle:@"JAR" forState:UIControlStateNormal];
+    self.usernameLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
+    UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
+    UIButton *picker = self.manageVersionBtn, *downloads = self.downloadCenterButton, *jar = self.executeJarBtn;
+    self.norightPanelConstraints = @[
+        [self.avatarImageView.centerXAnchor constraintEqualToAnchor:safe.centerXAnchor],
+        [self.avatarImageView.topAnchor constraintEqualToAnchor:safe.topAnchor constant:12],
+        [self.avatarImageView.widthAnchor constraintEqualToConstant:44],
+        [self.avatarImageView.heightAnchor constraintEqualToConstant:44],
+        [self.usernameLabel.topAnchor constraintEqualToAnchor:self.avatarImageView.bottomAnchor constant:5],
+        [self.usernameLabel.leadingAnchor constraintEqualToAnchor:picker.leadingAnchor],
+        [self.usernameLabel.trailingAnchor constraintEqualToAnchor:picker.trailingAnchor],
+        [picker.topAnchor constraintEqualToAnchor:self.usernameLabel.bottomAnchor constant:12],
+        [picker.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:10],
+        [picker.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-10],
+        [picker.heightAnchor constraintEqualToConstant:44],
+        [downloads.topAnchor constraintEqualToAnchor:picker.bottomAnchor constant:8],
+        [downloads.leadingAnchor constraintEqualToAnchor:picker.leadingAnchor],
+        [downloads.trailingAnchor constraintEqualToAnchor:jar.leadingAnchor constant:-6],
+        [downloads.heightAnchor constraintEqualToConstant:44],
+        [jar.topAnchor constraintEqualToAnchor:downloads.topAnchor],
+        [jar.trailingAnchor constraintEqualToAnchor:picker.trailingAnchor],
+        [jar.widthAnchor constraintEqualToConstant:46],
+        [jar.heightAnchor constraintEqualToConstant:44],
+        [self.progressLabel.topAnchor constraintEqualToAnchor:downloads.bottomAnchor constant:8],
+        [self.progressLabel.leadingAnchor constraintEqualToAnchor:picker.leadingAnchor],
+        [self.progressLabel.trailingAnchor constraintEqualToAnchor:picker.trailingAnchor],
+        [self.progressView.topAnchor constraintEqualToAnchor:self.progressLabel.bottomAnchor constant:4],
+        [self.progressView.leadingAnchor constraintEqualToAnchor:picker.leadingAnchor],
+        [self.progressView.trailingAnchor constraintEqualToAnchor:picker.trailingAnchor],
+        [self.jitStatusLabel.topAnchor constraintGreaterThanOrEqualToAnchor:self.progressView.bottomAnchor constant:6],
+        [self.jitStatusLabel.bottomAnchor constraintEqualToAnchor:self.launchButton.topAnchor constant:-8],
+        [self.jitStatusLabel.leadingAnchor constraintEqualToAnchor:picker.leadingAnchor],
+        [self.jitStatusLabel.trailingAnchor constraintEqualToAnchor:picker.trailingAnchor],
+        [self.jitStatusLabel.heightAnchor constraintEqualToConstant:30],
+        [self.launchButton.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-10],
+        [self.launchButton.leadingAnchor constraintEqualToAnchor:picker.leadingAnchor],
+        [self.launchButton.trailingAnchor constraintEqualToAnchor:picker.trailingAnchor],
+        [self.launchButton.heightAnchor constraintEqualToConstant:48]
+    ];
+    if (self.refinedPanelVisible) [NSLayoutConstraint activateConstraints:self.norightPanelConstraints];
+    [self ameApplyLaunchButtonAppearance];
+}
+
 - (void)setRefinedPanelVisible:(BOOL)visible {
     if (_refinedPanelVisible == visible) return;
     _refinedPanelVisible = visible;
@@ -606,16 +665,6 @@ extern void setPrefInt(NSString *key, NSInteger value);
     self.launchToExecuteConstraint.constant = portrait ? -6.0 : -8.0;
     self.downloadToJitConstraint.constant   = portrait ? -6.0 : -8.0;
     self.bottomRowMarginConstraint.constant = portrait ? -10.0 : -12.0;
-    if (self.refinedLauncherPanel) {
-        self.launchHeightConstraint.constant = 44;
-        self.jitHeightConstraint.constant = 28;
-        self.jitToLaunchConstraint.constant = -4;
-        self.launchToExecuteConstraint.constant = -4;
-        self.downloadToJitConstraint.constant = -4;
-        self.bottomRowMarginConstraint.constant = -8;
-    }
-
-    // ---- ② 观感 ----
     if (portrait) {
         // 淡色底（accent alpha 0.15）+ 1px accent 描边 + 胶囊圆角
         self.launchButton.backgroundColor = [accent colorWithAlphaComponent:0.15];
@@ -718,9 +767,12 @@ extern void setPrefInt(NSString *key, NSInteger value);
     self.userDismissedDownloadCenter = NO;
 
     DownloadTasksViewController *downloadCenterVC = [[DownloadTasksViewController alloc] init];
-    downloadCenterVC.modalPresentationStyle = UIModalPresentationFormSheet;
-    // 弹出时不要覆盖全屏，FormSheet 方式在 iPad 上居中显示，在 iPhone 上接近全屏
-    downloadCenterVC.preferredContentSize = CGSizeMake(500, 600);
+    if (self.traitCollection.userInterfaceIdiom == UIUserInterfaceIdiomPad) {
+        downloadCenterVC.modalPresentationStyle = UIModalPresentationFormSheet;
+        downloadCenterVC.preferredContentSize = CGSizeMake(500, 600);
+    } else {
+        downloadCenterVC.modalPresentationStyle = UIModalPresentationPageSheet;
+    }
 
     // 弱引用持有，避免循环持有
     self.presentedDownloadCenterVC = downloadCenterVC;
@@ -868,7 +920,7 @@ extern void setPrefInt(NSString *key, NSInteger value);
     if (hasCustom) {
         [sheet addAction:[UIAlertAction actionWithTitle:localize(@"i18n_str_418", nil) style:UIAlertActionStyleDestructive handler:^(UIAlertAction * _Nonnull action) {
             [[AvatarManager sharedManager] removeAvatarForAccount:accountId];
-            [self updateAccountInfo];
+            [[NSNotificationCenter defaultCenter] postNotificationName:@"UpdateAccountInfo" object:nil];
         }]];
     }
     [sheet addAction:[UIAlertAction actionWithTitle:localize(@"resman.common.cancel", nil) style:UIAlertActionStyleCancel handler:nil]];
@@ -951,7 +1003,7 @@ extern void setPrefInt(NSString *key, NSInteger value);
     [[AvatarManager sharedManager] saveAvatarForAccount:accountId image:image withCompletion:^(BOOL success, NSError * _Nullable error) {
         dispatch_async(dispatch_get_main_queue(), ^{
             if (success) {
-                [weakSelf updateAccountInfo];
+                [[NSNotificationCenter defaultCenter] postNotificationName:@"UpdateAccountInfo" object:nil];
             } else {
                 NSString *msg = error.localizedDescription ?: localize(@"i18n_str_420", nil);
                 [weakSelf showAlert:localize(@"i18n_str_42", nil) message:msg];
@@ -1813,28 +1865,17 @@ extern void setPrefInt(NSString *key, NSInteger value);
     }
     BaseAuthenticator *currentAuth = BaseAuthenticator.current;
     UIImage *placeholder = [UIImage systemImageNamed:@"person.circle.fill"];
-    [IconLoader cancelLoadingForImageView:self.avatarImageView];
-    self.usernameLabel.text = localize(@"i18n_str_357", nil);
+    NSUInteger request = ++self.artworkRequest;
+    NSString *username = currentAuth.authData[@"username"];
+    self.usernameLabel.text = [username isKindOfClass:NSString.class] && username.length ?
+        ([username hasPrefix:@"Demo."] ? [username substringFromIndex:5] : username) : localize(@"i18n_str_357", nil);
+    self.avatarImageView.accessibilityLabel = self.usernameLabel.text;
     self.avatarImageView.image = placeholder;
-    if (currentAuth && currentAuth.authData) {
-        NSString *username = currentAuth.authData[@"username"];
-        if ([username isKindOfClass:NSString.class] && username.length) {
-            self.usernameLabel.text = [username hasPrefix:@"Demo."] ? [username substringFromIndex:5] : username;
-        }
-        NSString *accountId = currentAuth.authData[@"accountId"];
-        UIImage *localAvatar = accountId.length ? [[AvatarManager sharedManager] avatarForAccount:accountId] : nil;
-        if (localAvatar) {
-            self.avatarImageView.image = localAvatar;
-        } else {
-            NSString *avatarURL = currentAuth.authData[@"profilePicURL"];
-            if ([avatarURL isKindOfClass:NSString.class] && avatarURL.length) {
-                avatarURL = [avatarURL stringByReplacingOccurrencesOfString:@"\\/" withString:@"/"];
-                [IconLoader loadIconForImageView:self.avatarImageView URL:avatarURL
-                                     placeholder:placeholder fallback:placeholder targetSize:CGSizeMake(56, 56)
-                                         options:IconLoaderOptionsNoMirror | IconLoaderOptionsMemoryCacheOnly
-                                      completion:nil];
-            }
-        }
+    if (currentAuth.authData) {
+        __weak typeof(self) weakSelf = self;
+        [[AvatarManager sharedManager] loadArtworkForAccount:currentAuth.authData includeBody:NO completion:^(UIImage *image, UIImage *body) {
+            if (weakSelf.artworkRequest == request && image) weakSelf.avatarImageView.image = image;
+        }];
     }
 
     [self updateLaunchButtonState];
@@ -1867,6 +1908,10 @@ extern void setPrefInt(NSString *key, NSInteger value);
         self.versionLabel.text = localize(@"i18n_str_411", nil);
     }
 
+    if (self.refinedLauncherPanel) {
+        [self.manageVersionBtn setTitle:self.versionLabel.text forState:UIControlStateNormal];
+        self.manageVersionBtn.accessibilityValue = self.versionLabel.text;
+    }
     [self updateLaunchButtonState];
     [self norightPostState];   // ★ [NORIGHT] 版本号 → 主页「欢迎回来」卡
 }

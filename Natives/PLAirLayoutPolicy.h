@@ -64,18 +64,20 @@ static inline PLAirRefinedGeometry PLAirRefinedLayoutForTab(double width, double
         double top, double bottom, double left, double right, PLAirNotchSide side, int wantsPanel) {
     PLAirRefinedGeometry g = {0};
     PLAirHorizontalInsets sa = PLAirRefinedInsets(left, right, side);
-    const double edge = PLAirControlEdge, gap = PLAirMenuGap;
+    /* The rail already sits inside the safe area. Keep compact landscape
+       gutters separate from the in-game control padding. */
+    const double edge = 3, gap = 5;
     const double usableW = width - sa.left - sa.right - 2 * edge;
     const double usableH = height - top - bottom - 2 * edge;
     /* A short or narrow landscape window still gets the navigation rail.
        Only Home needs the separate launch panel, and only when all controls fit. */
-    if (width <= height || usableW < 440 || usableH < 240) return g;
+    if (width <= height || usableW < 446 || usableH < 246) return g;
     g.active = 1;
     g.left = sa.left + edge;
     g.top = top + edge;
     g.height = usableH;
-    g.railWidth = 50;
-    g.showPanel = wantsPanel && usableW >= 650 && usableH >= 355;
+    g.railWidth = 48;
+    g.showPanel = wantsPanel && usableW >= 656 && usableH >= 361;
     g.panelWidth = g.showPanel ? PLAirClamp(usableW * 0.23, 164, 190) : 0;
     g.centerX = g.left + g.railWidth + gap;
     g.centerWidth = usableW - g.railWidth - gap - (g.showPanel ? g.panelWidth + gap : 0);

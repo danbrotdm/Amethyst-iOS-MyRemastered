@@ -35,7 +35,9 @@
     CGRect textRect = [super textRectForBounds:insetRect limitedToNumberOfLines:numberOfLines];
     textRect.origin.x -= self.textInsets.left;
     textRect.origin.y -= self.textInsets.top;
-    return textRect;
+    textRect.size.width += self.textInsets.left + self.textInsets.right;
+    textRect.size.height += self.textInsets.top + self.textInsets.bottom;
+    return CGRectIntegral(textRect);
 }
 - (void)drawTextInRect:(CGRect)rect {
     [super drawTextInRect:UIEdgeInsetsInsetRect(rect, self.textInsets)];
@@ -212,17 +214,17 @@
             [self.iconImageView.widthAnchor constraintEqualToConstant:22],
             [self.iconImageView.heightAnchor constraintEqualToConstant:22],
 
-            // 顶行 stack：紧跟图标容器右侧 +14，顶部对齐 cardContainer 顶部 +14
+            // 顶行 stack：紧跟图标容器右侧 +14，顶部对齐 cardContainer 顶部 +9
             // 右侧到 chevron 之间留 8pt，stack 内部自动分配 versionLabel/typeLabel 宽度
             [self.topRowStack.leadingAnchor constraintEqualToAnchor:self.iconContainer.trailingAnchor constant:14],
-            [self.topRowStack.topAnchor constraintEqualToAnchor:self.cardContainer.topAnchor constant:14],
+            [self.topRowStack.topAnchor constraintEqualToAnchor:self.cardContainer.topAnchor constant:9],
             [self.topRowStack.trailingAnchor constraintEqualToAnchor:self.chevronView.leadingAnchor constant:-8],
 
             // 日期：与顶行 stack 左对齐，紧跟顶行下方 +3
             [self.dateLabel.leadingAnchor constraintEqualToAnchor:self.topRowStack.leadingAnchor],
             [self.dateLabel.topAnchor constraintEqualToAnchor:self.topRowStack.bottomAnchor constant:3],
             [self.dateLabel.trailingAnchor constraintEqualToAnchor:self.topRowStack.trailingAnchor],
-            [self.dateLabel.bottomAnchor constraintLessThanOrEqualToAnchor:self.cardContainer.bottomAnchor constant:-12],
+            [self.dateLabel.bottomAnchor constraintLessThanOrEqualToAnchor:self.cardContainer.bottomAnchor constant:-7],
 
             // chevron：右侧 -14，垂直居中，14x14
             [self.chevronView.trailingAnchor constraintEqualToAnchor:self.cardContainer.trailingAnchor constant:-14],

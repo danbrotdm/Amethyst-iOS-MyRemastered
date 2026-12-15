@@ -201,16 +201,20 @@ static NSError *AmeStepError(NSString *stepName, NSString *hint, NSInteger code,
         NSDictionary *firstUser = ([profileUsers isKindOfClass:NSArray.class] && profileUsers.count > 0 &&
                                    [profileUsers[0] isKindOfClass:NSDictionary.class]) ? profileUsers[0] : nil;
         NSArray *settings = firstUser[@"settings"];
-        if ([settings isKindOfClass:NSArray.class] && settings.count > 0) {
-            id picValue = [settings[0] isKindOfClass:NSDictionary.class] ? settings[0][@"value"] : nil;
-            if (picValue) {
-                self.authData[@"profilePicURL"] = [NSString stringWithFormat:@"%@&h=120&w=120", picValue];
-            }
-        }
-        if ([settings isKindOfClass:NSArray.class] && settings.count > 1) {
-            id tagValue = [settings[1] isKindOfClass:NSDictionary.class] ? settings[1][@"value"] : nil;
-            if (tagValue) {
-                self.authData[@"xboxGamertag"] = tagValue;
+        // Xbox does not guarantee the order of settings. Keep signed URLs intact.
+        if ([settings isKindOfClass:NSArray.class]) {
+            for (NSDictionary *setting in settings) {
+                if (![setting isKindOfClass:NSDictionary.class]) continue;
+                NSString *value = setting[@"value"];
+                if (![value isKindOfClass:NSString.class] || !value.length) continue;
+                if ([setting[@"id"] isEqual:@"PublicGamerpic"]) {
+                    NSURLComponents *url = [NSURLComponents componentsWithString:value];
+                    if ([url.scheme.lowercaseString isEqual:@"http"]) url.scheme = @"https";
+                    if ([url.scheme.lowercaseString isEqual:@"https"] && url.host.length && url.URL)
+                        self.authData[@"profilePicURL"] = url.URL.absoluteString;
+                } else if ([setting[@"id"] isEqual:@"Gamertag"]) {
+                    self.authData[@"xboxGamertag"] = value;
+                }
             }
         }
         callback(nil, YES);
@@ -264,7 +268,17 @@ static NSError *AmeStepError(NSString *stepName, NSString *hint, NSInteger code,
         } else {
             self.authData[@"profileId"] = uuid ?: @"";
         }
-        self.authData[@"profilePicURL"] = [NSString stringWithFormat:@"https://api.rms.net.cn/head/%@", self.authData[@"username"]];
+        [self.authData removeObjectForKey:@"activeSkinURL"];
+        NSArray *skins = response[@"skins"];
+        if ([skins isKindOfClass:NSArray.class]) {
+            for (NSDictionary *skin in skins) {
+                if ([skin isKindOfClass:NSDictionary.class] && [skin[@"state"] isEqual:@"ACTIVE"] &&
+                    [skin[@"url"] isKindOfClass:NSString.class]) {
+                    self.authData[@"activeSkinURL"] = skin[@"url"];
+                    break;
+                }
+            }
+        }
         self.authData[@"username"] = response[@"name"];
         // 微软账户用 xuid 作为 accountId（全局唯一且稳定），使同名账户可共存
         // ★ [ACCT-DUP-MS] xuid 缺失时不写死 accountId（交给 super saveChanges 按兜底身份键收敛），

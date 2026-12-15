@@ -32,7 +32,9 @@ typedef NS_ENUM(NSInteger, ModDependencyKind) {
 };
 
 /// 一条待安装的依赖（来自 Modrinth 或 CurseForge）
+@class ModVersion;
 @interface ModDependencyItem : NSObject
+@property(nonatomic, strong, nullable) ModVersion *resolvedVersion;
 
 @property(nonatomic, assign) NSInteger apiSource;         /* 1=Modrinth 2=CurseForge */
 @property(nonatomic, copy, nullable) NSString *projectId; /* 项目 id（用于查版本） */

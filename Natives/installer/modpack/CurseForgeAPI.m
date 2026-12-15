@@ -71,7 +71,7 @@ static NSString *CFACompiledAPIKey(void) {
 // ★ [MODSRC-LIST] 无 key 时把镜像候选提到最前（官方无 key 恒 403，避免无谓的首跳 403）
 - (NSArray<NSString *> *)cfaKeylessOrderedCandidates:(NSArray<NSString *> *)candidates;
 - (NSDictionary *)headersForURL:(NSURL *)url;
-- (void)cfaFetchFilePages:(NSString *)modID candidates:(NSArray<NSString *> *)candidates sourceIndex:(NSUInteger)sourceIndex offset:(int)offset files:(NSMutableArray *)files seenIDs:(NSMutableSet *)seenIDs completion:(void (^)(NSArray *, NSError *))completion;
+- (void)cfaFetchFilePages:(NSString *)modID candidates:(NSArray<NSString *> *)candidates sourceIndex:(NSUInteger)sourceIndex offset:(int)offset files:(NSMutableArray *)files seenIDs:(NSMutableSet *)seenIDs singlePage:(BOOL)singlePage completion:(void (^)(NSArray *, int, NSError *))completion;
 - (void)cfaFetchAllFiles:(NSString *)modID completion:(void (^)(NSArray *, NSError *))completion;
 @end
 
@@ -489,6 +489,7 @@ static int CFAFileNextOffset(NSDictionary *json, int offset, NSUInteger count) {
         @"id": [project[@"id"] description] ?: @"",
         @"title": [title isKindOfClass:NSString.class] ? title : @"",
         @"description": [description isKindOfClass:NSString.class] ? description : @"",
+        @"downloads": [project[@"downloadCount"] respondsToSelector:@selector(longLongValue)] ? @([project[@"downloadCount"] longLongValue]) : @0,
         @"imageUrl": [self imageURLForProject:project]
     }.mutableCopy;
 }
@@ -1047,20 +1048,43 @@ static int CFAFileNextOffset(NSDictionary *json, int offset, NSUInteger count) {
 #pragma mark - File pagination shared by client versions and server packs
 
 - (void)cfaFetchAllFiles:(NSString *)modID completion:(void (^)(NSArray *, NSError *))completion {
+    [self fetchFiles:modID offset:0 singlePage:NO completion:^(NSArray *files, int next, NSError *error) {
+        if (completion) completion(files, error);
+    }];
+}
+
+- (void)fetchVersionPageForProject:(NSString *)projectID offset:(int)offset
+                       completion:(void (^)(NSArray<ModVersion *> *, int, NSError *))completion {
+    [self fetchFiles:projectID offset:offset singlePage:YES completion:^(NSArray *files, int next, NSError *error) {
+        NSMutableArray *versions = [NSMutableArray array];
+        for (NSDictionary *file in files) {
+            ModVersion *version = [[ModVersion alloc] initWithDictionary:[self cfFileByResolvingNullDownloadURL:file]];
+            if (version) [versions addObject:version];
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{ completion(versions, next, error); });
+    }];
+}
+
+- (void)fetchFiles:(NSString *)modID offset:(int)offset singlePage:(BOOL)singlePage
+        completion:(void (^)(NSArray *, int, NSError *))completion {
+    if (!modID.length || offset < 0 || offset >= PLCF_MAX_RESULTS) {
+        completion(nil, 0, [NSError errorWithDomain:@"CurseForgeAPI" code:1 userInfo:@{NSLocalizedDescriptionKey:@"Invalid project or page"}]);
+        return;
+    }
     NSArray<NSString *> *candidates = [PLMirrorCenter curseForgeAPIBaseURLCandidates];
     if ([self apiKey].length == 0) candidates = [self cfaKeylessOrderedCandidates:candidates];
     if (candidates.count == 0) {
-        if (completion) completion(nil, [self missingAPIKeyError]);
+        if (completion) completion(nil, 0, [self missingAPIKeyError]);
         return;
     }
-    [self cfaFetchFilePages:modID candidates:candidates sourceIndex:0 offset:0
-                     files:[NSMutableArray array] seenIDs:[NSMutableSet set] completion:completion];
+    [self cfaFetchFilePages:modID candidates:candidates sourceIndex:0 offset:offset
+                     files:[NSMutableArray array] seenIDs:[NSMutableSet set] singlePage:singlePage completion:completion];
 }
 
 - (void)cfaFetchFilePages:(NSString *)modID candidates:(NSArray<NSString *> *)candidates
              sourceIndex:(NSUInteger)sourceIndex offset:(int)offset
                    files:(NSMutableArray *)files seenIDs:(NSMutableSet *)seenIDs
-              completion:(void (^)(NSArray *, NSError *))completion {
+              singlePage:(BOOL)singlePage completion:(void (^)(NSArray *, int, NSError *))completion {
     NSString *base = candidates[sourceIndex];
     NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"%@/mods/%@/files?pageSize=%d&index=%d",
         base, PLDownloadEncodeQuery(modID), MIN(PLCF_PAGE_SIZE, PLCF_MAX_RESULTS - offset), offset]];
@@ -1068,9 +1092,9 @@ static int CFAFileNextOffset(NSDictionary *json, int offset, NSUInteger count) {
     void (^fail)(NSError *) = ^(NSError *error) {
         NSLog(@"[CurseForgeAPI] file page source=%@ offset=%d failed: %@", base, offset, error.localizedDescription);
         if (sourceIndex + 1 < candidates.count) {
-            [self cfaFetchFilePages:modID candidates:candidates sourceIndex:sourceIndex + 1 offset:0
-                             files:[NSMutableArray array] seenIDs:[NSMutableSet set] completion:completion];
-        } else if (completion) completion(nil, error);
+            [self cfaFetchFilePages:modID candidates:candidates sourceIndex:sourceIndex + 1 offset:(singlePage ? offset : 0)
+                             files:[NSMutableArray array] seenIDs:[NSMutableSet set] singlePage:singlePage completion:completion];
+        } else if (completion) completion(nil, 0, error);
     };
     if (!url) {
         fail([NSError errorWithDomain:@"CurseForgeAPI" code:9002 userInfo:@{NSLocalizedDescriptionKey: @"Invalid CurseForge file URL"}]);
@@ -1079,8 +1103,8 @@ static int CFAFileNextOffset(NSDictionary *json, int offset, NSUInteger count) {
     NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
     NSDictionary *headers = [self headersForURL:url];
     for (NSString *key in headers) [request setValue:headers[key] forHTTPHeaderField:key];
-    request.timeoutInterval = 20.0;
-    [[self.session dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+    request.timeoutInterval = 10.0;
+    [[PLCatalogSession() dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
         NSInteger status = [response isKindOfClass:NSHTTPURLResponse.class] ? ((NSHTTPURLResponse *)response).statusCode : 0;
         if (error || status < 200 || status >= 300) {
             fail(error ?: [NSError errorWithDomain:@"CurseForgeAPI" code:status
@@ -1105,11 +1129,11 @@ static int CFAFileNextOffset(NSDictionary *json, int offset, NSUInteger count) {
             return;
         }
         [files addObjectsFromArray:page];
-        if (next == 0) {
-            if (completion) completion([files copy], nil);
+        if (singlePage || next == 0) {
+            if (completion) completion([files copy], next, nil);
         } else {
             [self cfaFetchFilePages:modID candidates:candidates sourceIndex:sourceIndex offset:next
-                             files:files seenIDs:seenIDs completion:completion];
+                             files:files seenIDs:seenIDs singlePage:NO completion:completion];
         }
     }] resume];
 }

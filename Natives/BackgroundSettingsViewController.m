@@ -82,6 +82,20 @@
     }
 }
 
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    UIView *header = self.tableView.tableHeaderView;
+    CGSize size = self.tableView.bounds.size;
+    if (!header || size.width <= 0 || size.height <= 0) return;
+    CGFloat height = MIN(200, MAX(96, floor(size.height * 0.30)));
+    if (CGRectGetHeight(header.frame) != height) {
+        CGRect frame = header.frame;
+        frame.size.height = height;
+        header.frame = frame;
+        self.tableView.tableHeaderView = header;
+    }
+}
+
 - (void)setupPreviewHeader {
     UIView *headerView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, self.view.bounds.size.width, 200)];
     
@@ -99,7 +113,7 @@
     self.previewImageView.layer.cornerRadius = 12;
     self.previewImageView.layer.cornerCurve = kCACornerCurveContinuous;   // ★ [CORNER-FIX] 连续圆角(与系统卡片一致)
     self.previewImageView.backgroundColor = [UIColor tertiarySystemBackgroundColor];
-    self.previewImageView.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    self.previewImageView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     
     // Add placeholder label
     UILabel *placeholderLabel = [[UILabel alloc] init];
@@ -107,6 +121,7 @@
     placeholderLabel.textColor = [UIColor secondaryLabelColor];
     placeholderLabel.font = [UIFont systemFontOfSize:16];
     placeholderLabel.textAlignment = NSTextAlignmentCenter;
+    placeholderLabel.numberOfLines = 0;
     placeholderLabel.tag = 100;
     placeholderLabel.frame = self.previewImageView.bounds;
     placeholderLabel.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
@@ -312,13 +327,15 @@
                 seg.tag = 420;   // ★ [GLASS-STYLE]
                 [seg addTarget:self action:@selector(glassStyleChanged:) forControlEvents:UIControlEventValueChanged];
                 // ★ 平铺进内容区(受 layoutMarginsGuide 约束)⇒ iPhone 320pt 竖屏 / iPad 1366pt 横屏都不被裁
+                seg.apportionsSegmentWidthsByContent = YES;
                 seg.translatesAutoresizingMaskIntoConstraints = NO;
                 [cell.contentView addSubview:seg];
                 UILayoutGuide *ameMarginGuide = cell.contentView.layoutMarginsGuide;
                 [NSLayoutConstraint activateConstraints:@[
                     [seg.leadingAnchor  constraintEqualToAnchor:ameMarginGuide.leadingAnchor],
                     [seg.trailingAnchor constraintEqualToAnchor:ameMarginGuide.trailingAnchor],
-                    [seg.centerYAnchor  constraintEqualToAnchor:cell.contentView.centerYAnchor],
+                    [seg.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor constant:6],
+                    [seg.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor constant:-6],
                     [seg.heightAnchor    constraintGreaterThanOrEqualToConstant:44.0],
                 ]];
                 cell.accessoryView = nil;
@@ -332,7 +349,7 @@
                 [seg setTitle:localize(@"preference.style.auto", nil)   forSegmentAtIndex:AMEGlassStyleAuto];
                 [seg setTitle:localize(@"preference.style.native", nil) forSegmentAtIndex:AMEGlassStyleNative];
                 [seg setTitle:localize(@"preference.style.liquid", nil) forSegmentAtIndex:AMEGlassStyleLiquid];
-                seg.selectedSegmentIndex = (NSInteger)AMEGlassStyleConfigured();
+                seg.selectedSegmentIndex = (AMEGlassStyleConfigured() == AMEGlassStyleLiquid && !AMEGlassStyleSystemSupportsLiquid()) ? AMEGlassStyleNative : AMEGlassStyleConfigured();
                 // ★ iOS < 26(或系统拿不到 UIGlassEffect):「液态玻璃」置灰不可选
                 [seg setEnabled:AMEGlassStyleSystemSupportsLiquid() forSegmentAtIndex:AMEGlassStyleLiquid];
             }
@@ -355,7 +372,7 @@
             cell.textLabel.text = self.sections[indexPath.section][indexPath.row];
             cell.imageView.image = [UIImage systemImageNamed:@"sparkles"];
             // ★ [GLASS-LIQUID] 开关 = 「自绘高光」是否叠加(默认关)。只有系统支持液态玻璃(iOS≥26)才可开。
-            BOOL ameLiquidOK = AMEGlassStyleSystemSupportsLiquid();
+            BOOL ameLiquidOK = AMEGlassStyleUsesLiquidGlass();
             UISwitch *sw = (UISwitch *)cell.accessoryView;
             if ([sw isKindOfClass:[UISwitch class]]) {
                 sw.on = AMEGlassStyleHandDrawnOverlayEnabled();   // 回读真实开关(不再混入 glassRimEnabled)
@@ -397,7 +414,7 @@
         cell.imageView.image = [UIImage systemImageNamed:@"slider.horizontal.3"];
 
         BOOL ameHandOn = AMEGlassStyleHandDrawnOverlayEnabled();
-        BOOL ameSliderEnabled = AMEGlassStyleSystemSupportsLiquid() && ameHandOn;
+        BOOL ameSliderEnabled = AMEGlassStyleUsesLiquidGlass() && ameHandOn;
         UISlider *slider = [cell.contentView viewWithTag:410];
         if ([slider isKindOfClass:[UISlider class]]) {
             slider.value = manager.glassRimStrength;      // 回读当前值(已夹紧)
@@ -463,7 +480,7 @@
         [ameFooter appendString:AMEGlassStyleSystemSupportsLiquid()
                                  ? localize(@"preference.style.footer.supported", nil)
                                  : localize(@"preference.style.footer.unsupported", nil)];
-        if (!AMEGlassStyleSystemSupportsLiquid()) {
+        if (!AMEGlassStyleUsesLiquidGlass()) {
             // iOS < 26:系统没有液态玻璃 ⇒ 自绘开关/强度不可用
             [ameFooter appendFormat:@"\n%@", localize(@"preference.style.footer.native", nil)];
         } else if (AMEGlassStyleHandDrawnOverlayEnabled()) {
@@ -533,8 +550,7 @@
     // row2 滑块的可用态 + 本 section 页脚说明都要跟着开关变。
     // ★ 延后一个 runloop:本方法由本 section 内的 UISwitch 触发,触摸派发中同步 reload 会换掉该控件。
     dispatch_async(dispatch_get_main_queue(), ^{
-        [self.tableView reloadSections:[NSIndexSet indexSetWithIndex:4]
-                      withRowAnimation:UITableViewRowAnimationNone];
+        [self.tableView reloadData];
     });
 }
 
@@ -548,6 +564,7 @@
     if (picked == AMEGlassStyleLiquid && !AMEGlassStyleSystemSupportsLiquid()) {
         picked = AMEGlassStyleNative;   // ★ iOS<26 强制原生
     }
+    if (picked == AMEGlassStyleLiquid) [BackgroundManager sharedManager].uiEffect = BackgroundUIEffectBlur;
     AMEGlassStyleSetConfigured(picked);
     seg.selectedSegmentIndex = (NSInteger)AMEGlassStyleConfigured();
 
@@ -555,8 +572,7 @@
     // ★ 延后一个 runloop:本方法是由【本 section 内】的分段控件自己触发的,
     //   在触摸派发过程中同步 reload 会把这个控件连同 cell 一起换掉(偶发丢高亮/手势被打断)。
     dispatch_async(dispatch_get_main_queue(), ^{
-        [self.tableView reloadSections:[NSIndexSet indexSetWithIndex:4]
-                      withRowAnimation:UITableViewRowAnimationNone];
+        [self.tableView reloadData];
     });
 }
 

@@ -590,8 +590,8 @@ static NSArray<NSString *> *PALParseForgeMetaXML(NSData *data, NSString *gameVer
         [self.tableView.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor],
         [self.tableView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
 
-        [self.loadingIndicator.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
-        [self.loadingIndicator.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor],
+        [self.loadingIndicator.centerXAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.centerXAnchor],
+        [self.loadingIndicator.centerYAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.centerYAnchor],
 
         [self.emptyLabel.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
         [self.emptyLabel.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor],

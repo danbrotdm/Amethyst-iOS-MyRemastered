@@ -169,6 +169,11 @@ static const CGFloat kSectionInset = 16.0;
     self.secondaryActionButton.layer.masksToBounds = YES;
     [self.secondaryActionButton addTarget:self action:@selector(secondaryActionTapped) forControlEvents:UIControlEventTouchUpInside];
     [self.contentView addSubview:self.secondaryActionButton];
+    for (UILabel *label in @[self.primaryActionButton.titleLabel, self.secondaryActionButton.titleLabel,
+                              self.typeTagLabel, self.sourceTagButton.titleLabel, self.speedLabel]) {
+        label.adjustsFontSizeToFitWidth = YES;
+        label.minimumScaleFactor = 0.8;
+    }
 
     [NSLayoutConstraint activateConstraints:@[
         [self.iconImageView.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:12],
@@ -221,6 +226,7 @@ static const CGFloat kSectionInset = 16.0;
         [self.secondaryActionButton.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-10],
         [self.secondaryActionButton.topAnchor constraintEqualToAnchor:self.progressView.bottomAnchor constant:8],
 
+        [self.primaryActionButton.leadingAnchor constraintGreaterThanOrEqualToAnchor:self.contentView.leadingAnchor constant:12],
         [self.primaryActionButton.trailingAnchor constraintEqualToAnchor:self.secondaryActionButton.leadingAnchor constant:-8],
         [self.primaryActionButton.centerYAnchor constraintEqualToAnchor:self.secondaryActionButton.centerYAnchor],
         [self.primaryActionButton.heightAnchor constraintEqualToAnchor:self.secondaryActionButton.heightAnchor]
@@ -282,7 +288,7 @@ static const CGFloat kSectionInset = 16.0;
 - (void)configureWithTask:(DownloadTaskItem *)task {
     self.currentTask = task;
     self.nameLabel.text = task.displayName.length > 0 ? task.displayName : task.resourceName;
-    self.typeTagLabel.text = [self displayNameForResourceType:task.resourceType];
+    self.typeTagLabel.text = [NSString stringWithFormat:@" %@ ", [self displayNameForResourceType:task.resourceType]];
     [self.typeTagLabel sizeToFit];
     [self configureSourceTagWithSource:task.downloadSource];
 
@@ -637,6 +643,9 @@ static const CGFloat kSectionInset = 16.0;
 @property (nonatomic, strong) UISegmentedControl *stateSegmentedControl;
 @property (nonatomic, strong) UIScrollView *typeScrollView;
 @property (nonatomic, strong) UIStackView *typeStackView;
+@property (nonatomic, copy) NSDictionary *displayedCounts;
+@property (nonatomic, copy) NSString *displayedType;
+@property (nonatomic) CGFloat lastTaskWidth;
 @property (nonatomic, strong) UICollectionView *collectionView;
 @property (nonatomic, strong) UIView *emptyStateView;
 
@@ -721,6 +730,7 @@ static const CGFloat kSectionInset = 16.0;
     self.headerView = [[UIView alloc] init];
     self.headerView.translatesAutoresizingMaskIntoConstraints = NO;
     self.headerView.backgroundColor = [UIColor secondarySystemBackgroundColor];
+    self.headerView.clipsToBounds = YES;
     self.headerView.layer.cornerRadius = kCardCornerRadius;
     self.headerView.layer.cornerCurve = kCACornerCurveContinuous;   // ★ [CORNER-FIX] 连续圆角(与系统卡片一致)
     [self.view addSubview:self.headerView];
@@ -728,6 +738,8 @@ static const CGFloat kSectionInset = 16.0;
     self.titleLabel = [[UILabel alloc] init];
     self.titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
     self.titleLabel.font = [UIFont boldSystemFontOfSize:22];
+    self.titleLabel.adjustsFontSizeToFitWidth = YES;
+    self.titleLabel.minimumScaleFactor = 0.75;
     self.titleLabel.textColor = [UIColor labelColor];
     self.titleLabel.text = localize(@"i18n_str_136", nil);
     [self.headerView addSubview:self.titleLabel];
@@ -822,7 +834,7 @@ static const CGFloat kSectionInset = 16.0;
     layout.scrollDirection = UICollectionViewScrollDirectionVertical;
     layout.minimumLineSpacing = kCardSpacing;
     layout.minimumInteritemSpacing = kCardSpacing;
-    layout.sectionInset = UIEdgeInsetsMake(kSectionInset, kSectionInset, kSectionInset, kSectionInset);
+    layout.sectionInset = UIEdgeInsetsMake(8, kSectionInset, 12, kSectionInset);
 
     self.collectionView = [[UICollectionView alloc] initWithFrame:CGRectZero collectionViewLayout:layout];
     self.collectionView.translatesAutoresizingMaskIntoConstraints = NO;
@@ -830,6 +842,8 @@ static const CGFloat kSectionInset = 16.0;
     self.collectionView.dataSource = self;
     self.collectionView.delegate = self;
     self.collectionView.alwaysBounceVertical = YES;
+    // The collection is already pinned inside the safe area.
+    self.collectionView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
     [self.collectionView registerClass:[DownloadTaskCell class] forCellWithReuseIdentifier:kTaskCellReuseIdentifier];
     [self.collectionView registerClass:[DownloadTaskEmptyCell class] forCellWithReuseIdentifier:kEmptyStateReuseIdentifier];
     [self.view addSubview:self.collectionView];
@@ -859,7 +873,7 @@ static const CGFloat kSectionInset = 16.0;
     iconView.translatesAutoresizingMaskIntoConstraints = NO;
     iconView.tintColor = [UIColor tertiaryLabelColor];
     iconView.contentMode = UIViewContentModeScaleAspectFit;
-    [self.emptyStateView addSubview:iconView];
+
 
     UILabel *label = [[UILabel alloc] init];
     label.translatesAutoresizingMaskIntoConstraints = NO;
@@ -867,7 +881,15 @@ static const CGFloat kSectionInset = 16.0;
     label.textColor = [UIColor secondaryLabelColor];
     label.textAlignment = NSTextAlignmentCenter;
     label.text = localize(@"i18n_str_139", nil);
-    [self.emptyStateView addSubview:label];
+    label.numberOfLines = 0;
+    UIStackView *message = [[UIStackView alloc] initWithArrangedSubviews:@[iconView, label]];
+    message.translatesAutoresizingMaskIntoConstraints = NO;
+    message.axis = UILayoutConstraintAxisVertical;
+    message.alignment = UIStackViewAlignmentCenter;
+    message.spacing = 10;
+    [self.emptyStateView addSubview:message];
+    NSLayoutConstraint *preferredSize = [iconView.heightAnchor constraintEqualToConstant:64];
+    preferredSize.priority = UILayoutPriorityDefaultLow;
 
     [NSLayoutConstraint activateConstraints:@[
         [self.emptyStateView.topAnchor constraintEqualToAnchor:self.collectionView.topAnchor],
@@ -875,14 +897,12 @@ static const CGFloat kSectionInset = 16.0;
         [self.emptyStateView.trailingAnchor constraintEqualToAnchor:self.collectionView.trailingAnchor],
         [self.emptyStateView.bottomAnchor constraintEqualToAnchor:self.collectionView.bottomAnchor],
 
-        [iconView.centerXAnchor constraintEqualToAnchor:self.emptyStateView.centerXAnchor],
-        [iconView.centerYAnchor constraintEqualToAnchor:self.emptyStateView.centerYAnchor constant:-30],
-        [iconView.widthAnchor constraintEqualToConstant:64],
-        [iconView.heightAnchor constraintEqualToConstant:64],
-
-        [label.topAnchor constraintEqualToAnchor:iconView.bottomAnchor constant:16],
-        [label.leadingAnchor constraintEqualToAnchor:self.emptyStateView.leadingAnchor constant:32],
-        [label.trailingAnchor constraintEqualToAnchor:self.emptyStateView.trailingAnchor constant:-32]
+        [message.centerYAnchor constraintEqualToAnchor:self.emptyStateView.centerYAnchor],
+        [message.leadingAnchor constraintEqualToAnchor:self.emptyStateView.leadingAnchor constant:16],
+        [message.trailingAnchor constraintEqualToAnchor:self.emptyStateView.trailingAnchor constant:-16],
+        [message.heightAnchor constraintLessThanOrEqualToAnchor:self.emptyStateView.heightAnchor],
+        [iconView.widthAnchor constraintEqualToAnchor:iconView.heightAnchor],
+        preferredSize
     ]];
 }
 
@@ -901,9 +921,18 @@ static const CGFloat kSectionInset = 16.0;
 #pragma mark - Data
 
 - (void)reloadData {
+    NSArray *previous = self.filteredTasks;
     [self applyFilters];
     [self refreshTypeFilterButtons];
-    [self.collectionView reloadData];
+    if (previous.count && [previous isEqualToArray:self.filteredTasks]) {
+        for (NSIndexPath *path in self.collectionView.indexPathsForVisibleItems) {
+            DownloadTaskCell *cell = (id)[self.collectionView cellForItemAtIndexPath:path];
+            if ([cell isKindOfClass:DownloadTaskCell.class] && path.item < self.filteredTasks.count)
+                [cell configureWithTask:self.filteredTasks[path.item]];
+        }
+    } else {
+        [self.collectionView reloadData];
+    }
     [self updateEmptyState];
 }
 
@@ -950,13 +979,17 @@ static const CGFloat kSectionInset = 16.0;
 }
 
 - (void)refreshTypeFilterButtons {
+    if (self.displayedCounts && [self.displayedCounts isEqualToDictionary:self.typeCounts] &&
+        [(self.displayedType ?: @"") isEqualToString:(self.filterType ?: @"")]) return;
+    self.displayedCounts = self.typeCounts;
+    self.displayedType = self.filterType;
     NSArray *existing = [self.typeStackView.arrangedSubviews copy];
     for (UIView *view in existing) {
         [view removeFromSuperview];
     }
 
     UIButton *allButton = [self createTypeFilterButtonWithTitle:localize(@"resman.mods.filter.all", nil)
-                                                          count:@(self.filteredTasks.count)
+                                                          count:[self.typeCounts.allValues valueForKeyPath:@"@sum.self"] ?: @0
                                                         selected:(self.filterType == nil)];
     [allButton addTarget:self action:@selector(typeButtonTapped:) forControlEvents:UIControlEventTouchUpInside];
     allButton.tag = -1;
@@ -966,6 +999,7 @@ static const CGFloat kSectionInset = 16.0;
         NSString *type = self.resourceTypes[i];
         NSString *title = self.typeDisplayNames[type] ?: type;
         NSNumber *count = self.typeCounts[type] ?: @0;
+        if (!count.integerValue && ![type isEqualToString:self.filterType]) continue;
         UIButton *button = [self createTypeFilterButtonWithTitle:title
                                                            count:count
                                                         selected:[type isEqualToString:self.filterType]];
@@ -983,6 +1017,7 @@ static const CGFloat kSectionInset = 16.0;
     [button setTitle:fullTitle forState:UIControlStateNormal];
     button.titleLabel.font = [UIFont systemFontOfSize:13 weight:selected ? UIFontWeightSemibold : UIFontWeightRegular];
     [button setTitleColor:selected ? [UIColor whiteColor] : [UIColor labelColor] forState:UIControlStateNormal];
+    if (selected) button.accessibilityTraits |= UIAccessibilityTraitSelected;
     button.backgroundColor = selected ? [UIColor systemBlueColor] : [UIColor secondarySystemBackgroundColor];
     button.layer.cornerRadius = 8.0;
     button.layer.cornerCurve = kCACornerCurveContinuous;   // ★ [CORNER-FIX] 连续圆角(与系统卡片一致)
@@ -1035,6 +1070,18 @@ static const CGFloat kSectionInset = 16.0;
             break;
     }
     [self reloadData];
+    [self revealSelectedFilter];
+}
+
+- (void)revealSelectedFilter {
+    [self.view layoutIfNeeded];
+    for (UIButton *button in self.typeStackView.arrangedSubviews) {
+        if (!(button.accessibilityTraits & UIAccessibilityTraitSelected)) continue;
+        CGRect rect = [button convertRect:button.bounds toView:self.typeScrollView];
+        [self.typeScrollView scrollRectToVisible:CGRectInset(rect, -6, 0) animated:YES];
+        break;
+    }
+    [self.collectionView setContentOffset:CGPointZero animated:NO];
 }
 
 - (void)typeButtonTapped:(UIButton *)sender {
@@ -1044,6 +1091,7 @@ static const CGFloat kSectionInset = 16.0;
         self.filterType = self.resourceTypes[(NSUInteger)sender.tag];
     }
     [self reloadData];
+    [self revealSelectedFilter];
 }
 
 - (void)handleLongPress:(UILongPressGestureRecognizer *)gesture {
@@ -1208,7 +1256,17 @@ static const CGFloat kSectionInset = 16.0;
 
     CGFloat width = collectionView.bounds.size.width - kSectionInset * 2;
     // 阶段信息行（约 20pt：16 高 + 间距）计入卡片高度
-    return CGSizeMake(width, 172);
+    if (width >= 720 + kCardSpacing) width = floor((width - kCardSpacing) / 2);
+    return CGSizeMake(MAX(1, width), 172);
+}
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    CGFloat width = CGRectGetWidth(self.collectionView.bounds);
+    if (self.lastTaskWidth != width) {
+        self.lastTaskWidth = width;
+        [self.collectionView.collectionViewLayout invalidateLayout];
+    }
 }
 
 - (void)viewWillTransitionToSize:(CGSize)size withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator {

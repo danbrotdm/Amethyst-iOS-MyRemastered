@@ -47,6 +47,8 @@ static NSArray<NSDictionary *> *SortOptionItems(void) {
 }
 
 @interface ShaderVersionViewController () <UITableViewDataSource, UITableViewDelegate>
+@property (nonatomic) int nextFileOffset;
+@property (nonatomic) BOOL fetchingFiles;
 
 // 主表格视图（展示版本列表）
 @property (nonatomic, strong) UITableView *tableView;
@@ -501,28 +503,10 @@ static NSArray<NSDictionary *> *SortOptionItems(void) {
 
 /// 下载源 chip 点击：切换 Modrinth / CurseForge，并重新拉取版本列表
 - (void)sourceChipTapped:(UIButton *)sender {
-    NSInteger newSource = sender.tag;
-    if (newSource == self.selectedSource) return; // 未切换则忽略
-
-    // ★ [MODPACK-FIX] CurseForge 源：无 key 也可用（无 key 时 baseURL 强制落 MCIM 镜像，
-    // 实测 200），门控改用 isSourceAvailable——key 仅官方直连需要。
-    if (newSource == kSourceCurseForge && ![CurseForgeAPI isSourceAvailable]) {
-        [self showSourceAlertWithTitle:localize(@"i18n_str_465", nil)
-                                message:localize(@"i18n_str_466", nil)];
-        return;
-    }
-
-    self.selectedSource = newSource;
-    // 更新 chips 选中样式
-    for (UIButton *chip in self.sourceChipStack.arrangedSubviews) {
-        if (![chip isKindOfClass:[UIButton class]]) continue;
-        [self applyChipStyle:chip selected:(chip.tag == self.selectedSource)];
-    }
-    // 清空已有数据，重新拉取
-    self.allVersions = nil;
-    self.filteredVersions = nil;
-    [self.tableView reloadData];
-    [self fetchVersionsFromCurrentSource];
+    if (sender.tag == self.selectedSource) return;
+    // IDs belong to a single provider. Switch the catalog, never reuse an ID.
+    if ([self.delegate respondsToSelector:@selector(versionPickerRequestedSource:)])
+        [self.delegate versionPickerRequestedSource:sender.tag];
 }
 
 /// 游戏版本 chip 点击：切换选中版本，重新筛选
@@ -603,8 +587,8 @@ static NSArray<NSDictionary *> *SortOptionItems(void) {
     [self.view addSubview:self.activityIndicator];
 
     [NSLayoutConstraint activateConstraints:@[
-        [self.activityIndicator.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
-        [self.activityIndicator.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor],
+        [self.activityIndicator.centerXAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.centerXAnchor],
+        [self.activityIndicator.centerYAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.centerYAnchor],
     ]];
 }
 
@@ -614,24 +598,59 @@ static NSArray<NSDictionary *> *SortOptionItems(void) {
 /// Modrinth 源 → ModrinthAPI.getVersionsForShaderWithID
 /// CurseForge 源 → CurseForgeAPI.getVersionsForModWithID（CurseForge 无独立 shader 方法，
 ///                 复用 mod 版本接口；ModVersion 与 ShaderVersion 接口完全一致，可安全转换）
+- (void)loadFilePage {
+    if (self.fetchingFiles) return;
+    self.fetchingFiles = YES;
+    self.navigationItem.rightBarButtonItem.enabled = NO;
+    [self.activityIndicator startAnimating];
+    __weak typeof(self) weakSelf = self;
+    [[CurseForgeAPI sharedInstance] fetchVersionPageForProject:self.shaderItem.onlineID offset:self.nextFileOffset
+        completion:^(NSArray<ModVersion *> *versions, int next, NSError *error) {
+        __strong typeof(weakSelf) owner = weakSelf;
+        if (!owner) return;
+        owner.fetchingFiles = NO;
+        [owner.activityIndicator stopAnimating];
+        if (error) {
+            owner.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemRefresh target:owner action:@selector(loadFilePage)];
+            if (owner.view.window) {
+                UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"CurseForge" message:error.localizedDescription preferredStyle:UIAlertControllerStyleAlert];
+                [alert addAction:[UIAlertAction actionWithTitle:localize(@"i18n_str_44", nil) style:UIAlertActionStyleDefault handler:nil]];
+                [owner presentViewController:alert animated:YES completion:nil];
+            }
+            return;
+        }
+        owner.nextFileOffset = next;
+        owner.navigationItem.rightBarButtonItem = next ? [[UIBarButtonItem alloc] initWithTitle:NSLocalizedString(@"Load more", nil) style:UIBarButtonItemStylePlain target:owner action:@selector(loadFilePage)] : nil;
+        if (!versions.count && !owner.allVersions.count) {
+            owner.allVersions = @[];
+            [owner processFilters];
+            [owner applyFiltersAndSort];
+            return;
+        }
+        if (!owner.allVersions.count) {
+            [owner handleVersionsResponse:(NSArray<ShaderVersion *> *)versions error:nil];
+            return;
+        }
+        NSString *game = owner.selectedGameVersion;
+        NSString *loader = owner.selectedLoader;
+        owner.allVersions = [owner.allVersions arrayByAddingObjectsFromArray:(NSArray<ShaderVersion *> *)versions];
+        [owner processFilters];
+        owner.selectedGameVersion = game;
+        [owner rebuildVersionChips];
+        owner.selectedLoader = loader;
+        [owner rebuildLoaderChips];
+        [owner applyFiltersAndSort];
+    }];
+}
+
 - (void)fetchVersionsFromCurrentSource {
     [self.activityIndicator startAnimating];
 
     if (self.selectedSource == kSourceCurseForge) {
-        // ===== CurseForge 源 =====
-        // CurseForgeAPI 没有专门的 shader 版本接口，复用 getVersionsForModWithID:。
-        // 该方法返回 ModVersion 数组，但 ModVersion 与 ShaderVersion 的属性完全一致
-        // （name/versionNumber/datePublished/gameVersions/loaders/primaryFile/versionType
-        //   /apiSource/fileSize/fileId/projectId），利用 Objective-C 动态消息派发，
-        //   ShaderVersionTableViewCell.configureWithVersion: 调用的所有 selector 在 ModVersion
-        //   上均有实现，运行时可安全工作。
-        [[CurseForgeAPI sharedInstance] getVersionsForModWithID:self.shaderItem.onlineID
-                                                     completion:^(NSArray<ModVersion *> * _Nullable versions, NSError * _Nullable error) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                [self handleVersionsResponse:(NSArray<ShaderVersion *> *)versions error:error];
-            });
-        }];
-    } else {
+        [self loadFilePage];
+        return;
+    }
+    {
         // ===== Modrinth 源（默认）=====
         [[ModrinthAPI sharedInstance] getVersionsForShaderWithID:self.shaderItem.onlineID
                                                       completion:^(NSArray<ShaderVersion *> * _Nullable versions, NSError * _Nullable error) {
@@ -687,7 +706,7 @@ static NSArray<NSDictionary *> *SortOptionItems(void) {
     // 在可选列表中，则自动选中匹配项（让用户无需手动筛选）
     // 补齐与 ModVersionViewController 不对称的 preferred 自动选中逻辑（阶段3统一）
     self.selectedGameVersion = self.availableGameVersions.firstObject ?: localize(@"resman.mods.filter.all", nil);
-    self.selectedLoader = self.availableLoaders.firstObject ?: localize(@"resman.mods.filter.all", nil);
+    self.selectedLoader = localize(@"resman.mods.filter.all", nil);
 
     // 自动选中 preferred 版本（大小写不敏感比较）
     if (self.preferredGameVersion.length > 0) {
@@ -759,6 +778,17 @@ static NSArray<NSDictionary *> *SortOptionItems(void) {
     }
 
     self.filteredVersions = sorted;
+    if (!sorted.count) {
+        UILabel *empty = [[UILabel alloc] initWithFrame:CGRectMake(0, 0, CGRectGetWidth(self.tableView.bounds), 64)];
+        empty.textAlignment = NSTextAlignmentCenter;
+        empty.numberOfLines = 2;
+        empty.font = [UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
+        empty.textColor = UIColor.secondaryLabelColor;
+        empty.text = self.nextFileOffset ? NSLocalizedString(@"No matches on this page. Tap Load more for older files.", nil) : localize(@"resman.download.filter_empty", nil);
+        self.tableView.tableFooterView = empty;
+    } else {
+        self.tableView.tableFooterView = nil;
+    }
 
     [self.tableView reloadData];
 }
@@ -819,7 +849,7 @@ static NSArray<NSDictionary *> *SortOptionItems(void) {
     if ([self.delegate respondsToSelector:@selector(shaderVersionViewController:didSelectVersion:)]) {
         [self.delegate shaderVersionViewController:self didSelectVersion:selectedVersion];
     }
-    [self.navigationController popViewControllerAnimated:YES];
+    // The delegate owns navigation after validating the file.
 }
 
 @end

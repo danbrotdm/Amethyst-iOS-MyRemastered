@@ -15,6 +15,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 @protocol ShaderVersionViewControllerDelegate <NSObject>
 - (void)shaderVersionViewController:(ShaderVersionViewController *)viewController didSelectVersion:(ShaderVersion *)version;
+@optional
+- (void)versionPickerRequestedSource:(NSInteger)source;
 @end
 
 @interface ShaderVersionViewController : UIViewController

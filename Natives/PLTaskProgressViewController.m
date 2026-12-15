@@ -523,7 +523,9 @@ static __weak PLTaskProgressViewController *PLTaskProgressActiveInstance = nil;
     self.contentStack.distribution = UIStackViewDistributionFill;
     self.contentStack.translatesAutoresizingMaskIntoConstraints = NO;
     self.contentStack.layoutMarginsRelativeArrangement = YES;
-    self.contentStack.layoutMargins = UIEdgeInsetsMake(20, 20, 12, 20);
+    self.scrollView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+    self.contentStack.insetsLayoutMarginsFromSafeArea = NO;
+    self.contentStack.layoutMargins = UIEdgeInsetsMake(12, 16, 12, 16);
     [self.scrollView addSubview:self.contentStack];
 
     [NSLayoutConstraint activateConstraints:@[
@@ -646,6 +648,7 @@ static __weak PLTaskProgressViewController *PLTaskProgressActiveInstance = nil;
     UIView *totalCard = [[UIView alloc] init];
     totalCard.translatesAutoresizingMaskIntoConstraints = NO;
     totalCard.backgroundColor = [UIColor secondarySystemBackgroundColor];
+    totalCard.clipsToBounds = YES;
     totalCard.layer.cornerRadius = 12.0;
     totalCard.layer.cornerCurve = kCACornerCurveContinuous;   // ★ [CORNER-FIX] 连续圆角(与系统卡片一致)
     totalCard.layer.masksToBounds = YES;

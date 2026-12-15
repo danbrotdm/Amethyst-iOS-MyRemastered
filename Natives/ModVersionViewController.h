@@ -9,6 +9,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 @protocol ModVersionViewControllerDelegate <NSObject>
 - (void)modVersionViewController:(ModVersionViewController *)viewController didSelectVersion:(ModVersion *)version;
+@optional
+- (void)versionPickerRequestedSource:(NSInteger)source;
 @end
 
 @interface ModVersionViewController : UIViewController

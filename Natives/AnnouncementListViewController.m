@@ -220,8 +220,8 @@ static const CGFloat kAnnHighPriorityBarWidth = 4.0;
         [self.collectionView.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor],
         [self.collectionView.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor],
 
-        [self.activityIndicator.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
-        [self.activityIndicator.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor],
+        [self.activityIndicator.centerXAnchor constraintEqualToAnchor:self.collectionView.centerXAnchor],
+        [self.activityIndicator.centerYAnchor constraintEqualToAnchor:self.collectionView.centerYAnchor],
 
         [self.errorLabel.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
         [self.errorLabel.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor constant:-20],

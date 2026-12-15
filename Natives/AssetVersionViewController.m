@@ -43,6 +43,8 @@ static NSArray<NSDictionary *> *SortOptionItems(void) {
 }
 
 @interface AssetVersionViewController () <UITableViewDataSource, UITableViewDelegate>
+@property (nonatomic) int nextFileOffset;
+@property (nonatomic) BOOL fetchingFiles;
 
 // 主表格视图（展示版本列表）
 @property (nonatomic, strong) UITableView *tableView;
@@ -494,12 +496,54 @@ static NSArray<NSDictionary *> *SortOptionItems(void) {
     [self.view addSubview:self.activityIndicator];
 
     [NSLayoutConstraint activateConstraints:@[
-        [self.activityIndicator.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
-        [self.activityIndicator.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor],
+        [self.activityIndicator.centerXAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.centerXAnchor],
+        [self.activityIndicator.centerYAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.centerYAnchor],
     ]];
 }
 
 #pragma mark - 数据获取
+
+- (void)loadFilePage {
+    if (self.fetchingFiles) return;
+    self.fetchingFiles = YES;
+    self.navigationItem.rightBarButtonItem.enabled = NO;
+    [self.activityIndicator startAnimating];
+    __weak typeof(self) weakSelf = self;
+    [[CurseForgeAPI sharedInstance] fetchVersionPageForProject:self.projectID offset:self.nextFileOffset
+        completion:^(NSArray<ModVersion *> *versions, int next, NSError *error) {
+        __strong typeof(weakSelf) owner = weakSelf;
+        if (!owner) return;
+        owner.fetchingFiles = NO;
+        [owner.activityIndicator stopAnimating];
+        if (error) {
+            owner.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemRefresh target:owner action:@selector(loadFilePage)];
+            if (owner.view.window) {
+                UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"CurseForge" message:error.localizedDescription preferredStyle:UIAlertControllerStyleAlert];
+                [alert addAction:[UIAlertAction actionWithTitle:localize(@"i18n_str_44", nil) style:UIAlertActionStyleDefault handler:nil]];
+                [owner presentViewController:alert animated:YES completion:nil];
+            }
+            return;
+        }
+        owner.nextFileOffset = next;
+        owner.navigationItem.rightBarButtonItem = next ? [[UIBarButtonItem alloc] initWithTitle:NSLocalizedString(@"Load more", nil) style:UIBarButtonItemStylePlain target:owner action:@selector(loadFilePage)] : nil;
+        if (!versions.count && !owner.allVersions.count) {
+            owner.allVersions = @[];
+            [owner processFilters];
+            [owner applyFiltersAndSort];
+            return;
+        }
+        if (!owner.allVersions.count) {
+            [owner handleVersionsResult:versions error:nil];
+            return;
+        }
+        NSString *game = owner.selectedGameVersion;
+        owner.allVersions = [owner.allVersions arrayByAddingObjectsFromArray:versions];
+        [owner processFilters];
+        owner.selectedGameVersion = game;
+        [owner rebuildVersionChips];
+        [owner applyFiltersAndSort];
+    }];
+}
 
 - (void)fetchVersions {
     if (!self.projectID.length) {
@@ -513,14 +557,9 @@ static NSArray<NSDictionary *> *SortOptionItems(void) {
     // （数字 project ID），必须按 apiSource 分派到正确的 API 客户端；否则拿 CurseForge 数字 ID
     // 请求 Modrinth `project/{id}/version` 会拉不到版本列表。参照 ZL2 的 platform 贯穿链路。
     if (self.apiSource == 2) {
-        // CurseForge：复用 getVersionsForModWithID:（mods/{id}/files 端点对资源包/数据包/世界通用）
-        [[CurseForgeAPI sharedInstance] getVersionsForModWithID:self.projectID
-                                                     completion:^(NSArray<ModVersion *> * _Nullable versions, NSError * _Nullable error) {
-            [self handleVersionsResult:versions error:error];
-        }];
+        [self loadFilePage];
         return;
     }
-
     // Modrinth：/project/<id>/version 端点对所有 project_type 通用
     [[ModrinthAPI sharedInstance] getVersionsForModWithID:self.projectID completion:^(NSArray<ModVersion *> * _Nullable versions, NSError * _Nullable error) {
         [self handleVersionsResult:versions error:error];
@@ -614,6 +653,17 @@ static NSArray<NSDictionary *> *SortOptionItems(void) {
     }
 
     self.filteredVersions = sorted;
+    if (!sorted.count) {
+        UILabel *empty = [[UILabel alloc] initWithFrame:CGRectMake(0, 0, CGRectGetWidth(self.tableView.bounds), 64)];
+        empty.textAlignment = NSTextAlignmentCenter;
+        empty.numberOfLines = 2;
+        empty.font = [UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
+        empty.textColor = UIColor.secondaryLabelColor;
+        empty.text = self.nextFileOffset ? NSLocalizedString(@"No matches on this page. Tap Load more for older files.", nil) : localize(@"resman.download.filter_empty", nil);
+        self.tableView.tableFooterView = empty;
+    } else {
+        self.tableView.tableFooterView = nil;
+    }
     [self.tableView reloadData];
 }
 
@@ -672,7 +722,7 @@ static NSArray<NSDictionary *> *SortOptionItems(void) {
     if ([self.delegate respondsToSelector:@selector(assetVersionViewController:didSelectVersion:)]) {
         [self.delegate assetVersionViewController:self didSelectVersion:selectedVersion];
     }
-    [self.navigationController popViewControllerAnimated:YES];
+    // The delegate owns navigation after validating the file.
 }
 
 @end

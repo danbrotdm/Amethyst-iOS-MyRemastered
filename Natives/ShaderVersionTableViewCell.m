@@ -136,10 +136,10 @@
     self.gameVersionsLabel.font = [UIFont systemFontOfSize:11];
     self.gameVersionsLabel.textColor = [UIColor tertiaryLabelColor];
     self.gameVersionsLabel.textAlignment = NSTextAlignmentRight;
-    self.gameVersionsLabel.numberOfLines = 1;
+    self.gameVersionsLabel.numberOfLines = 2;
     self.gameVersionsLabel.lineBreakMode = NSLineBreakByTruncatingTail;
     self.gameVersionsLabel.adjustsFontSizeToFitWidth = YES;
-    self.gameVersionsLabel.minimumScaleFactor = 0.7;
+    self.gameVersionsLabel.minimumScaleFactor = 0.9;
 
     self.rightStackView = [[UIStackView alloc] initWithArrangedSubviews:@[self.datePublishedLabel, self.fileSizeLabel, self.gameVersionsLabel]];
     self.rightStackView.axis = UILayoutConstraintAxisVertical;
@@ -164,6 +164,8 @@
 
         // 右侧 stack：右 -28（留出 chevron 空间），垂直居中
         [self.rightStackView.trailingAnchor constraintEqualToAnchor:self.cardContainer.trailingAnchor constant:-28],
+        [self.rightStackView.widthAnchor constraintLessThanOrEqualToAnchor:self.cardContainer.widthAnchor multiplier:0.34],
+        [self.rightStackView.topAnchor constraintGreaterThanOrEqualToAnchor:self.cardContainer.topAnchor constant:8],
         [self.rightStackView.centerYAnchor constraintEqualToAnchor:self.cardContainer.centerYAnchor]
     ]];
 
@@ -193,16 +195,20 @@
     badge.layer.cornerCurve = kCACornerCurveContinuous;
     badge.layer.masksToBounds = YES;
     badge.translatesAutoresizingMaskIntoConstraints = NO;
-    [badge setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-    [badge setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [badge setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+    [badge setContentCompressionResistancePriority:UILayoutPriorityDefaultHigh forAxis:UILayoutConstraintAxisHorizontal];
     // 高度固定 16pt（紧凑版，原 18pt）
     [NSLayoutConstraint activateConstraints:@[
         [badge.heightAnchor constraintEqualToConstant:16]
     ]];
     // 宽度 = 文字宽度 + 左右 padding 10pt（原 12pt）
     [badge sizeToFit];
-    CGFloat textWidth = badge.frame.size.width;
-    [badge.widthAnchor constraintEqualToConstant:textWidth + 10].active = YES;
+    CGFloat textWidth = ceil(badge.intrinsicContentSize.width);
+    badge.adjustsFontSizeToFitWidth = YES;
+    badge.minimumScaleFactor = 0.85;
+    NSLayoutConstraint *paddedWidth = [badge.widthAnchor constraintEqualToConstant:textWidth + 10];
+    paddedWidth.priority = UILayoutPriorityDefaultHigh - 1;
+    paddedWidth.active = YES;
     return badge;
 }
 
@@ -211,12 +217,12 @@
     return [ModLoaderIconHelper brandColorForLoader:loader];
 }
 
-/// 根据版本数据填充加载器徽章（最多显示 4 个，避免徽章过多溢出）
+/// 根据版本数据填充加载器徽章（最多显示 2 个，避免徽章过多溢出）
 - (void)configureLoaderBadges:(NSArray<NSString *> *)loaders {
     [self.loaderBadgeStack.arrangedSubviews makeObjectsPerformSelector:@selector(removeFromSuperview)];
     if (![loaders isKindOfClass:[NSArray class]] || loaders.count == 0) return;
 
-    NSInteger maxBadges = MIN(4, loaders.count);
+    NSInteger maxBadges = MIN(2, loaders.count);
     for (NSInteger i = 0; i < maxBadges; i++) {
         NSString *loader = loaders[i];
         if (![loader isKindOfClass:[NSString class]] || loader.length == 0) continue;
@@ -224,10 +230,10 @@
         [self.loaderBadgeStack addArrangedSubview:badge];
     }
 
-    // 如果超过 4 个，添加 "+N" 徽章（紧凑版：高度 16，宽度 24，字号 9）
-    if (loaders.count > 4) {
+    // 如果超过 2 个，添加 "+N" 徽章（紧凑版：高度 16，宽度 24，字号 9）
+    if (loaders.count > maxBadges) {
         UILabel *moreBadge = [[UILabel alloc] init];
-        moreBadge.text = [NSString stringWithFormat:@"+%ld", (long)(loaders.count - 4)];
+        moreBadge.text = [NSString stringWithFormat:@"+%ld", (long)(loaders.count - maxBadges)];
         moreBadge.font = [UIFont systemFontOfSize:9 weight:UIFontWeightBold];
         moreBadge.textColor = [UIColor whiteColor];
         moreBadge.textAlignment = NSTextAlignmentCenter;
@@ -236,11 +242,11 @@
         moreBadge.layer.cornerCurve = kCACornerCurveContinuous;   // ★ [CORNER-FIX] 连续圆角(与系统卡片一致)
         moreBadge.layer.masksToBounds = YES;
         moreBadge.translatesAutoresizingMaskIntoConstraints = NO;
-        [moreBadge setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+        [moreBadge setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
         [moreBadge setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
         [NSLayoutConstraint activateConstraints:@[
             [moreBadge.heightAnchor constraintEqualToConstant:16],
-            [moreBadge.widthAnchor constraintEqualToConstant:24]
+            [moreBadge.widthAnchor constraintEqualToConstant:MAX(24, ceil(moreBadge.intrinsicContentSize.width) + 6)]
         ]];
         [self.loaderBadgeStack addArrangedSubview:moreBadge];
     }
@@ -295,7 +301,10 @@
     }
 
     // 游戏版本兼容
-    self.gameVersionsLabel.text = [version.gameVersions componentsJoinedByString:@", "];
+    NSArray *games = version.gameVersions;
+    NSString *summary = [[games subarrayWithRange:NSMakeRange(0, MIN(2, games.count))] componentsJoinedByString:@", "];
+    self.gameVersionsLabel.text = games.count > 2 ? [summary stringByAppendingFormat:@" +%lu", (unsigned long)(games.count - 2)] : summary;
+    self.gameVersionsLabel.accessibilityLabel = [games componentsJoinedByString:@", "];
 
     // 加载器徽章（新增：参照 ZL2 的加载器 pill 标签）
     [self configureLoaderBadges:version.loaders];

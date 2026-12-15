@@ -26,6 +26,7 @@
             return [self parseCurseForgeDictionary:dictionary];
         }
 
+        _apiSource = 1;
         _name = [dictionary[@"name"] isKindOfClass:[NSString class]] ? dictionary[@"name"] : @"Unknown Name";
         _versionNumber = [dictionary[@"version_number"] isKindOfClass:[NSString class]] ? dictionary[@"version_number"] : @"Unknown Version";
         _datePublished = [dictionary[@"date_published"] isKindOfClass:[NSString class]] ? dictionary[@"date_published"] : @"";
@@ -35,7 +36,11 @@
         _versionType = [dictionary[@"version_type"] isKindOfClass:[NSString class]] ? dictionary[@"version_type"] : @"release";
 
         NSArray *files = [dictionary[@"files"] isKindOfClass:[NSArray class]] ? dictionary[@"files"] : @[];
-        _primaryFile = [files firstObject];
+        for (NSDictionary *file in files) {
+            if (![file isKindOfClass:NSDictionary.class] || ![file[@"url"] isKindOfClass:NSString.class]) continue;
+            if (!_primaryFile) _primaryFile = file;
+            if ([file[@"primary"] isEqual:@YES]) { _primaryFile = file; break; }
+        }
     }
     return self;
 }
@@ -43,9 +48,9 @@
 - (instancetype)parseCurseForgeDictionary:(NSDictionary *)dictionary {
     _apiSource = 2; // CurseForge
     // 文件名
-    NSString *fileName = dictionary[@"fileName"];
+    NSString *fileName = [dictionary[@"fileName"] isKindOfClass:NSString.class] ? dictionary[@"fileName"] : nil;
     // 发布类型（CurseForge: 1=release, 2=beta, 3=alpha）
-    NSInteger releaseType = [dictionary[@"releaseType"] integerValue];
+    NSInteger releaseType = [dictionary[@"releaseType"] respondsToSelector:@selector(integerValue)] ? [dictionary[@"releaseType"] integerValue] : 1;
     if (releaseType == 2) {
         _versionType = @"beta";
     } else if (releaseType == 3) {
@@ -54,25 +59,27 @@
         _versionType = @"release";
     }
     // 文件大小
-    if (dictionary[@"fileLength"]) {
+    if ([dictionary[@"fileLength"] isKindOfClass:NSNumber.class]) {
         _fileSize = dictionary[@"fileLength"];
     }
     // 发布时间（fileDate 格式：ISO8601，存储为字符串以与 Modrinth 路径保持一致）
     NSString *dateStr = dictionary[@"fileDate"];
-    if (dateStr) {
+    if ([dateStr isKindOfClass:NSString.class]) {
         _datePublished = dateStr;
     }
     // file ID 和 project ID
-    _fileId = [dictionary[@"id"] stringValue];
-    _projectId = [dictionary[@"modId"] stringValue];
+    _fileId = [dictionary[@"id"] description];
+    _projectId = [dictionary[@"modId"] description];
     // gameVersions 数组（包含游戏版本和加载器）
-    NSArray *gameVersions = dictionary[@"gameVersions"];
+    NSArray *gameVersions = [dictionary[@"gameVersions"] isKindOfClass:NSArray.class] ? dictionary[@"gameVersions"] : @[];
     NSString *gameVer = nil;
     NSMutableArray *loaders = [NSMutableArray array];
     NSMutableArray *gameVerArr = [NSMutableArray array];
     for (NSString *v in gameVersions) {
-        if ([v hasPrefix:@"Fabric"] || [v hasPrefix:@"Forge"] || [v hasPrefix:@"NeoForge"] || [v hasPrefix:@"Quilt"]) {
-            [loaders addObject:v];
+        if (![v isKindOfClass:NSString.class]) continue;
+        NSString *loader = v.lowercaseString;
+        if ([@[@"fabric", @"forge", @"neoforge", @"quilt"] containsObject:loader]) {
+            [loaders addObject:loader];
         } else if ([v containsString:@"."]) {
             if (gameVer == nil) {
                 gameVer = v;
@@ -86,9 +93,9 @@
     _versionNumber = _fileId;
     // hashes（algo 1 = SHA1）
     NSString *sha1 = nil;
-    NSArray *hashes = dictionary[@"hashes"];
+    NSArray *hashes = [dictionary[@"hashes"] isKindOfClass:NSArray.class] ? dictionary[@"hashes"] : @[];
     for (NSDictionary *h in hashes) {
-        if ([h[@"algo"] integerValue] == 1) {
+        if ([h isKindOfClass:NSDictionary.class] && [h[@"value"] isKindOfClass:NSString.class] && [h[@"algo"] respondsToSelector:@selector(integerValue)] && [h[@"algo"] integerValue] == 1) {
             sha1 = h[@"value"];
         }
     }
@@ -104,6 +111,7 @@
     if (fileName) {
         pf[@"filename"] = fileName;
     }
+    if (_fileSize) pf[@"size"] = _fileSize;
     pf[@"primary"] = @(YES);
     if (sha1) {
         pf[@"hashes"] = @{ @"sha1": sha1 };

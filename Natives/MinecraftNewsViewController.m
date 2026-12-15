@@ -118,7 +118,7 @@ static const NSInteger kNewsPageSize = 24;
             [_thumbnailView.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:kNewsCardPadding],
             [_thumbnailView.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:kNewsCardPadding],
             [_thumbnailView.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-kNewsCardPadding],
-            [_thumbnailView.heightAnchor constraintEqualToConstant:140],
+            [_thumbnailView.heightAnchor constraintEqualToAnchor:_thumbnailView.widthAnchor multiplier:0.5],
 
             [_loadingIndicator.centerXAnchor constraintEqualToAnchor:_thumbnailView.centerXAnchor],
             [_loadingIndicator.centerYAnchor constraintEqualToAnchor:_thumbnailView.centerYAnchor],
@@ -300,8 +300,8 @@ static const NSInteger kNewsPageSize = 24;
         [self.collectionView.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor],
         [self.collectionView.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor],
 
-        [self.activityIndicator.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
-        [self.activityIndicator.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor],
+        [self.activityIndicator.centerXAnchor constraintEqualToAnchor:self.collectionView.centerXAnchor],
+        [self.activityIndicator.centerYAnchor constraintEqualToAnchor:self.collectionView.centerYAnchor],
 
         [self.errorLabel.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
         [self.errorLabel.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor constant:-20],
@@ -322,14 +322,15 @@ static const NSInteger kNewsPageSize = 24;
     // section provider block 接收两个参数：sectionIndex 和 layoutEnvironment
     // 构造方法为 -initWithSectionProvider:configuration:（不是 +layoutWithConfiguration:sectionProvider:）
     return [[UICollectionViewCompositionalLayout alloc] initWithSectionProvider:^NSCollectionLayoutSection *(NSInteger sectionIndex, id<NSCollectionLayoutEnvironment> env) {
-        // 双列布局，每列等宽
-        NSCollectionLayoutSize *itemSize = [NSCollectionLayoutSize sizeWithWidthDimension:[NSCollectionLayoutDimension fractionalWidthDimension:0.5]
+        CGFloat width = env.container.effectiveContentSize.width;
+        NSInteger columns = MAX(1, MIN(4, (NSInteger)floor((width + kNewsCardSpacing) / (180 + kNewsCardSpacing))));
+        NSCollectionLayoutSize *itemSize = [NSCollectionLayoutSize sizeWithWidthDimension:[NSCollectionLayoutDimension fractionalWidthDimension:1.0]
                                                                             heightDimension:[NSCollectionLayoutDimension estimatedDimension:280]];
         NSCollectionLayoutItem *item = [NSCollectionLayoutItem itemWithLayoutSize:itemSize];
 
         NSCollectionLayoutGroup *group = [NSCollectionLayoutGroup horizontalGroupWithLayoutSize:[NSCollectionLayoutSize sizeWithWidthDimension:[NSCollectionLayoutDimension fractionalWidthDimension:1.0]
                                                                                                                                              heightDimension:[NSCollectionLayoutDimension estimatedDimension:280]]
-                                                                                      subitems:@[item]];
+                                                                                      subitem:item count:columns];
         group.interItemSpacing = [NSCollectionLayoutSpacing fixedSpacing:kNewsCardSpacing];
 
         NSCollectionLayoutSection *section = [NSCollectionLayoutSection sectionWithGroup:group];

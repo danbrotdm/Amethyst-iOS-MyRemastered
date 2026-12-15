@@ -77,16 +77,12 @@ jobs:
           echo "cache-id=$XCODE_BUILD-ios$SDK" >> "$GITHUB_OUTPUT"
           echo "★ 已写入 GITHUB_ENV:SDKPATH / DEVELOPER_DIR"
 
-      - name: Fix Homebrew openssl link (openssl@1.1 vs openssl@3)
+      - name: Resolve legacy Homebrew OpenSSL link conflicts
         run: |
-          # Resolve Homebrew prefix on the current host instead of using an ARM-only path.
-          # 导致后续 brew install(如 ldid)顺带升级 openssl@3 到 3.6.5 时 link 失败
-          # (Could not symlink bin/openssl / Target is a symlink belonging to openssl@1.1)。
-          sudo rm -f "$BREW_PREFIX/bin/openssl" || true
-          brew unlink openssl@1.1 || true
-          brew uninstall --ignore-dependencies openssl@1.1 || true
-          brew link --overwrite openssl@3 || true
-          ls -l "$BREW_PREFIX/bin/openssl" || true
+          if [[ "$(readlink "$BREW_PREFIX/bin/openssl" || true)" == *openssl@1.1/* ]]; then
+            brew unlink openssl@1.1
+            brew link --overwrite openssl@3
+          fi
 
       - name: Install GNU Make
         env:
@@ -134,7 +130,7 @@ jobs:
           ls -lah ./
 
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Drop stale submodule gitlinks
         # 历史遗留：MobileGL 曾以 submodule 方式接入，上游 force push 导致 pinned
@@ -212,7 +208,7 @@ jobs:
           echo "★ DEVELOPER_DIR=${DEVELOPER_DIR:-未设置}"
 
       - name: Cache heavy 3rd-party builds (MobileGlues / glslang / SPIRV-Cross / LTW / SFPEW)
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |
             Natives/build/mobileglues
@@ -224,7 +220,7 @@ jobs:
             dep3rd-macos26-${{ runner.arch }}-${{ steps.toolchain.outputs.cache-id }}-
 
       - name: Cache JRE and game assets downloads
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |
             Natives/build/java_runtimes
@@ -286,13 +282,6 @@ jobs:
             test -n "$AIR_BUILD_VERSION"
             gmake -j$(sysctl -n hw.ncpu) dsym package PLATFORM=${{ matrix.platform }} 2>&1 | tee ci-logs/ios-build.log
             python3 scripts/verify_air_jna.py --verify-codesign --archive "artifacts/com.air-devs.air-$AIR_BUILD_VERSION-ios.ipa"
-
-            gmake -j$(sysctl -n hw.ncpu) dsym package PLATFORM=${{ matrix.platform }} TROLLSTORE_JIT_ENT=1 2>&1 | tee ci-logs/ios-build-trollstore.log
-            python3 scripts/verify_air_jna.py --verify-codesign --archive "artifacts/com.air-devs.air-$AIR_BUILD_VERSION-ios-trollstore.tipa"
-
-          elif [ "${{ matrix.platform_name }}" == "tvos" ]; then
-            gmake -j$(sysctl -n hw.ncpu) dsym package PLATFORM=${{ matrix.platform }} TROLLSTORE_JIT_ENT=1 2>&1 | tee ci-logs/tvos-build.log
-
           else
             gmake -j$(sysctl -n hw.ncpu) dsym package PLATFORM=${{ matrix.platform }} 2>&1 | tee ci-logs/build.log
           fi
@@ -303,8 +292,8 @@ jobs:
           set -euo pipefail
           python3 - <<'PY'
           import glob, struct, zipfile
-          files = glob.glob("artifacts/com.air-devs.air-*-ios.ipa") + glob.glob("artifacts/com.air-devs.air-*-ios-trollstore.tipa")
-          assert len(files) == 2, f"Expected one IPA and one TIPA, found {files}"
+          files = glob.glob("artifacts/com.air-devs.air-*-ios.ipa")
+          assert len(files) == 1, f"Expected one IPA, found {files}"
           for path in files:
               with zipfile.ZipFile(path) as archive:
                   data = archive.read("Payload/AngelAuraAmethyst.app/AngelAuraAmethyst")
@@ -338,8 +327,7 @@ jobs:
         if: matrix.platform_name == 'ios' && failure()
         continue-on-error: true
         run: |
-          LOG=ci-logs/ios-build-trollstore.log
-          [ -f "$LOG" ] || LOG=ci-logs/ios-build.log
+          LOG=ci-logs/ios-build.log
           if [ ! -f "$LOG" ]; then echo "[ci] no ios build log captured"; exit 0; fi
           echo "[ci] build log: $LOG ($(wc -l < "$LOG") lines)"
           esc() { sed -e 's/%/%25/g' -e 's/\r/%0D/g'; }
@@ -357,7 +345,7 @@ jobs:
         # 这样验证通过后可以直接拿到 dylib 提交进仓库，不必下载 195MB 的 ipa 再提取。
         # 未开启 BUILD_MOBILEGL 或编译失败时目录不存在，用 hashFiles 判断后跳过。
         if: matrix.platform_name == 'ios' && success() && hashFiles('Natives/build/libMobileGL.dylib') != ''
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: libMobileGL.dylib
           path: Natives/build/libMobileGL.dylib
@@ -365,7 +353,7 @@ jobs:
 
       - name: Upload MobileGL GLES dylib (if built)
         if: matrix.platform_name == 'ios' && success() && hashFiles('Natives/build/libMobileGL-gles.dylib') != ''
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: libMobileGL-gles.dylib
           path: Natives/build/libMobileGL-gles.dylib
@@ -408,7 +396,7 @@ jobs:
         # dep_sfpew 用 `-$(MAKE)` 调用，失败不阻断主构建，失败细节会被静默吞掉。
         # 这里无条件上传落盘的 cmake/编译日志，便于定位。
         if: matrix.platform_name == 'ios' && always() && hashFiles('Natives/build/sfpew_build.log') != ''
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: sfpew-build.log
           path: Natives/build/sfpew_build.log
@@ -417,7 +405,7 @@ jobs:
       - name: Upload SFPEW dylib
         # dylib 是否存在，是判断 SFPEW 是否真的编出来的唯一硬证据。
         if: matrix.platform_name == 'ios' && always() && hashFiles('Natives/build/libSimpleFPEWrapper.dylib') != ''
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: libSimpleFPEWrapper.dylib
           path: Natives/build/libSimpleFPEWrapper.dylib
@@ -429,7 +417,7 @@ jobs:
         # 因此失败原因会被静默吞掉 —— 这里把 dep_mobilegl 落盘的日志
         # （含诊断信息与真实退出码）无条件上传，便于定位。
         if: matrix.platform_name == 'ios' && always() && hashFiles('mobilegl-build.log') != ''
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: mobilegl-build.log
           path: mobilegl-build.log
@@ -443,13 +431,13 @@ jobs:
         continue-on-error: true
         run: |
           set -e
-          if [ ! -f ci-logs/ios-build.log ] && [ ! -f ci-logs/ios-build-trollstore.log ]; then
+          if [ ! -f ci-logs/ios-build.log ]; then
             echo "[ci] no ios build log captured -- gmake did not start"; exit 0
           fi
           BRANCH_NAME="${GITHUB_REF#refs/heads/}"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -f ci-logs/ios-build.log ci-logs/ios-build-trollstore.log 2>/dev/null || true
+          git add -f ci-logs/ios-build.log
           if git diff --cached --quiet; then exit 0; fi
           git commit -m "ci(ios): 提交主构建日志用于定位 [skip ci]"
           git pull --rebase origin "$BRANCH_NAME" || true
@@ -503,22 +491,16 @@ jobs:
           fi
 
       - name: Upload regular ipa
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         if: success()
         with:
           name: com.air-devs.air-${{ matrix.platform_name }}.ipa
           path: artifacts/com.air-devs.air-*-${{ matrix.platform_name }}.ipa
-
-      - name: Upload regular tipa
-        uses: actions/upload-artifact@v4
-        if: success()
-        with:
-          name: com.air-devs.air-${{ matrix.platform_name }}-trollstore.tipa
-          path: artifacts/com.air-devs.air-*-${{ matrix.platform_name }}-trollstore.tipa
+          if-no-files-found: error
 
       - name: Upload PojavLauncher.dSYM
         if: matrix.platform_name == 'ios' && success()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: AngelAuraAmethyst.dSYM
           path: artifacts/AngelAuraAmethyst.dSYM

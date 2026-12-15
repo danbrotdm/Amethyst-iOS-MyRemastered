@@ -1,3 +1,4 @@
+#import "PLAirLayoutPolicy.h"
 #import "UpdateDialogViewController.h"
 #import "LauncherPreferences.h"
 #import "utils.h"
@@ -176,6 +177,9 @@ static NSAttributedString *AMERenderMarkdown(NSString *markdown, UIFont *bodyFon
 @interface UpdateDialogViewController ()
 @property(nonatomic, strong) UpdateInfo *info;
 @property(nonatomic, strong) UIView *containerView;
+@property(nonatomic, strong) UIStackView *airActions;
+@property(nonatomic, strong) NSLayoutConstraint *airActionsHeight;
+@property(nonatomic) CGFloat airActionWidth;
 @end
 
 @implementation UpdateDialogViewController
@@ -276,6 +280,10 @@ static NSAttributedString *AMERenderMarkdown(NSString *markdown, UIFont *bodyFon
     buttonStack.axis = UILayoutConstraintAxisHorizontal;
     buttonStack.distribution = UIStackViewDistributionFillEqually;
     buttonStack.spacing = 8.0;
+    self.airActions = buttonStack;
+    self.airActionsHeight = [buttonStack.heightAnchor constraintEqualToConstant:44];
+    for (UIView *button in buttonStack.arrangedSubviews)
+        self.airActionWidth = MAX(self.airActionWidth, ceil(button.intrinsicContentSize.width));
 
     UIStackView *mainStack = [[UIStackView alloc] initWithArrangedSubviews:@[titleLabel, versionLabel]];
     mainStack.translatesAutoresizingMaskIntoConstraints = NO;
@@ -311,7 +319,7 @@ static NSAttributedString *AMERenderMarkdown(NSString *markdown, UIFont *bodyFon
         [buttonStack.leadingAnchor constraintEqualToAnchor:container.leadingAnchor constant:18.0],
         [buttonStack.trailingAnchor constraintEqualToAnchor:container.trailingAnchor constant:-18.0],
         [buttonStack.bottomAnchor constraintEqualToAnchor:container.bottomAnchor constant:-16.0],
-        [buttonStack.heightAnchor constraintEqualToConstant:44.0],
+        self.airActionsHeight,
 
         [textView.heightAnchor constraintGreaterThanOrEqualToConstant:44.0]
     ]];
@@ -337,10 +345,23 @@ static NSAttributedString *AMERenderMarkdown(NSString *markdown, UIFont *bodyFon
             [button setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
         }
     }
+    button.titleLabel.numberOfLines = 2;
+    button.titleLabel.textAlignment = NSTextAlignmentCenter;
     button.titleLabel.adjustsFontSizeToFitWidth = YES;
     button.titleLabel.minimumScaleFactor = 0.8;
     [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
     return button;
+}
+
+- (void)viewWillLayoutSubviews {
+    [super viewWillLayoutSubviews];
+    CGRect safe = self.view.safeAreaLayoutGuide.layoutFrame;
+    BOOL stack = PLAirStackDialogActions(CGRectGetWidth(safe), CGRectGetHeight(safe), self.airActionWidth);
+    UILayoutConstraintAxis axis = stack ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
+    if (self.airActions.axis != axis) {
+        self.airActions.axis = axis;
+        self.airActionsHeight.constant = stack ? 3 * 44 + 2 * 8 : 44;
+    }
 }
 
 - (NSString *)versionSubtitle {

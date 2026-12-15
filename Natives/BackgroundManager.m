@@ -199,6 +199,13 @@ static void AirRemoveHairlines(UIView *view) {
     }
 }
 
+@interface AirRowMaterial : UIVisualEffectView
+@property(nonatomic) NSInteger airStyle;
+@property(nonatomic) BOOL airHandDrawn;
+@end
+@implementation AirRowMaterial
+@end
+
 @implementation BackgroundManager
 
 + (instancetype)sharedManager {
@@ -800,8 +807,19 @@ static void AirRemoveHairlines(UIView *view) {
     if (self.uiEffect == BackgroundUIEffectBlur) {
         // 毛玻璃效果 - use UIBlurEffect on cell background
         if (@available(iOS 13.0, *)) {
-            UIVisualEffect *blur = AmeGlassEffect(UIBlurEffectStyleSystemMaterial);   // ★ 列表行玻璃
-            UIVisualEffectView *blurView = [[UIVisualEffectView alloc] initWithEffect:blur];
+            AirRowMaterial *old = [cell.backgroundView isKindOfClass:AirRowMaterial.class]
+                ? (AirRowMaterial *)cell.backgroundView : nil;
+            NSInteger style = AMEGlassStyleResolved();
+            BOOL handDrawn = AMEGlassStyleAllowsHandDrawnGlass();
+            if (old && old.airStyle == style && old.airHandDrawn == handDrawn) {
+                cell.contentView.backgroundColor = UIColor.clearColor;
+                return;
+            }
+            UIVisualEffect *blur = AmeGlassEffect(UIBlurEffectStyleSystemMaterial);
+            AirRowMaterial *blurView = [[AirRowMaterial alloc] initWithEffect:blur];
+            blurView.airStyle = style;
+            blurView.airHandDrawn = handDrawn;
+            blurView.userInteractionEnabled = NO;
             blurView.frame = cell.bounds;
             // ★ [E3] SPEC §2:玻璃底 + blur 26 / saturate 180%
             //   ★ [GLASS-STYLE] 底填充按风格(液体=白填充;原生=不加,系统材质原样)
@@ -811,12 +829,6 @@ static void AirRemoveHairlines(UIView *view) {
             //   主界面卡片的 rim 仍在 applyEffectToView: 里保留。
             blurView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
 
-            // Remove old background views
-            for (UIView *subview in cell.contentView.superview.subviews) {
-                if ([subview isKindOfClass:[UIVisualEffectView class]] && subview != blurView) {
-                    [subview removeFromSuperview];
-                }
-            }
 
             // ★ [ROUND-ROW] 选项行改圆角(设置页/实例子目录的选项)
             CGFloat rowRadius = 12.0;

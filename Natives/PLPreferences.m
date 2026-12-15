@@ -116,6 +116,7 @@ NSString *const PREF_MOD_MIRROR = @"general.mod_mirror";
             @"hardware_hide": @YES,
             @"recording_hide": @YES,
             @"gesture_mouse": @YES,
+            @"two_finger_keyboard": @NO,
             // ★ [BT-MOUSE] 蓝牙鼠标/触控板（iOS 间接指针）支持总开关，默认开。
             //   iOS 上部分蓝牙鼠标/触控板（尤其 iPhone「辅助触控 → 指点设备」、
             //   以及 GameController 的 GCMouse 未报告鼠标的机型）不走 GCMouse，

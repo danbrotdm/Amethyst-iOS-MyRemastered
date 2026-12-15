@@ -381,7 +381,8 @@ static NSString *PLAirPickDisplayValue(id value, NSDictionary *item) {
         view.autoresizingMask = UIViewAutoresizingNone;
         view.minimumValue = [item[@"min"] intValue];
         view.maximumValue = [item[@"max"] intValue];
-        view.continuous = YES;
+        // Commit once on release instead of rewriting the plist on every drag event.
+        view.continuous = NO;
         view.value = [weakSelf.getPreference(section, key) intValue];
         cell.accessoryView = view;
     };

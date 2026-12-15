@@ -924,6 +924,10 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
     self.searchBar.translatesAutoresizingMaskIntoConstraints = NO;
     self.searchBar.placeholder = localize(@"i18n_str_155", nil);
     self.searchBar.delegate = self;
+    if (@available(iOS 13.0, *)) {
+        self.searchBar.searchTextField.clearButtonMode = UITextFieldViewModeWhileEditing;
+        self.searchBar.searchTextField.enablesReturnKeyAutomatically = NO;
+    }
     self.searchBar.searchBarStyle = UISearchBarStyleMinimal;
     // 搜索框对所有 tab 都显示（版本 tab 用于按版本号前缀过滤）
     self.searchBar.hidden = NO;
@@ -1022,6 +1026,25 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
 
 // 动态更新版本列表 itemSize 宽度，使其填满 collectionView 宽度（减去 sectionInset 左右各 16pt）。
 // 横屏切换或分屏尺寸变化时由系统自动调用，无需手动注册通知。
+- (void)viewWillTransitionToSize:(CGSize)size withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator {
+    [super viewWillTransitionToSize:size withTransitionCoordinator:coordinator];
+    NSInteger selected = self.tabSegment.selectedSegmentIndex;
+    [coordinator animateAlongsideTransition:nil completion:^(id<UIViewControllerTransitionCoordinatorContext> context) {
+        if (selected != self.tabSegment.selectedSegmentIndex) return;
+        [self.view layoutIfNeeded];
+        for (UISegmentedControl *control in @[self.tabSegment, self.versionFilterSegment]) {
+            UIScrollView *strip = (UIScrollView *)control.superview;
+            NSInteger count = control.numberOfSegments;
+            NSInteger pos = control.selectedSegmentIndex;
+            if (!count || pos < 0 || strip.hidden || ![strip isKindOfClass:UIScrollView.class]) continue;
+            if (control.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft)
+                pos = count - 1 - pos;
+            CGFloat width = CGRectGetWidth(control.bounds) / count;
+            [strip scrollRectToVisible:CGRectMake(pos * width, 0, width, CGRectGetHeight(control.bounds)) animated:NO];
+        }
+    }];
+}
+
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
     if (!self.versionCollectionView) return;
@@ -1758,6 +1781,7 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
 
 - (void)tabChanged:(UISegmentedControl *)sender {
     // 用户点标签 ⇒ 带淡入淡出
+    [self.searchBar resignFirstResponder];
     [self switchToTab:sender.selectedSegmentIndex animated:YES];
 }
 
@@ -3196,15 +3220,13 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
 
 - (void)searchBarCancelButtonClicked:(UISearchBar *)searchBar {
     searchBar.text = nil;
-    self.modSearchQuery = nil;
-    self.shaderSearchQuery = nil;
-    self.modpackSearchQuery = nil;
-    self.resourcepackSearchQuery = nil;
-    self.datapackSearchQuery = nil;
-    self.worldSearchQuery = nil;
-    self.versionSearchQuery = nil;
-    [searchBar resignFirstResponder];
-    [self reloadCurrentList];
+    if (self.tabSegment.selectedSegmentIndex == 0) {
+        self.versionSearchQuery = nil;
+        [searchBar resignFirstResponder];
+        [self applyVersionFilter];
+        return;
+    }
+    [self searchBarSearchButtonClicked:searchBar];
 }
 
 - (void)searchBar:(UISearchBar *)searchBar textDidChange:(NSString *)searchText {

@@ -218,6 +218,9 @@ static NSInteger const kSectionVersions    = 1;
     // 规范 2.1：强制使用系统色
     self.nameLabel.textColor = [UIColor labelColor];
     self.nameLabel.numberOfLines = 1;
+        self.nameLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
+        self.nameLabel.adjustsFontSizeToFitWidth = YES;
+        self.nameLabel.minimumScaleFactor = 0.85;
     self.nameLabel.adjustsFontForContentSizeCategory = NO;
     [self.contentContainer addSubview:self.nameLabel];
 
@@ -284,7 +287,7 @@ static NSInteger const kSectionVersions    = 1;
         [self.iconView.heightAnchor constraintEqualToConstant:iconSize],
         [self.nameLabel.leadingAnchor constraintEqualToAnchor:self.iconContainer.trailingAnchor constant:10],
         [self.nameLabel.topAnchor constraintEqualToAnchor:self.contentContainer.topAnchor constant:14],
-        [self.nameLabel.trailingAnchor constraintEqualToAnchor:self.chevronView.leadingAnchor constant:-8],
+        [self.nameLabel.trailingAnchor constraintEqualToAnchor:self.selectedBadge.leadingAnchor constant:-6],
         [self.versionLabel.leadingAnchor constraintEqualToAnchor:self.nameLabel.leadingAnchor],
         [self.versionLabel.topAnchor constraintEqualToAnchor:self.nameLabel.bottomAnchor constant:3],
         [self.versionLabel.trailingAnchor constraintEqualToAnchor:self.chevronView.leadingAnchor constant:-8],
@@ -385,6 +388,9 @@ static NSInteger const kSectionVersions    = 1;
     // 规范 2.1：系统色
     self.nameLabel.textColor = [UIColor labelColor];
     self.nameLabel.numberOfLines = 1;
+        self.nameLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
+        self.nameLabel.adjustsFontSizeToFitWidth = YES;
+        self.nameLabel.minimumScaleFactor = 0.85;
     self.nameLabel.adjustsFontForContentSizeCategory = NO;
     [self.contentContainer addSubview:self.nameLabel];
 
@@ -430,7 +436,7 @@ static NSInteger const kSectionVersions    = 1;
         [self.iconView.heightAnchor constraintEqualToConstant:iconSize],
         [self.nameLabel.leadingAnchor constraintEqualToAnchor:self.iconContainer.trailingAnchor constant:8],
         [self.nameLabel.topAnchor constraintEqualToAnchor:self.contentContainer.topAnchor constant:8],
-        [self.nameLabel.trailingAnchor constraintEqualToAnchor:self.chevronView.leadingAnchor constant:-6],
+        [self.nameLabel.trailingAnchor constraintEqualToAnchor:self.selectedBadge.leadingAnchor constant:-5],
         [self.detailLabel.leadingAnchor constraintEqualToAnchor:self.nameLabel.leadingAnchor],
         [self.detailLabel.topAnchor constraintEqualToAnchor:self.nameLabel.bottomAnchor constant:2],
         [self.detailLabel.trailingAnchor constraintEqualToAnchor:self.chevronView.leadingAnchor constant:-6],
@@ -464,7 +470,7 @@ static NSInteger const kSectionVersions    = 1;
         return;
     }
 
-    self.chevronView.hidden = NO;
+    self.chevronView.hidden = isSelected;
     self.iconView.image = [UIImage systemImageNamed:@"folder.fill"];
     self.iconView.tintColor = [UIColor whiteColor];
     self.iconContainer.backgroundColor = [UIColor systemBlueColor];
@@ -515,6 +521,9 @@ static NSInteger const kSectionVersions    = 1;
     self.nameLabel.font = [UIFont systemFontOfSize:[ScreenUtils sp:13] weight:UIFontWeightSemibold];
     self.nameLabel.textColor = [UIColor whiteColor];
     self.nameLabel.numberOfLines = 1;
+        self.nameLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
+        self.nameLabel.adjustsFontSizeToFitWidth = YES;
+        self.nameLabel.minimumScaleFactor = 0.85;
     self.nameLabel.adjustsFontForContentSizeCategory = NO;
     [self.contentContainer addSubview:self.nameLabel];
 
@@ -878,6 +887,8 @@ static NSInteger const kSectionVersions    = 1;
     UILongPressGestureRecognizer *longPress = [[UILongPressGestureRecognizer alloc]
         initWithTarget:self action:@selector(handleLongPress:)];
     longPress.minimumPressDuration = 0.5;
+    longPress.allowableMovement = 7;
+
     [self.collectionView addGestureRecognizer:longPress];
 }
 
@@ -1017,7 +1028,8 @@ static NSInteger const kSectionVersions    = 1;
 }
 
 - (void)handleLongPress:(UILongPressGestureRecognizer *)gesture {
-    if (gesture.state != UIGestureRecognizerStateBegan) return;
+    if (gesture.state != UIGestureRecognizerStateBegan || self.collectionView.dragging ||
+        self.collectionView.decelerating) return;
     CGPoint point = [gesture locationInView:self.collectionView];
     NSIndexPath *indexPath = [self.collectionView indexPathForItemAtPoint:point];
     if (!indexPath) return;
@@ -1032,6 +1044,20 @@ static NSInteger const kSectionVersions    = 1;
         if (indexPath.item >= (NSInteger)self.profileList.count) return;
         [self showProfileActions:self.profileList[indexPath.item]];
     }
+}
+
+- (void)viewSafeAreaInsetsDidChange {
+    [super viewSafeAreaInsetsDidChange];
+    UICollectionView *list = self.collectionView;
+    if (!list || !self.navigationController.navigationBarHidden) return;
+    CGFloat top = self.view.safeAreaInsets.top + 60;
+    CGFloat delta = top - list.contentInset.top;
+    if (fabs(delta) < 0.5) return;
+    CGPoint offset = list.contentOffset;
+    list.contentInset = UIEdgeInsetsMake(top, 0, 24, 0);
+    list.scrollIndicatorInsets = list.contentInset;
+    if (!list.dragging && !list.decelerating)
+        list.contentOffset = CGPointMake(offset.x, MAX(-top, offset.y - delta));
 }
 
 - (void)viewWillAppear:(BOOL)animated {

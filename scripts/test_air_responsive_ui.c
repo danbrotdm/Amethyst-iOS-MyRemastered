@@ -2,6 +2,10 @@
 #include <assert.h>
 
 int main(void) {
+    assert(PLAirStackDialogActions(320, 568, 130));
+    assert(PLAirStackDialogActions(402, 874, 146));
+    assert(!PLAirStackDialogActions(874, 402, 146));
+    assert(!PLAirStackDialogActions(402, 874, 75));
     assert(!PLAirProfileSplit(731, 390));
     assert(PLAirProfileSplit(732, 390));
     assert(!PLAirProfileSplit(834, 1194));
@@ -10,6 +14,11 @@ int main(void) {
     assert(!PLAirInlineVersionSearch(688, 369, 0));
     for (int w = 320; w <= 1366; ++w) {
         for (int h = 240; h <= 1366; h += 2) {
+            if (PLAirStackDialogActions(w, h, 145)) {
+                assert(h - 24 - (3 * 44 + 16) >= 240);
+            } else if (h >= 420) {
+                assert(PLAirClamp(w - 24, 0, 520) - 52 >= 435);
+            }
             if (PLAirProfileSplit(w, h)) assert((w - 12) / 2 >= 360 && w > h);
             if (PLAirInlineVersionSearch(w, h, 1)) {
                 // Strip, leading gutter, gap and trailing hidden-button spacing.

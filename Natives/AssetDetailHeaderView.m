@@ -42,6 +42,9 @@
 
 // 当前展开状态
 @property (nonatomic, assign) BOOL descriptionExpanded;
+@property(nonatomic, copy) NSArray<NSString *> *airCategories;
+@property(nonatomic) CGFloat airMeasuredWidth;
+@property(nonatomic) CGFloat airMeasuredHeight;
 // 描述是否超过 3 行（决定是否显示展开按钮）
 @property (nonatomic, assign) BOOL descriptionTruncated;
 
@@ -116,10 +119,10 @@
     self.titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
     self.titleLabel.font = [UIFont systemFontOfSize:18 weight:UIFontWeightBold];
     self.titleLabel.textColor = [UIColor labelColor];
-    self.titleLabel.numberOfLines = 2;
-    self.titleLabel.adjustsFontSizeToFitWidth = YES;
-    self.titleLabel.minimumScaleFactor = 0.75;
-    self.titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+    self.titleLabel.numberOfLines = 0;
+    self.titleLabel.adjustsFontSizeToFitWidth = NO;
+
+    self.titleLabel.lineBreakMode = NSLineBreakByWordWrapping;
     [self.cardContainer addSubview:self.titleLabel];
 
     // 作者（13pt secondary，带 person.crop.circle 图标，用 NSAttributedString）
@@ -203,7 +206,8 @@
         [self.authorLabel.trailingAnchor constraintEqualToAnchor:self.titleLabel.trailingAnchor],
 
         // 元信息行：封面图下方 14pt，左边 16pt
-        [self.metaInfoStack.topAnchor constraintEqualToAnchor:self.iconPlaceholderContainer.bottomAnchor constant:14],
+        [self.metaInfoStack.topAnchor constraintGreaterThanOrEqualToAnchor:self.iconPlaceholderContainer.bottomAnchor constant:14],
+        [self.metaInfoStack.topAnchor constraintGreaterThanOrEqualToAnchor:self.authorLabel.bottomAnchor constant:12],
         [self.metaInfoStack.leadingAnchor constraintEqualToAnchor:self.cardContainer.leadingAnchor constant:16],
         [self.metaInfoStack.trailingAnchor constraintLessThanOrEqualToAnchor:self.cardContainer.trailingAnchor constant:-16],
 
@@ -268,7 +272,8 @@
     [self rebuildMetaInfoStackWithDownloads:downloads likes:likes lastUpdated:lastUpdated];
 
     // --- 标签行 ---
-    [self rebuildCategoriesStackWithCategories:categories];
+    self.airCategories = categories;
+    self.airMeasuredHeight = 0;
 
     // --- 描述 ---
     NSString *desc = descriptionText.length > 0 ? descriptionText : localize(@"i18n_str_29", nil);
@@ -277,7 +282,7 @@
     self.descriptionLabel.numberOfLines = 3;
 
     // 检测描述是否超过 3 行（决定是否显示展开按钮）
-    [self evaluateDescriptionTruncation];
+    self.expandToggleButton.hidden = YES;
 
     // --- 封面图 ---
     [self loadIconFromURL:iconURL placeholderSymbolName:placeholderSymbolName placeholderColor:placeholderColor];
@@ -364,7 +369,7 @@
 
     // 估算可用宽度（卡片宽度 - 左右 padding 32pt）
     // 注意：此时 layout 可能尚未完成，用 cardContainer 的约束预估
-    CGFloat availableWidth = MAX(self.bounds.size.width - 16 * 2 - 16 * 2, 200); // 左右各 16pt(card外) + 16pt(card内)
+    CGFloat availableWidth = MAX(self.bounds.size.width - 64, 1);
 
     UIStackView *currentLine = [self createCategoriesLineStack];
     CGFloat currentLineWidth = 0;
@@ -374,12 +379,7 @@
         if (![category isKindOfClass:[NSString class]] || category.length == 0) continue;
 
         UILabel *badge = [self createCategoryBadge:category];
-        // sizeToFit 获取实际宽度
-        [badge sizeToFit];
-        CGFloat badgeWidth = badge.frame.size.width + 16; // + 左右 padding 各 8pt（已在 createCategoryBadge 中加，这里 sizeToFit 后重新算）
-        // 修正：createCategoryBadge 内已设宽度约束，这里估算用约束前的 sizeToFit 宽度 + padding
-        [badge invalidateIntrinsicContentSize];
-        CGFloat estimateWidth = [badge systemLayoutSizeFittingSize:UILayoutFittingCompressedSize].width;
+        CGFloat estimateWidth = MIN(availableWidth, ceil(badge.intrinsicContentSize.width) + 12);
 
         if (currentLineWidth + estimateWidth > availableWidth && currentLine.arrangedSubviews.count > 0) {
             // 当前行放不下，换行
@@ -421,8 +421,8 @@
     badge.layer.masksToBounds = YES;
     badge.translatesAutoresizingMaskIntoConstraints = NO;
 
-    [badge setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-    [badge setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [badge setContentHuggingPriority:UILayoutPriorityDefaultHigh forAxis:UILayoutConstraintAxisHorizontal];
+    [badge setContentCompressionResistancePriority:UILayoutPriorityDefaultHigh forAxis:UILayoutConstraintAxisHorizontal];
 
     // 高度固定 18pt
     [NSLayoutConstraint activateConstraints:@[
@@ -432,7 +432,8 @@
     // 宽度 = 文字宽度 + 左右 padding 12pt
     [badge sizeToFit];
     CGFloat textWidth = badge.frame.size.width;
-    [badge.widthAnchor constraintEqualToConstant:textWidth + 12].active = YES;
+    badge.lineBreakMode = NSLineBreakByTruncatingTail;
+    [badge.widthAnchor constraintEqualToConstant:MIN(ceil(textWidth) + 12, MAX(1, self.bounds.size.width - 64))].active = YES;
     return badge;
 }
 
@@ -469,7 +470,7 @@
 
 /// 检测描述是否超过 3 行（决定是否显示展开按钮）
 - (void)evaluateDescriptionTruncation {
-    [self.descriptionLabel layoutIfNeeded];
+
 
     // 方法：比较 numberOfLines=0（无限）和 numberOfLines=3 时的高度
     // 若无限高度 > 3 行高度，说明被截断了
@@ -479,7 +480,7 @@
     self.descriptionTruncated = (unlimitedHeight > limitedHeight + 1);
     self.expandToggleButton.hidden = !self.descriptionTruncated;
 
-    if (self.descriptionTruncated) {
+    if (self.descriptionTruncated && !self.descriptionExpanded) {
         [self.expandToggleButton setTitle:localize(@"i18n_str_26", nil) forState:UIControlStateNormal];
     }
 }
@@ -490,15 +491,10 @@
     measureLabel.font = self.descriptionLabel.font;
     measureLabel.numberOfLines = lines;
     measureLabel.text = self.descriptionLabel.text;
-    measureLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+    measureLabel.lineBreakMode = lines ? NSLineBreakByTruncatingTail : NSLineBreakByWordWrapping;
 
     // 使用当前 descriptionLabel 的实际宽度
-    CGFloat width = self.descriptionLabel.bounds.size.width;
-    if (width <= 0) {
-        // layout 未完成，用预估宽度（屏幕宽度 - 卡片内外边距）
-        width = MAX([UIScreen mainScreen].bounds.size.width - 16 * 2 - 16 * 2, 200);
-    }
-
+    CGFloat width = MAX(1, self.airMeasuredWidth - 64);
     CGSize size = [measureLabel sizeThatFits:CGSizeMake(width, CGFLOAT_MAX)];
     return size.height;
 }
@@ -506,6 +502,7 @@
 /// 切换描述展开/收起状态
 - (void)toggleDescriptionExpanded {
     self.descriptionExpanded = !self.descriptionExpanded;
+    self.airMeasuredHeight = 0;
     self.descriptionLabel.numberOfLines = self.descriptionExpanded ? 0 : 3;
     [self.expandToggleButton setTitle:self.descriptionExpanded ? localize(@"i18n_str_2051", nil) : localize(@"i18n_str_26", nil) forState:UIControlStateNormal];
 
@@ -581,15 +578,30 @@
 
 /// 计算并返回 header 在指定宽度下的适配高度
 - (CGFloat)fittingHeightForWidth:(CGFloat)width {
-    // 给一个足够大的高度，让自动布局自适应压缩
-    self.frame = CGRectMake(0, 0, width, 10000);
-    [self setNeedsLayout];
-    [self layoutIfNeeded];
-
+    // Only measure when the container width or content changes.
+    if (self.airMeasuredHeight > 0 && fabs(width - self.airMeasuredWidth) < 0.5)
+        return self.airMeasuredHeight;
+    self.airMeasuredWidth = width;
+    CGRect previous = self.frame;
+    self.frame = CGRectMake(0, 0, width, MAX(1, previous.size.height));
+    [self rebuildCategoriesStackWithCategories:self.airCategories];
+    CGFloat required = 0;
+    for (UIView *item in self.metaInfoStack.arrangedSubviews) {
+        if (item.hidden) continue;
+        if (required > 0) required += 14;
+        required += [item systemLayoutSizeFittingSize:UILayoutFittingCompressedSize].width;
+    }
+    BOOL stack = required > width - 64;
+    self.metaInfoStack.axis = stack ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
+    self.metaInfoStack.alignment = stack ? UIStackViewAlignmentLeading : UIStackViewAlignmentCenter;
+    self.metaInfoStack.spacing = stack ? 6 : 14;
+    [self evaluateDescriptionTruncation];
     CGSize size = [self systemLayoutSizeFittingSize:CGSizeMake(width, UILayoutFittingCompressedSize.height)
                                          withHorizontalFittingPriority:UILayoutPriorityRequired
                                                verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
-    return ceil(size.height);
+    self.airMeasuredHeight = ceil(size.height);
+    self.frame = CGRectMake(previous.origin.x, previous.origin.y, width, self.airMeasuredHeight);
+    return self.airMeasuredHeight;
 }
 
 @end

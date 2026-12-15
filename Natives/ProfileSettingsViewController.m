@@ -228,12 +228,28 @@ static NSString * localizeProfileTitle(NSString *title) {
 
 - (void)viewWillTransitionToSize:(CGSize)size withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator {
     [super viewWillTransitionToSize:size withTransitionCoordinator:coordinator];
+    // Preserve the section currently being read across single/split layouts.
+    UITableView *source = !self.rightTableView.hidden && self.rightTableView.contentOffset.y >
+        -self.rightTableView.adjustedContentInset.top + 1 ? self.rightTableView : self.leftTableView;
+    NSIndexPath *first = [source.indexPathsForVisibleRows sortedArrayUsingSelector:@selector(compare:)].firstObject;
+    NSInteger global = first ? [self globalSectionForTableView:source localSection:first.section] : -1;
+    BOOL splitBefore = !self.rightTableView.hidden;
+    BOOL scrolled = source.contentOffset.y > -source.adjustedContentInset.top + 1;
     // 横竖屏切换时，重新计算 tableHeaderView（Hero 卡片）的高度，并切换双列布局
     [coordinator animateAlongsideTransition:^(id<UIViewControllerTransitionCoordinatorContext>  _Nonnull context) {
         [self.view setNeedsLayout];
         [self.view layoutIfNeeded];
     } completion:^(id<UIViewControllerTransitionCoordinatorContext>  _Nonnull context) {
-        // 转场完成后再次应用背景模糊（frame 已稳定）
+        if (first && scrolled && global >= 0 && !context.isCancelled && splitBefore != !self.rightTableView.hidden) {
+            UITableView *target = !self.rightTableView.hidden && global >= 3 ? self.rightTableView : self.leftTableView;
+            NSUInteger section = [[self visibleSectionsForTableView:target] indexOfObject:@(global)];
+            if (section != NSNotFound && section < (NSUInteger)target.numberOfSections &&
+                first.row < [target numberOfRowsInSection:section]) {
+                [target scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:first.row inSection:section]
+                              atScrollPosition:UITableViewScrollPositionTop animated:NO];
+            }
+        }
+        // Refresh the background after the transition.
         [self applyBackgroundBlurToTableView];
     }];
 }

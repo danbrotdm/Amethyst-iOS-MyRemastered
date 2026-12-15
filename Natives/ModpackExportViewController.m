@@ -20,6 +20,7 @@
 #import "PLProfiles.h"
 
 @interface ModpackExportViewController () <UITextFieldDelegate, UITableViewDataSource, UITableViewDelegate>
+@property(nonatomic) CGSize airLastFormSize;
 
 // 数据
 @property (nonatomic, strong) NSArray<NSString *> *profileNames;
@@ -748,6 +749,25 @@
 }
 
 #pragma mark - UITextFieldDelegate
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    CGSize viewport = self.scrollView.bounds.size;
+    if (CGSizeEqualToSize(viewport, self.airLastFormSize)) return;
+    self.airLastFormSize = viewport;
+    if (self.scrollView.dragging || self.scrollView.decelerating) return;
+    UITextField *field = self.nameField.isFirstResponder ? self.nameField :
+        (self.versionField.isFirstResponder ? self.versionField : self.authorField);
+    if (!field.isFirstResponder) return;
+    CGRect rect = [field convertRect:field.bounds toView:self.scrollView];
+    if (!CGRectContainsRect(self.scrollView.bounds, rect))
+        [self.scrollView scrollRectToVisible:CGRectInset(rect, 0, -8) animated:NO];
+}
+
+- (void)textFieldDidBeginEditing:(UITextField *)textField {
+    self.airLastFormSize = CGSizeZero;
+    [self.view setNeedsLayout];
+}
 
 - (BOOL)textFieldShouldReturn:(UITextField *)textField {
     [textField resignFirstResponder];

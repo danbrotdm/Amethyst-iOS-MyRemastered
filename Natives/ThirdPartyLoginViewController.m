@@ -467,6 +467,18 @@
 
 #pragma mark - UITextFieldDelegate
 
+- (void)airRevealActiveField {
+    UITextField *field = self.usernameField.isFirstResponder ? self.usernameField :
+        (self.passwordField.isFirstResponder ? self.passwordField : self.serverField);
+    if (!field.isFirstResponder) return;
+    CGRect rect = [field convertRect:field.bounds toView:self.scrollView];
+    [self.scrollView scrollRectToVisible:CGRectInset(rect, 0, -8) animated:NO];
+}
+
+- (void)textFieldDidBeginEditing:(UITextField *)textField {
+    [self airRevealActiveField];
+}
+
 - (BOOL)textFieldShouldReturn:(UITextField *)textField {
     if (textField == self.usernameField) {
         [self.passwordField becomeFirstResponder];
@@ -494,6 +506,7 @@
     insets.bottom = keyboardHeight > 0 ? keyboardHeight + 12 : 0;
     self.scrollView.contentInset = insets;
     self.scrollView.scrollIndicatorInsets = insets;
+    if (keyboardHeight > 0 && !self.scrollView.dragging) [self airRevealActiveField];
 }
 
 - (void)keyboardWillHide:(NSNotification *)notification {

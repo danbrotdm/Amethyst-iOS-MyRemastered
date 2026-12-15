@@ -23,6 +23,11 @@ static inline double PLAirHomeLaunchWidth(double safeWidth) {
 static inline int PLAirHomeUsesTwoRows(double safeWidth, double requiredWidth) {
     return safeWidth < requiredWidth;
 }
+static inline int PLAirStackDialogActions(double safeWidth, double safeHeight, double widest) {
+    double dialog = PLAirClamp(safeWidth - 24, 0, 520);
+    return safeHeight >= 420 && dialog - 36 - 16 < 3 * widest;
+}
+
 static inline int PLAirInlineVersionSearch(double width, double height, int versionTab) {
     return versionTab && width >= 560 && width > height && height < 500;
 }

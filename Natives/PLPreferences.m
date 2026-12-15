@@ -168,6 +168,10 @@ NSString *const PREF_MOD_MIRROR = @"general.mod_mirror";
             //   键必须在此注册：否则 getPrefBool/setter 因键不存在而静默失败，设置页既读不出也存不下。
             @"tap_default_left": @NO,
             @"button_scale": @(100),
+            @"air_safe_game": @YES,
+            @"air_game_padding": @6,
+            @"air_gui_scale": @0,
+            @"air_button_gap": @4,
             @"mouse_scale": @(100),
             @"mouse_speed": @(100),
             @"virtmouse_enable": @NO,

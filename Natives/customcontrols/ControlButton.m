@@ -1,3 +1,4 @@
+#import "../AirPlayLayout.h"
 #import "ControlButton.h"
 #import "ControlLayout.h"
 #import "CustomControlsUtils.h"
@@ -103,7 +104,7 @@
 - (void)preProcessProperties {
     CGFloat currentScale = [((ControlLayout *)self.superview).layoutDictionary[@"scaledAt"] floatValue];
     CGFloat savedScale = getPrefFloat(@"control.button_scale");
-    if (currentScale != savedScale) {
+    if (currentScale > 0 && savedScale > 0 && currentScale != savedScale) {
         self.properties[@"width"] = @([self.properties[@"width"] floatValue] * savedScale / currentScale);
         self.properties[@"height"] = @([self.properties[@"height"] floatValue] * savedScale / currentScale);
     }
@@ -151,7 +152,7 @@
     INSERT_VALUE("height", ([NSString stringWithFormat:@"%f", height * screenScale]));
     INSERT_VALUE("screen_width", ([NSString stringWithFormat:@"%f", screenWidth]));
     INSERT_VALUE("screen_height", ([NSString stringWithFormat:@"%f", screenHeight]));
-    INSERT_VALUE("margin", ([NSString stringWithFormat:@"%f", 2.0 * screenScale]));
+    INSERT_VALUE("margin", ([NSString stringWithFormat:@"%f", MIN(12.0, MAX(0.0, getPrefFloat(@"control.air_button_gap"))) * screenScale]));
     INSERT_VALUE("preferred_scale", ([NSString stringWithFormat:@"%f", getPrefFloat(@"control.button_scale")]));
 
     string = [self processFunctions:string];
@@ -214,6 +215,11 @@
     CGFloat propY = [self calculateDynamicPos:propDynamicY];
 
     // Update other properties
+    if (!isControlModifiable && [self.superview isKindOfClass:ControlLayout.class]) {
+        CGSize size = self.superview.bounds.size;
+        AirPlayRect rect = AirFitButton((AirPlayRect){propX, propY, propW, propH}, size.width, size.height);
+        propX = rect.x; propY = rect.y; propW = rect.width; propH = rect.height;
+    }
     self.frame = CGRectMake(propX, propY, propW, propH);
     self.alpha = [self.properties[@"opacity"] floatValue];
     self.alpha = MAX(self.alpha, isControlModifiable ? 0.1 : 0.01);

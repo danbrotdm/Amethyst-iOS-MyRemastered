@@ -1,3 +1,4 @@
+#import "AirPlayLayout.h"
 /*
  * V3 input bridge implementation.
  *
@@ -1090,8 +1091,10 @@ void closeGLFWWindow() {
 // 设置里改 GUI 大小必然经过"开菜单(grab off) → 改 → 关菜单(grab on)"，
 // 下一次切换即拿到新值。文件只在切换沿读取，开销可忽略。
 // ============================================================================
+static int airReportedScale, airScaleWidth, airScaleHeight;
 static int readGuiScaleFromOptions(void) {
-    const char *gameDir = getenv("POJAV_GAME_DIR");
+    const char *gameDir = getenv("AIR_ACTIVE_GAME_DIR");
+    if (!gameDir) gameDir = getenv("POJAV_GAME_DIR");
     if (gameDir == NULL) return 0;
     char path[PATH_MAX];
     if (snprintf(path, sizeof(path), "%s/options.txt", gameDir) >= (int)sizeof(path)) return 0;
@@ -1113,7 +1116,12 @@ static void refreshGuiScaleNatively(void) {
     int raw = readGuiScaleFromOptions();
     if (windowWidth <= 0 || windowHeight <= 0) return;   // 启动早期兜底
     int autoScale = MAX(MIN(windowWidth / 320, windowHeight / 240), 1);
-    int newScale = (raw == 0 || autoScale < raw) ? autoScale : raw;
+    int newScale = AirGuiScale(windowWidth, windowHeight, raw);
+    if (airScaleWidth != windowWidth || airScaleHeight != windowHeight) airReportedScale = 0;
+    if (airReportedScale > 0)
+        newScale = airReportedScale;
+    airScaleWidth = windowWidth;
+    airScaleHeight = windowHeight;
     if (newScale != guiScale) {
         NSLog(@"[HotbarDiag] Task63 native guiScale refresh: %d -> %d (raw=%d auto=%d win=%dx%d)",
               guiScale, newScale, raw, autoScale, windowWidth, windowHeight);
@@ -1167,20 +1175,7 @@ static JavaVM *ame_resolveRuntimeVM(void) {
 //   scale = 1; while (w/(scale+1) >= 320 && h/(scale+1) >= 240) scale++;
 // 对 2436x1125 得 4，与 GLFW 路径下实测值一致。
 // ============================================================================
-static int ame_deriveGuiScale(void) {
-    // Air Task63 同口径：以启动器告知 MC 的窗口像素（windowWidth/Height）
-    // 为准，而非未缩放的物理屏。非 100% 分辨率下二者不同，用物理尺寸会把
-    // 物品栏命中区放大 1/resolutionScale 倍而点不中。
-    int w = (windowWidth > 0) ? (int)windowWidth : (int)physicalWidth;
-    int h = (windowHeight > 0) ? (int)windowHeight : (int)physicalHeight;
-    if (w <= 0 || h <= 0) return 1;
-    int scale = 1;
-    const int maxScale = 8;
-    while (scale < maxScale && (w / (scale + 1)) >= 320 && (h / (scale + 1)) >= 240) {
-        scale++;
-    }
-    return scale;
-}
+
 
 const int hotbarKeys[9] = {
     GLFW_KEY_1, GLFW_KEY_2, GLFW_KEY_3,
@@ -1192,66 +1187,20 @@ int mcscale(CGFloat input) {
     return (int)((guiScale * input)/resolutionScale);
 }
 int callback_SurfaceViewController_touchHotbar(CGFloat x, CGFloat y) {
-    // 诊断：物品栏点不动时，靠这段代码一次性定位卡在哪一环。
-    // 可能的失败原因互不相关，只看现象无法区分：
-    //   1. isGrabbing 恒为 0 —— SDL3 下抓取状态没同步过来（最常见）
-    //   2. guiScale 卡在初始值 1 —— mcscale() 把命中区域缩小到约 60x6 像素
-    //   3. 传入坐标与 physicalWidth/Height 不同坐标系（rootView vs surfaceView）
-    //   4. resolutionScale 异常
-    // 限频：每 20 次打印一次，避免触摸时刷屏。
-    static int hotbarDiagCount = 0;
-    BOOL shouldLog = ((hotbarDiagCount++ % 20) == 0);
-
-    // guiScale 兜底：JNI 回推在 26.3+SDL3 下可能一次都没成功过，
-    // 此时按 MC auto 规则从物理尺寸推导，避免命中区退化成 180x20 像素。
-    if (guiScale <= 1) {
-        int derived = ame_deriveGuiScale();
-        if (derived > 1) {
-            guiScale = derived;
-            if (shouldLog) {
-                NSLog(@"[HotbarDiag] guiScale fallback derived=%d (JNI never updated)", derived);
-            }
-        }
+    if (!isGrabbing || !(resolutionScale > 0)) return -1;
+    if (airScaleWidth != windowWidth || airScaleHeight != windowHeight) {
+        airReportedScale = 0;
+        refreshGuiScaleNatively();
     }
-
-    if (isGrabbing == JNI_FALSE) {
-        if (shouldLog) {
-            NSLog(@"[HotbarDiag] REJECT isGrabbing=0 | x=%.1f y=%.1f | phys=%dx%d guiScale=%d resScale=%.2f sdlWin=%p",
-                  x, y, (int)physicalWidth, (int)physicalHeight, guiScale,
-                  (double)resolutionScale, g_sdlWindow);
-        }
-        return -1;
-    }
-
-    int barHeight = mcscale(20);
-    int barY = physicalHeight - barHeight;
-    if (y < barY) {
-        if (shouldLog) {
-            NSLog(@"[HotbarDiag] REJECT above bar | y=%.1f < barY=%d (barH=%d physH=%d guiScale=%d resScale=%.2f)",
-                  y, barY, barHeight, (int)physicalHeight, guiScale, (double)resolutionScale);
-        }
-        return -1;
-    }
-
-    int barWidth = mcscale(180);
-    int barX = (physicalWidth / 2) - (barWidth / 2);
-    if (x < barX || x >= barX + barWidth) {
-        if (shouldLog) {
-            NSLog(@"[HotbarDiag] REJECT outside bar | x=%.1f not in [%d,%d) barW=%d physW=%d guiScale=%d resScale=%.2f",
-                  x, barX, barX + barWidth, barWidth, (int)physicalWidth, guiScale, (double)resolutionScale);
-        }
-        return -1;
-    }
-
-    int slot = hotbarKeys[(int) MathUtils_map(x, barX, barX + barWidth, 0, 9)];
-    if (shouldLog) {
-        NSLog(@"[HotbarDiag] HIT slot key=%d | x=%.1f barX=%d barW=%d physW=%d guiScale=%d",
-              slot, x, barX, barWidth, (int)physicalWidth, guiScale);
-    }
-    return slot;
+    int slot = AirHotbarSlot(x, y, physicalWidth, physicalHeight, (double)guiScale / resolutionScale);
+    return slot < 0 ? -1 : hotbarKeys[slot];
 }
 
 JNIEXPORT void JNICALL Java_net_kdt_pojavlaunch_uikit_UIKit_updateMCGuiScale(JNIEnv* env, jclass clazz, jint scale) {
+    if (scale <= 0) return;
+    airScaleWidth = windowWidth;
+    airScaleHeight = windowHeight;
+    airReportedScale = scale;
     guiScale = scale;
 }
 

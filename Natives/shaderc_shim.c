@@ -177,6 +177,7 @@
 // 数循环全绿；preprocess→parse 的 C 接口强序（parse 编译的是
 // preprocessedGLSL 而非原始源码）已内建。
 
+#include "AirCloudShader.h"
 #include <dirent.h>
 #include <dlfcn.h>
 #include <errno.h>
@@ -1152,6 +1153,19 @@ static void *ame_shaderc_shim_compile(const char *sym, void *compiler,
                     "will report 'extension not requested'\n",
                     seq, options);
         }
+    }
+    // Patch the owned buffer before hashing so stale SPIR-V cannot be reused.
+    if (kind == 0 && input_file && !strcmp(input_file, "minecraft:core/clouds")) {
+        if (!ame_expanded_local && source && source_size && source_size < SIZE_MAX) {
+            ame_expanded_local = malloc(source_size + 1);
+            if (ame_expanded_local) {
+                memcpy(ame_expanded_local, source, source_size);
+                ame_expanded_local[source_size] = 0;
+                source = ame_expanded_local;
+            }
+        }
+        int renamed = air_fix_cloud_shader(ame_expanded_local, source_size, kind, input_file);
+        fprintf(stderr, "[AirCloud] renamed %d vertex tokens before cache lookup\n", renamed);
     }
     // Task 43：磁盘缓存优先于一切编译路径（命中 = 毫秒级返回 + 零 glslang
     // 暴露 + 零崩溃窗口）。key 覆盖 entry/kind/源码/输入名/入口名/options

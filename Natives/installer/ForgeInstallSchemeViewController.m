@@ -48,6 +48,7 @@
 
 - (void)setupTitleLabel {
     self.titleLabel = [[UILabel alloc] init];
+    self.titleLabel.numberOfLines = 0;
     self.titleLabel.text = localize(@"i18n_str_1130", nil);
     self.titleLabel.font = [UIFont boldSystemFontOfSize:20];
     self.titleLabel.textColor = [UIColor labelColor];
@@ -69,7 +70,7 @@
     self.stackView = [[UIStackView alloc] init];
     self.stackView.axis = UILayoutConstraintAxisVertical;
     self.stackView.spacing = 16;
-    self.stackView.distribution = UIStackViewDistributionFillEqually;
+    self.stackView.distribution = UIStackViewDistributionFill;
     self.stackView.translatesAutoresizingMaskIntoConstraints = NO;
     [self.contentContainer addSubview:self.stackView];
 }
@@ -115,6 +116,7 @@
     [card addSubview:iconImageView];
 
     UILabel *titleLabel = [[UILabel alloc] init];
+    titleLabel.numberOfLines = 0;
     titleLabel.text = title;
     titleLabel.font = [UIFont boldSystemFontOfSize:18];
     titleLabel.textColor = [UIColor labelColor];
@@ -122,6 +124,7 @@
     [card addSubview:titleLabel];
 
     UILabel *subtitleLabel = [[UILabel alloc] init];
+    subtitleLabel.numberOfLines = 0;
     subtitleLabel.text = subtitle;
     subtitleLabel.font = [UIFont systemFontOfSize:14];
     subtitleLabel.textColor = [UIColor secondaryLabelColor];
@@ -155,18 +158,46 @@
     return card;
 }
 
+- (void)viewWillLayoutSubviews {
+    [super viewWillLayoutSubviews];
+    CGFloat width = CGRectGetWidth(self.view.safeAreaLayoutGuide.layoutFrame);
+    self.stackView.axis = width >= 620 ? UILayoutConstraintAxisHorizontal : UILayoutConstraintAxisVertical;
+    self.stackView.distribution = width >= 620 ? UIStackViewDistributionFillEqually : UIStackViewDistributionFill;
+}
+
 - (void)setupConstraints {
+    UIScrollView *scroll = [[UIScrollView alloc] init];
+    scroll.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:scroll];
+    UIView *body = [[UIView alloc] init];
+    body.translatesAutoresizingMaskIntoConstraints = NO;
+    [scroll addSubview:body];
+    [body addSubview:self.contentContainer];
+    UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
+    NSLayoutConstraint *fit = [body.heightAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.heightAnchor];
+    fit.priority = UILayoutPriorityDefaultLow;
     [NSLayoutConstraint activateConstraints:@[
-        [self.contentContainer.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:24],
-        [self.contentContainer.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-24],
-        [self.contentContainer.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor]
+        [scroll.topAnchor constraintEqualToAnchor:safe.topAnchor],
+        [scroll.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],
+        [scroll.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
+        [scroll.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
+        [body.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor],
+        [body.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor],
+        [body.leadingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.leadingAnchor],
+        [body.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor],
+        [body.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor],
+        [body.heightAnchor constraintGreaterThanOrEqualToAnchor:scroll.frameLayoutGuide.heightAnchor], fit,
+        [self.contentContainer.leadingAnchor constraintEqualToAnchor:body.leadingAnchor constant:16],
+        [self.contentContainer.trailingAnchor constraintEqualToAnchor:body.trailingAnchor constant:-16],
+        [self.contentContainer.topAnchor constraintGreaterThanOrEqualToAnchor:body.topAnchor constant:12],
+        [self.contentContainer.centerYAnchor constraintEqualToAnchor:body.centerYAnchor]
     ]];
 
     [NSLayoutConstraint activateConstraints:@[
         [self.closeButton.topAnchor constraintEqualToAnchor:self.contentContainer.topAnchor],
         [self.closeButton.trailingAnchor constraintEqualToAnchor:self.contentContainer.trailingAnchor],
-        [self.closeButton.widthAnchor constraintEqualToConstant:32],
-        [self.closeButton.heightAnchor constraintEqualToConstant:32]
+        [self.closeButton.widthAnchor constraintEqualToConstant:44],
+        [self.closeButton.heightAnchor constraintEqualToConstant:44]
     ]];
 
     [NSLayoutConstraint activateConstraints:@[
@@ -183,8 +214,8 @@
     ]];
 
     [NSLayoutConstraint activateConstraints:@[
-        [self.originalCard.heightAnchor constraintEqualToConstant:100],
-        [self.directCard.heightAnchor constraintEqualToConstant:100]
+        [self.originalCard.heightAnchor constraintGreaterThanOrEqualToConstant:88],
+        [self.directCard.heightAnchor constraintGreaterThanOrEqualToConstant:88]
     ]];
 }
 

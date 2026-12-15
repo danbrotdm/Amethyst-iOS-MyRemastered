@@ -586,8 +586,8 @@ static NSArray<NSString *> *PALParseForgeMetaXML(NSData *data, NSString *gameVer
 
     [NSLayoutConstraint activateConstraints:@[
         [self.tableView.topAnchor constraintEqualToAnchor:self.view.topAnchor],
-        [self.tableView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
-        [self.tableView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [self.tableView.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor],
+        [self.tableView.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor],
         [self.tableView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
 
         [self.loadingIndicator.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
@@ -1127,8 +1127,8 @@ static NSArray<NSString *> *PALParseForgeMetaXML(NSData *data, NSString *gameVer
 
     [NSLayoutConstraint activateConstraints:@[
         [_nameBar.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:8],
-        [_nameBar.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:16],
-        [_nameBar.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-16],
+        [_nameBar.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor constant:16],
+        [_nameBar.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor constant:-16],
         [_nameBar.heightAnchor constraintEqualToConstant:40],
 
         [label.leadingAnchor constraintEqualToAnchor:_nameBar.leadingAnchor constant:12],
@@ -1167,8 +1167,8 @@ static NSArray<NSString *> *PALParseForgeMetaXML(NSData *data, NSString *gameVer
 
     [NSLayoutConstraint activateConstraints:@[
         [_tableView.topAnchor constraintEqualToAnchor:_nameBar.bottomAnchor constant:8],
-        [_tableView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
-        [_tableView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [_tableView.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor],
+        [_tableView.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor],
         [_tableView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
     ]];
 }

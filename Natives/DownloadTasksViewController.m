@@ -1,3 +1,4 @@
+#import "AirScrollViews.h"
 #import "utils.h"
 #import "DownloadTasksViewController.h"
 #import "DownloadTaskManager.h"
@@ -749,23 +750,24 @@ static const CGFloat kSectionInset = 16.0;
     [self.headerView addSubview:self.historyButton];
 
     [NSLayoutConstraint activateConstraints:@[
-        [self.headerView.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:12],
-        [self.headerView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:kSectionInset],
-        [self.headerView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-kSectionInset],
-        [self.headerView.heightAnchor constraintEqualToConstant:56],
+        [self.headerView.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:6],
+        [self.headerView.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor constant:kSectionInset],
+        [self.headerView.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor constant:-kSectionInset],
+        [self.headerView.heightAnchor constraintEqualToConstant:48],
 
-        [self.titleLabel.leadingAnchor constraintEqualToAnchor:self.headerView.leadingAnchor constant:16],
+        [self.titleLabel.leadingAnchor constraintEqualToAnchor:self.headerView.leadingAnchor constant:12],
+        [self.titleLabel.trailingAnchor constraintLessThanOrEqualToAnchor:self.historyButton.leadingAnchor constant:-6],
         [self.titleLabel.centerYAnchor constraintEqualToAnchor:self.headerView.centerYAnchor],
 
         [self.closeButton.trailingAnchor constraintEqualToAnchor:self.headerView.trailingAnchor constant:-12],
         [self.closeButton.centerYAnchor constraintEqualToAnchor:self.headerView.centerYAnchor],
-        [self.closeButton.widthAnchor constraintEqualToConstant:36],
-        [self.closeButton.heightAnchor constraintEqualToConstant:36],
+        [self.closeButton.widthAnchor constraintEqualToConstant:44],
+        [self.closeButton.heightAnchor constraintEqualToConstant:44],
 
         [self.historyButton.trailingAnchor constraintEqualToAnchor:self.closeButton.leadingAnchor constant:-8],
         [self.historyButton.centerYAnchor constraintEqualToAnchor:self.headerView.centerYAnchor],
-        [self.historyButton.widthAnchor constraintEqualToConstant:36],
-        [self.historyButton.heightAnchor constraintEqualToConstant:36]
+        [self.historyButton.widthAnchor constraintEqualToConstant:44],
+        [self.historyButton.heightAnchor constraintEqualToConstant:44]
     ]];
 }
 
@@ -777,17 +779,17 @@ static const CGFloat kSectionInset = 16.0;
     [self.view addSubview:self.stateSegmentedControl];
 
     [NSLayoutConstraint activateConstraints:@[
-        [self.stateSegmentedControl.topAnchor constraintEqualToAnchor:self.headerView.bottomAnchor constant:12],
-        [self.stateSegmentedControl.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:kSectionInset],
-        [self.stateSegmentedControl.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-kSectionInset],
+        [self.stateSegmentedControl.topAnchor constraintEqualToAnchor:self.headerView.bottomAnchor constant:6],
+        [self.stateSegmentedControl.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor constant:kSectionInset],
+        [self.stateSegmentedControl.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor constant:-kSectionInset],
         [self.stateSegmentedControl.heightAnchor constraintEqualToConstant:36]
     ]];
 }
 
 - (void)setupTypeFilter {
-    self.typeScrollView = [[UIScrollView alloc] init];
+    self.typeScrollView = [[AirFilterScroll alloc] init];
     self.typeScrollView.translatesAutoresizingMaskIntoConstraints = NO;
-    self.typeScrollView.showsHorizontalScrollIndicator = NO;
+    self.typeScrollView.showsHorizontalScrollIndicator = YES;
     self.typeScrollView.alwaysBounceHorizontal = YES;
     [self.view addSubview:self.typeScrollView];
 
@@ -800,10 +802,10 @@ static const CGFloat kSectionInset = 16.0;
     [self.typeScrollView addSubview:self.typeStackView];
 
     [NSLayoutConstraint activateConstraints:@[
-        [self.typeScrollView.topAnchor constraintEqualToAnchor:self.stateSegmentedControl.bottomAnchor constant:12],
-        [self.typeScrollView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:kSectionInset],
-        [self.typeScrollView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-kSectionInset],
-        [self.typeScrollView.heightAnchor constraintEqualToConstant:40],
+        [self.typeScrollView.topAnchor constraintEqualToAnchor:self.stateSegmentedControl.bottomAnchor constant:6],
+        [self.typeScrollView.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor constant:kSectionInset],
+        [self.typeScrollView.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor constant:-kSectionInset],
+        [self.typeScrollView.heightAnchor constraintEqualToConstant:44],
 
         [self.typeStackView.topAnchor constraintEqualToAnchor:self.typeScrollView.topAnchor],
         [self.typeStackView.leadingAnchor constraintEqualToAnchor:self.typeScrollView.leadingAnchor],
@@ -839,8 +841,8 @@ static const CGFloat kSectionInset = 16.0;
 
     [NSLayoutConstraint activateConstraints:@[
         [self.collectionView.topAnchor constraintEqualToAnchor:self.typeScrollView.bottomAnchor constant:4],
-        [self.collectionView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
-        [self.collectionView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [self.collectionView.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor],
+        [self.collectionView.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor],
         [self.collectionView.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor]
     ]];
 }
@@ -849,6 +851,7 @@ static const CGFloat kSectionInset = 16.0;
     self.emptyStateView = [[UIView alloc] init];
     self.emptyStateView.translatesAutoresizingMaskIntoConstraints = NO;
     self.emptyStateView.backgroundColor = [UIColor clearColor];
+    self.emptyStateView.userInteractionEnabled = NO;
     self.emptyStateView.hidden = YES;
     [self.view addSubview:self.emptyStateView];
 

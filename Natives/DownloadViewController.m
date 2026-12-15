@@ -527,6 +527,9 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
 // versionFilterSegment 高度约束：版本 tab 显示（约 32pt），其他 tab 设为 0，
 // 避免 hidden=YES 时仍占空间导致 tabSegment 与 searchBar 之间出现"大白条"。
 @property (nonatomic, strong) NSLayoutConstraint *versionFilterHeightConstraint;
+@property (nonatomic, strong) NSArray<NSLayoutConstraint *> *airStackedSearch;
+@property (nonatomic, strong) NSArray<NSLayoutConstraint *> *airInlineSearch;
+@property (nonatomic, strong) NSLayoutConstraint *airFilterGap;
 @property (nonatomic, strong) UISearchBar *searchBar;
 @property (nonatomic, strong) UIButton *filterButton;
 @property (nonatomic, strong) NSLayoutConstraint *filterButtonWidthConstraint;
@@ -820,6 +823,10 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
     [self setupDatapackTableView];
     [self setupWorldTableView];
     [self setupLoadingIndicator];
+    for (UIScrollView *results in @[self.versionCollectionView, self.modTableView, self.shaderTableView,
+                                     self.modpackTableView, self.resourcepackTableView, self.datapackTableView, self.worldTableView]) {
+        results.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
+    }
     [self setupEmptyLabel];
 }
 
@@ -894,10 +901,10 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
         segmentWidth = MAX(segmentWidth, ceil([title sizeWithAttributes:attrs].width) + 20);
     }
     self.versionFilterHeightConstraint = [scroll.heightAnchor constraintEqualToConstant:44];
+    self.airFilterGap = [scroll.topAnchor constraintEqualToAnchor:self.tabSegmentScrollView.bottomAnchor constant:6];
+    self.airFilterGap.active = YES;
     [NSLayoutConstraint activateConstraints:@[
-        [scroll.topAnchor constraintEqualToAnchor:self.tabSegmentScrollView.bottomAnchor constant:8],
         [scroll.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor constant:12],
-        [scroll.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor constant:-12],
         self.versionFilterHeightConstraint,
         [self.versionFilterSegment.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor],
         [self.versionFilterSegment.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor],
@@ -952,13 +959,19 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
     [self.importModpackButton addTarget:self action:@selector(openImportModpackView) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:self.importModpackButton];
 
+    UIScrollView *filters = self.versionFilterScrollView;
+    self.airStackedSearch = @[
+        [filters.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor constant:-12],
+        [self.searchBar.topAnchor constraintEqualToAnchor:filters.bottomAnchor constant:4],
+        [self.searchBar.leadingAnchor constraintEqualToAnchor:self.filterSidebarContainer.trailingAnchor constant:8]
+    ];
+    self.airInlineSearch = @[
+        [filters.widthAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.widthAnchor multiplier:0.54],
+        [self.searchBar.topAnchor constraintEqualToAnchor:filters.topAnchor],
+        [self.searchBar.leadingAnchor constraintEqualToAnchor:filters.trailingAnchor constant:8]
+    ];
+    [NSLayoutConstraint activateConstraints:self.airStackedSearch];
     [NSLayoutConstraint activateConstraints:@[
-        // 搜索框放在版本筛选框下方，避免与 versionFilterSegment 重合。
-        // 关键修复：searchBar.leading 跟随 filterSidebarContainer.trailing（与各 tab 表格一致），
-        // 这样侧边筛选栏展开时搜索框会自动右移避让，不再被筛选栏遮挡。
-        // 之前 searchBar.leading = view.leading+8，侧栏展开（140/180pt）时水平重叠遮挡搜索框左半部分。
-        [self.searchBar.topAnchor constraintEqualToAnchor:self.versionFilterScrollView.bottomAnchor constant:8],
-        [self.searchBar.leadingAnchor constraintEqualToAnchor:self.filterSidebarContainer.trailingAnchor constant:8],
         [self.searchBar.trailingAnchor constraintEqualToAnchor:self.importModpackButton.leadingAnchor constant:-8],
 
         [self.importModpackButton.centerYAnchor constraintEqualToAnchor:self.searchBar.centerYAnchor],
@@ -1031,6 +1044,13 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
     UIEdgeInsets safe = self.view.safeAreaInsets;
     CGFloat width = CGRectGetWidth(self.view.bounds) - safe.left - safe.right;
     CGFloat height = CGRectGetHeight(self.view.bounds) - safe.top - safe.bottom;
+    BOOL inlineSearch = PLAirInlineVersionSearch(width, height, index == 0);
+    if (self.airInlineSearch && self.airInlineSearch.firstObject.active != inlineSearch) {
+        [NSLayoutConstraint deactivateConstraints:(inlineSearch ? self.airStackedSearch : self.airInlineSearch)];
+        [NSLayoutConstraint activateConstraints:(inlineSearch ? self.airInlineSearch : self.airStackedSearch)];
+    }
+    CGFloat gap = index == 0 ? 6 : 0;
+    if (self.airFilterGap.constant != gap) self.airFilterGap.constant = gap;
     CGFloat sidebarWidth = PLAirCatalogSidebarWidth(width, height, index == 0);
     BOOL showSidebar = sidebarWidth > 0;
     if (self.filterSidebarContainer.hidden != !showSidebar) {

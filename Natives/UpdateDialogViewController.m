@@ -212,21 +212,16 @@ static NSAttributedString *AMERenderMarkdown(NSString *markdown, UIFont *bodyFon
     [self.view addSubview:container];
     self.containerView = container;
 
-    // ★ [ISSUE-90] 小屏(SE 320×568 / 6s 375×667)弹窗宽度必须夹在屏内：
-    //   原式 MAX(320, MIN(520, view.w-80)) 在 320 屏上会把容器顶到 320pt(=整屏宽,左右留白归零)，
-    //   375 屏上顶到 320(=只剩 27.5pt 边距，也比设计意图的 40pt 窄)。
-    //   改为：先取设计上限 maxWidth，再夹到 [280, view.w-32] ⇒ 任何机型都不越界、且保留可读最小宽。
-    CGFloat maxWidth = MIN(520.0, CGRectGetWidth(self.view.bounds) - 80.0);
-    CGFloat maxHeight = MIN(560.0, CGRectGetHeight(self.view.bounds) - 60.0);
-    CGFloat safeW = CGRectGetWidth(self.view.bounds) - 32.0;     // ★ [ISSUE-90] 左右各至少 16pt
-    if (safeW < 1.0) safeW = CGRectGetWidth(self.view.bounds);
-    CGFloat dialogWidth = MIN(MAX(280.0, maxWidth), safeW);      // ★ [ISSUE-90]
-
+    UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
+    NSLayoutConstraint *width = [container.widthAnchor constraintEqualToConstant:520];
+    NSLayoutConstraint *height = [container.heightAnchor constraintEqualToConstant:560];
+    width.priority = height.priority = UILayoutPriorityDefaultHigh;
     [NSLayoutConstraint activateConstraints:@[
-        [container.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
-        [container.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor],
-        [container.widthAnchor constraintEqualToConstant:dialogWidth],
-        [container.heightAnchor constraintLessThanOrEqualToConstant:MAX(280.0, maxHeight)]
+        [container.centerXAnchor constraintEqualToAnchor:safe.centerXAnchor],
+        [container.centerYAnchor constraintEqualToAnchor:safe.centerYAnchor],
+        [container.widthAnchor constraintLessThanOrEqualToAnchor:safe.widthAnchor constant:-24],
+        [container.heightAnchor constraintLessThanOrEqualToAnchor:safe.heightAnchor constant:-24],
+        width, height
     ]];
 
     /* 顶部：标题 + 版本号 + 发布时间 */
@@ -316,9 +311,9 @@ static NSAttributedString *AMERenderMarkdown(NSString *markdown, UIFont *bodyFon
         [buttonStack.leadingAnchor constraintEqualToAnchor:container.leadingAnchor constant:18.0],
         [buttonStack.trailingAnchor constraintEqualToAnchor:container.trailingAnchor constant:-18.0],
         [buttonStack.bottomAnchor constraintEqualToAnchor:container.bottomAnchor constant:-16.0],
-        [buttonStack.heightAnchor constraintEqualToConstant:40.0],
+        [buttonStack.heightAnchor constraintEqualToConstant:44.0],
 
-        [textView.heightAnchor constraintGreaterThanOrEqualToConstant:120.0]
+        [textView.heightAnchor constraintGreaterThanOrEqualToConstant:44.0]
     ]];
 }
 

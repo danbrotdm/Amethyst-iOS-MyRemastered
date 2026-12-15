@@ -1,3 +1,4 @@
+#import "AirScrollViews.h"
 // ★ [VI-MIGRATE-AUTO] 版本隔离「自动识别迁移」页实现。
 // 形式：选一个文件夹 → 自动识别归属(版本+加载器) → 分组给用户确认 → 再复制。
 // ★ [VI-FLOW]（用户修正 4）：目标（归属到哪个实例 / 目录）**完全由自动识别决定**，
@@ -348,8 +349,8 @@
     if (!cell) {
         cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:cellId];
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
-        sv = [[UIScrollView alloc] initWithFrame:CGRectZero];
-        sv.showsHorizontalScrollIndicator = NO;
+        sv = [[AirFilterScroll alloc] initWithFrame:CGRectZero];
+        sv.showsHorizontalScrollIndicator = YES;
         sv.tag = svTag;
         sv.translatesAutoresizingMaskIntoConstraints = NO;
         [cell.contentView addSubview:sv];
@@ -361,7 +362,18 @@
         ]];
         seg = [[UISegmentedControl alloc] initWithItems:@[]];
         seg.tag = segTag;
+        seg.translatesAutoresizingMaskIntoConstraints = NO;
         [sv addSubview:seg];
+        [seg setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+        [NSLayoutConstraint activateConstraints:@[
+            [seg.leadingAnchor constraintEqualToAnchor:sv.contentLayoutGuide.leadingAnchor],
+            [seg.trailingAnchor constraintEqualToAnchor:sv.contentLayoutGuide.trailingAnchor],
+            [seg.topAnchor constraintEqualToAnchor:sv.contentLayoutGuide.topAnchor],
+            [seg.bottomAnchor constraintEqualToAnchor:sv.contentLayoutGuide.bottomAnchor],
+            [seg.widthAnchor constraintGreaterThanOrEqualToAnchor:sv.frameLayoutGuide.widthAnchor],
+            [seg.heightAnchor constraintEqualToAnchor:sv.frameLayoutGuide.heightAnchor],
+            [sv.heightAnchor constraintGreaterThanOrEqualToConstant:32]
+        ]];
     } else {
         sv = [cell.contentView viewWithTag:svTag];
         seg = (UISegmentedControl *)[sv viewWithTag:segTag];
@@ -376,12 +388,7 @@
     [seg removeTarget:self action:NULL forControlEvents:UIControlEventValueChanged];
     [seg addTarget:self action:action forControlEvents:UIControlEventValueChanged];
 
-    // seg 宽度 = 内容宽度（不足则撑满可见区），放进横向滚动容器。
-    CGSize fit = [seg sizeThatFits:CGSizeMake(CGFLOAT_MAX, 32)];
-    CGFloat visibleW = MAX(0.0, tv.bounds.size.width - 64.0);
-    CGFloat segW = MAX(fit.width, visibleW);
-    seg.frame = CGRectMake(0, 0, segW, 32);
-    sv.contentSize = CGSizeMake(segW, 32);
+    [seg invalidateIntrinsicContentSize];
     return cell;
 }
 

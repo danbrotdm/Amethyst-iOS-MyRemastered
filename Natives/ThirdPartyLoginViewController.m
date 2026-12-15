@@ -101,9 +101,9 @@
 
     [NSLayoutConstraint activateConstraints:@[
         [self.scrollView.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
-        [self.scrollView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
-        [self.scrollView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [self.scrollView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
+        [self.scrollView.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor],
+        [self.scrollView.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor],
+        [self.scrollView.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor],
 
         [self.contentStack.topAnchor constraintEqualToAnchor:self.scrollView.contentLayoutGuide.topAnchor constant:20],
         [self.contentStack.leadingAnchor constraintEqualToAnchor:self.scrollView.contentLayoutGuide.leadingAnchor constant:20],
@@ -142,7 +142,7 @@
     // 注册键盘事件，滚动避免遮挡
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(keyboardWillShow:)
-                                                 name:UIKeyboardWillShowNotification
+                                                 name:UIKeyboardWillChangeFrameNotification
                                                object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(keyboardWillHide:)
@@ -486,9 +486,12 @@
 
 - (void)keyboardWillShow:(NSNotification *)notification {
     CGRect endFrame = [notification.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue];
-    CGFloat keyboardHeight = endFrame.size.height;
+    if (!self.scrollView.window) return;
+    CGRect local = [self.scrollView.window.screen.coordinateSpace convertRect:endFrame toCoordinateSpace:self.scrollView];
+    CGRect overlap = CGRectIntersection(local, self.scrollView.bounds);
+    CGFloat keyboardHeight = CGRectIsNull(overlap) ? 0 : CGRectGetHeight(overlap);
     UIEdgeInsets insets = self.scrollView.contentInset;
-    insets.bottom = keyboardHeight + 20;
+    insets.bottom = keyboardHeight > 0 ? keyboardHeight + 12 : 0;
     self.scrollView.contentInset = insets;
     self.scrollView.scrollIndicatorInsets = insets;
 }

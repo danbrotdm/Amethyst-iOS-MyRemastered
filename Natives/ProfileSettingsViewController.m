@@ -1,3 +1,5 @@
+#import "PLAirLayoutPolicy.h"
+#import "AirScrollViews.h"
 #import "ProfileSettingsViewController.h"
 // ★ [GLASS-LIQUID] 材质统一走风格层(AmeGlassEffect):iOS≥26 ⇒ 系统 UIGlassEffect
 #import "UIKit+GlassSurface.h"
@@ -228,28 +230,8 @@ static NSString * localizeProfileTitle(NSString *title) {
     [super viewWillTransitionToSize:size withTransitionCoordinator:coordinator];
     // 横竖屏切换时，重新计算 tableHeaderView（Hero 卡片）的高度，并切换双列布局
     [coordinator animateAlongsideTransition:^(id<UIViewControllerTransitionCoordinatorContext>  _Nonnull context) {
-        // 切换 rightTableView 的显示状态（横屏时显示）
-        BOOL landscape = size.width > size.height;
-        self.rightTableView.hidden = !landscape;
-
-        // 重新计算 Hero 卡片高度（仅 leftTableView 显示 Hero 卡片）
-        UIView *header = self.leftTableView.tableHeaderView;
-        if (header) {
-            // 横屏时 leftTableView 宽度是总宽度的一半（减去间距）
-            CGFloat headerWidth = landscape ? (size.width / 2.0 - 8.0) : size.width;
-            header.frame = CGRectMake(0, 0, headerWidth, 0);
-            [header setNeedsLayout];
-            [header layoutIfNeeded];
-            CGFloat fittingHeight = [header systemLayoutSizeFittingSize:CGSizeMake(headerWidth, 0)
-                                                    withHorizontalFittingPriority:UILayoutPriorityRequired
-                                                          verticalFittingPriority:UILayoutPriorityFittingSizeLevel].height;
-            header.frame = CGRectMake(0, 0, headerWidth, fittingHeight);
-            self.leftTableView.tableHeaderView = header;
-        }
-
-        // 重新加载两个 tableView 的数据（visible sections 会根据方向变化）
-        [self.leftTableView reloadData];
-        [self.rightTableView reloadData];
+        [self.view setNeedsLayout];
+        [self.view layoutIfNeeded];
     } completion:^(id<UIViewControllerTransitionCoordinatorContext>  _Nonnull context) {
         // 转场完成后再次应用背景模糊（frame 已稳定）
         [self applyBackgroundBlurToTableView];
@@ -266,14 +248,19 @@ static NSString * localizeProfileTitle(NSString *title) {
 /// - 横屏：leftTableView 占左半部分，rightTableView 占右半部分，中间 16pt 间距
 - (void)layoutDualTableViews {
     CGRect bounds = self.view.bounds;
+    UIEdgeInsets safe = self.view.safeAreaInsets;
+    bounds.origin.x += safe.left;
+    bounds.size.width = MAX(0, bounds.size.width - safe.left - safe.right);
     BOOL landscape = [self isLandscape];
+    BOOL changed = (self.rightTableView.hidden == landscape);
+    CGFloat oldWidth = CGRectGetWidth(self.leftTableView.bounds);
 
     if (landscape) {
         // 横屏双列布局
-        CGFloat spacing = 16.0;
+        CGFloat spacing = 12.0;
         CGFloat halfWidth = (bounds.size.width - spacing) / 2.0;
-        self.leftTableView.frame = CGRectMake(0, 0, halfWidth, bounds.size.height);
-        self.rightTableView.frame = CGRectMake(halfWidth + spacing, 0, halfWidth, bounds.size.height);
+        self.leftTableView.frame = CGRectMake(bounds.origin.x, 0, halfWidth, bounds.size.height);
+        self.rightTableView.frame = CGRectMake(bounds.origin.x + halfWidth + spacing, 0, halfWidth, bounds.size.height);
         self.rightTableView.hidden = NO;
     } else {
         // 竖屏单列布局
@@ -282,6 +269,10 @@ static NSString * localizeProfileTitle(NSString *title) {
     }
 
     // 重新计算 Hero 卡片（tableHeaderView）的宽度和高度
+    if (changed || fabs(oldWidth - CGRectGetWidth(self.leftTableView.bounds)) > 0.5) {
+        [self.leftTableView reloadData];
+        [self.rightTableView reloadData];
+    }
     [self relayoutHeroHeader];
 
     // 同步背景模糊视图的 frame
@@ -293,15 +284,15 @@ static NSString * localizeProfileTitle(NSString *title) {
     UIView *header = self.leftTableView.tableHeaderView;
     if (!header) return;
     CGFloat width = self.leftTableView.bounds.size.width;
-    if (width == 0) return;
-    header.frame = CGRectMake(0, 0, width, 0);
-    [header setNeedsLayout];
-    [header layoutIfNeeded];
-    CGFloat fittingHeight = [header systemLayoutSizeFittingSize:CGSizeMake(width, 0)
-                                            withHorizontalFittingPriority:UILayoutPriorityRequired
-                                                  verticalFittingPriority:UILayoutPriorityFittingSizeLevel].height;
-    header.frame = CGRectMake(0, 0, width, fittingHeight);
-    self.leftTableView.tableHeaderView = header;
+    if (width <= 0) return;
+    CGFloat height = ceil([header systemLayoutSizeFittingSize:CGSizeMake(width, 0)
+                              withHorizontalFittingPriority:UILayoutPriorityRequired
+                                    verticalFittingPriority:UILayoutPriorityFittingSizeLevel].height);
+    if (height > 0 && (fabs(header.frame.size.height - height) > 0.5 ||
+                       fabs(header.frame.size.width - width) > 0.5)) {
+        header.frame = CGRectMake(0, 0, width, height);
+        self.leftTableView.tableHeaderView = header;
+    }
 }
 
 /// 同步 leftTableView 和 rightTableView 的 backgroundView frame
@@ -591,7 +582,8 @@ static NSString * localizeProfileTitle(NSString *title) {
 /// 是否处于横屏（宽度 > 高度）
 - (BOOL)isLandscape {
     CGSize size = self.view.bounds.size;
-    return size.width > size.height;
+    UIEdgeInsets safe = self.view.safeAreaInsets;
+    return PLAirProfileSplit(size.width - safe.left - safe.right, size.height);
 }
 
 /// 返回指定 tableView 显示的全局 section 索引数组（★ [INST-SETTINGS] 6 组）
@@ -968,8 +960,14 @@ static NSString * localizeProfileTitle(NSString *title) {
               forControlEvents:UIControlEventValueChanged];
                 // accessoryView 用显式尺寸（三段短文案），避免不同语言/字号下宽度漂移。
                 CGSize segFit = [seg sizeThatFits:CGSizeMake(CGFLOAT_MAX, 44.0)];
-                seg.frame = CGRectMake(0, 0, MAX(186.0, segFit.width), 32.0);
-                cell.accessoryView = seg;
+                CGFloat full = MAX(186.0, ceil(segFit.width));
+                CGFloat visible = MIN(full, MAX(100, tableView.bounds.size.width - 182));
+                AirFilterScroll *strip = [[AirFilterScroll alloc] initWithFrame:CGRectMake(0, 0, visible, 36)];
+                seg.frame = CGRectMake(0, 2, full, 32);
+                [strip addSubview:seg];
+                strip.contentSize = CGSizeMake(full, 36);
+                [strip scrollRectToVisible:CGRectMake(seg.selectedSegmentIndex * full / 3, 0, full / 3, 36) animated:NO];
+                cell.accessoryView = strip;
                 cell.detailTextLabel.text = nil;
             } else if ([title isEqualToString:@"版本自动迁移"]) {
                 // ★ [VI-MIGRATE-AUTO] 点整行打开「选文件夹 → 自动识别 → 分组确认」页。

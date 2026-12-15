@@ -6,6 +6,11 @@ static inline double PLAirClamp(double value, double lo, double hi) {
     return value < lo ? lo : (value > hi ? hi : value);
 }
 
+// Each profile column must fit its inset groups and segmented accessories.
+static inline int PLAirProfileSplit(double width, double height) {
+    return width > height && width >= 2 * 360 + 12;
+}
+
 static inline double PLAirPreferenceAccessoryWidth(double rowWidth) {
     if (rowWidth <= 0) return 104;
     return PLAirClamp(rowWidth * 0.37, 0, 240);
@@ -18,6 +23,10 @@ static inline double PLAirHomeLaunchWidth(double safeWidth) {
 static inline int PLAirHomeUsesTwoRows(double safeWidth, double requiredWidth) {
     return safeWidth < requiredWidth;
 }
+static inline int PLAirInlineVersionSearch(double width, double height, int versionTab) {
+    return versionTab && width >= 560 && width > height && height < 500;
+}
+
 static inline double PLAirCatalogSidebarWidth(double safeWidth, double safeHeight, int isVersionTab) {
     if (isVersionTab || safeWidth < 560 || safeHeight < 420) return 0;
     return PLAirClamp(safeWidth * 0.3, 160, 280);

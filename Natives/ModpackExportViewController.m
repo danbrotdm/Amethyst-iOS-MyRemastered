@@ -116,6 +116,7 @@
     self.scrollView = [[UIScrollView alloc] init];
     self.scrollView.translatesAutoresizingMaskIntoConstraints = NO;
     self.scrollView.alwaysBounceVertical = YES;
+    self.scrollView.keyboardDismissMode = UIScrollViewKeyboardDismissModeInteractive;
     self.scrollView.backgroundColor = [UIColor clearColor];
     [self.view addSubview:self.scrollView];
 
@@ -137,11 +138,13 @@
     // 导出按钮
     [self.formStackView addArrangedSubview:[self createExportButtonSection]];
 
+    NSLayoutYAxisAnchor *bottom = self.view.safeAreaLayoutGuide.bottomAnchor;
+    if (@available(iOS 15.0, *)) bottom = self.view.keyboardLayoutGuide.topAnchor;
     [NSLayoutConstraint activateConstraints:@[
         [self.scrollView.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
-        [self.scrollView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
-        [self.scrollView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [self.scrollView.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor],
+        [self.scrollView.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor],
+        [self.scrollView.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor],
+        [self.scrollView.bottomAnchor constraintEqualToAnchor:bottom],
 
         [self.formStackView.topAnchor constraintEqualToAnchor:self.scrollView.contentLayoutGuide.topAnchor constant:16],
         [self.formStackView.leadingAnchor constraintEqualToAnchor:self.scrollView.contentLayoutGuide.leadingAnchor constant:16],
@@ -612,15 +615,18 @@
     [cancelBtn addTarget:self action:@selector(cancelExport) forControlEvents:UIControlEventTouchUpInside];
     [card addSubview:cancelBtn];
 
+    NSLayoutConstraint *cardWidth = [card.widthAnchor constraintEqualToConstant:300];
+    cardWidth.priority = UILayoutPriorityDefaultHigh;
     [NSLayoutConstraint activateConstraints:@[
         [overlay.topAnchor constraintEqualToAnchor:self.view.topAnchor],
         [overlay.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
         [overlay.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
         [overlay.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
 
-        [card.centerXAnchor constraintEqualToAnchor:overlay.centerXAnchor],
-        [card.centerYAnchor constraintEqualToAnchor:overlay.centerYAnchor],
-        [card.widthAnchor constraintEqualToConstant:300],
+        [card.centerXAnchor constraintEqualToAnchor:overlay.safeAreaLayoutGuide.centerXAnchor],
+        [card.centerYAnchor constraintEqualToAnchor:overlay.safeAreaLayoutGuide.centerYAnchor],
+        cardWidth,
+        [card.widthAnchor constraintLessThanOrEqualToAnchor:overlay.safeAreaLayoutGuide.widthAnchor constant:-24],
 
         [titleLabel.topAnchor constraintEqualToAnchor:card.topAnchor constant:24],
         [titleLabel.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:20],

@@ -665,6 +665,16 @@ extern void setPrefInt(NSString *key, NSInteger value);
     self.launchToExecuteConstraint.constant = portrait ? -6.0 : -8.0;
     self.downloadToJitConstraint.constant   = portrait ? -6.0 : -8.0;
     self.bottomRowMarginConstraint.constant = portrait ? -10.0 : -12.0;
+    if (self.refinedLauncherPanel) {
+        self.launchHeightConstraint.constant = 44;
+        self.jitHeightConstraint.constant = 28;
+        self.jitToLaunchConstraint.constant = -4;
+        self.launchToExecuteConstraint.constant = -4;
+        self.downloadToJitConstraint.constant = -4;
+        self.bottomRowMarginConstraint.constant = -8;
+    }
+
+    // ---- ② 观感 ----
     if (portrait) {
         // 淡色底（accent alpha 0.15）+ 1px accent 描边 + 胶囊圆角
         self.launchButton.backgroundColor = [accent colorWithAlphaComponent:0.15];

@@ -1850,7 +1850,6 @@ int launchJVM(NSString *accountId, id launchTarget, int width, int height, int m
         NSInteger airScale = [getPrefObject(@"control.air_gui_scale") integerValue];
         if (gameDir.length && airScale >= 1 && airScale <= 8) {
             NSString *path = [gameDir stringByAppendingPathComponent:@"options.txt"];
-            NSFileManager *fm = NSFileManager.defaultManager;
             NSDictionary *attrs = [fm attributesOfItemAtPath:path error:nil];
             if ([attrs[NSFileType] isEqual:NSFileTypeRegular] && [attrs fileSize] < 4194304) {
                 NSString *options = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];

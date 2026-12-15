@@ -1848,8 +1848,9 @@ gl_render_window_t* gl_init_context(gl_render_window_t *share) {
     {
         BOOL isMetal = [layer isKindOfClass:CAMetalLayer.class];
         CGSize drawable = isMetal ? ((CAMetalLayer *)layer).drawableSize : CGSizeZero;
-        UIView *layerView = layer.delegate;  // CALayer.delegate == owning UIView
-        BOOL inWindow = (layerView != nil && [(UIView *)layerView window] != nil);
+        id owner = layer.delegate;
+        UIView *layerView = [owner isKindOfClass:UIView.class] ? owner : nil;
+        BOOL inWindow = (layerView != nil && [layerView window] != nil);
         NSLog(@"[RenderDiag] EGL window surface created: surface=%p layer=%p bounds=%.0fx%.0f contentsScale=%.2f drawableSize=%.0fx%.0f ownerInWindow=%d",
               (void *)bundle->surface, (__bridge void *)layer,
               layer.bounds.size.width, layer.bounds.size.height,

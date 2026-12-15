@@ -5901,11 +5901,12 @@ static NSString *PLSha1FromPrimaryFile(NSDictionary *primaryFile) {
     NSMutableArray<ModDependencyItem *> *remaining = [deps mutableCopy];
     NSMutableArray<NSString *> *failures = [NSMutableArray new];
 
-    __block void (^nextStep)(void) = nil;
+    __block __weak void (^weakStep)(void) = nil;
     __weak typeof(self) weakSelf = self;
-    nextStep = ^{
+    void (^startStep)(void) = ^{
+        void (^nextStep)(void) = weakStep;
         __strong typeof(weakSelf) strongSelf = weakSelf;
-        if (!strongSelf) return;
+        if (!strongSelf || !nextStep) return;
         if (remaining.count == 0) {
             if (failures.count > 0) {
                 NSLog(@"[DLVC] %lu dependency(ies) failed for %@: %@",
@@ -5954,7 +5955,8 @@ static NSString *PLSha1FromPrimaryFile(NSDictionary *primaryFile) {
             [[CurseForgeAPI sharedInstance] getVersionsForModWithID:dep.projectId completion:pickAndDownload];
         }
     };
-    nextStep();
+    weakStep = startStep;
+    startStep();
 }
 
 - (void)startDownloadForModItem:(ModItem *)item {

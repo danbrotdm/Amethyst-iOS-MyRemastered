@@ -48,7 +48,7 @@ static const NSTimeInterval kChunkThrottleInterval = 0.2;
 - (void)streamChatWithProvider:(AiProvider *)provider
                       messages:(NSArray<AiMessage *> *)messages
                          tools:(nullable NSArray<NSDictionary *> *)tools
-                       onChunk:(void (^)(NSString * _Nullable delta, NSDictionary * _Nullable toolCalls))onChunk
+                       onChunk:(void (^ _Nullable)(NSString * _Nullable delta, NSDictionary * _Nullable toolCalls))onChunk
                     onComplete:(void (^)(NSDictionary * _Nullable fullResponse, NSError * _Nullable error))onComplete {
     if (!provider || provider.baseURL.length == 0 || provider.model.length == 0) {
         NSError *err = [NSError errorWithDomain:@"AiAPIClient" code:100

@@ -418,7 +418,7 @@ void initialize_gl4es() {
     env(LIBGL_VABGRA, globals4es.vabgra, "Export GL_ARB_vertex_array_bgra extension");
 
     // const char *env_version = GetEnvVar("LIBGL_VERSION");
-    bool env_version = false; // force it not to be modified
+    const char *env_version = NULL; // force it not to be modified
 
     char* version_color = "";
     if (globals4es.use_mc_color)

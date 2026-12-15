@@ -87,11 +87,11 @@
         for (NSDictionary *dict in results) {
             if (![dict isKindOfClass:[NSDictionary class]]) continue;
             ServerItem *item = [[ServerItem alloc] initWithSearchData:dict];
-            item.apiSource = api;
+            item.apiSource = api == ServerDownloadAPICurseForge ? ServerAPISourceCurseForge : ServerAPISourceModrinth;
             if (item.associatedModpackID.length == 0 && [item.projectType isEqualToString:@"modpack"]) {
                 // CurseForge/Modrinth modpack 回退场景：服务器自身即整合包
                 item.associatedModpackID = item.serverID;
-                item.associatedModpackSource = api;
+                item.associatedModpackSource = api == ServerDownloadAPICurseForge ? ServerAPISourceCurseForge : ServerAPISourceModrinth;
             }
             [items addObject:item];
         }
@@ -126,12 +126,12 @@
                 return;
             }
             ServerItem *item = [[ServerItem alloc] initWithSearchData:details];
-            item.apiSource = ServerDownloadAPIModrinth;
+            item.apiSource = ServerAPISourceModrinth;
             [item applyDetailData:details];
             // modpack 回退场景：服务器自身即整合包
             if (item.associatedModpackID.length == 0 && [item.projectType isEqualToString:@"modpack"]) {
                 item.associatedModpackID = item.serverID;
-                item.associatedModpackSource = ServerDownloadAPIModrinth;
+                item.associatedModpackSource = ServerAPISourceModrinth;
             }
             if (completion) dispatch_async(dispatch_get_main_queue(), ^{ completion(item, nil); });
         }];
@@ -152,9 +152,9 @@
             @"title": itemDict[@"title"] ?: @"Unknown",
             @"description": itemDict[@"description"] ?: @""
         }];
-        item.apiSource = ServerDownloadAPICurseForge;
+        item.apiSource = ServerAPISourceCurseForge;
         item.associatedModpackID = serverID;
-        item.associatedModpackSource = ServerDownloadAPICurseForge;
+        item.associatedModpackSource = ServerAPISourceCurseForge;
 
         // 进一步拉取 server pack 文件列表，填充 downloadURL
         [[CurseForgeAPI sharedInstance] getServerPackFilesForModpack:serverID completion:^(NSArray * _Nullable files, NSError * _Nullable spError) {
@@ -247,7 +247,7 @@
         registerTaskWithResourceType:DownloadTaskResourceTypeModpack
                        resourceName:fileName
                         displayName:serverItem.title ?: fileName
-                     downloadSource:serverItem.apiSource == ServerDownloadAPICurseForge ? @"curseforge" : @"modrinth"
+                     downloadSource:serverItem.apiSource == ServerAPISourceCurseForge ? @"curseforge" : @"modrinth"
                             rawTask:task
                      supportsResume:YES
                             iconURL:serverItem.iconURL];

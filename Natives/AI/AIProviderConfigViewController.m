@@ -19,7 +19,7 @@ NS_ASSUME_NONNULL_BEGIN
 #pragma mark - 提供商编辑表单（私有）
 
 /// 编辑 / 新增提供商表单页
-@interface AIProviderEditViewController : UITableViewController
+@interface AIProviderEditViewController : UITableViewController <UITextFieldDelegate>
 
 /// 待编辑的提供商（nil 表示新增）
 @property (nonatomic, strong, nullable) AiProvider *provider;

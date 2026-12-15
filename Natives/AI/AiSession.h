@@ -26,7 +26,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, strong) NSMutableArray<AiMessage *> *messages;
 
 /// 便捷构造：identifier 用 NSUUID，created/updated 为当前时间
-+ (instancetype)sessionWithTitle:(NSString *)title;
++ (instancetype)sessionWithTitle:(nullable NSString *)title;
 
 /// JSON 系列化
 - (instancetype)initWithDictionary:(NSDictionary *)dict;

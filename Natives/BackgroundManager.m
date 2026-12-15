@@ -188,6 +188,17 @@ static BOOL gAmeGlassRimApplyScheduled = NO;
 - (void)ameGlassStyleChanged:(NSNotification *)note;
 @end
 
+static void AirRemoveHairlines(UIView *view) {
+    for (UIView *sub in view.subviews) {
+        if ([sub isKindOfClass:[UIImageView class]] && sub.bounds.size.height > 0 &&
+            sub.bounds.size.height <= 2.0) {
+            [sub removeFromSuperview];
+        } else {
+            AirRemoveHairlines(sub);
+        }
+    }
+}
+
 @implementation BackgroundManager
 
 + (instancetype)sharedManager {
@@ -705,7 +716,7 @@ static BOOL gAmeGlassRimApplyScheduled = NO;
     // 2. 左右侧栏完全不透明，背景图透不出来
     // SystemThinMaterial 会在浅色模式呈浅色毛玻璃、深色模式呈深色毛玻璃，
     // 且透明度适中，背景图可见。
-    UIBlurEffect *blurEffect;
+    UIVisualEffect *blurEffect;
     if (@available(iOS 13.0, *)) {
         blurEffect = AmeGlassEffect(UIBlurEffectStyleSystemThinMaterial);   // ★ 液态玻璃(iOS 26+)/ 旧系统回退
     } else {
@@ -903,24 +914,7 @@ static BOOL gAmeGlassRimApplyScheduled = NO;
     // 递归清理 iOS 内部累积的 hairline UIImageView（高度极小的分割线视图）
     // hairline 常嵌在 _UINavigationBarBackground / _UIBarBackground 等私有子视图内部
     //
-    // 关键修复（Card/Root 布局进入所有页闪退加固）：
-    //   block 内引用自身（removeHairlines(sub)）必须用 __block 限定符，否则
-    //   捕获的是 nil（block 字面量赋值还未完成时的栈帧值），递归调用是 no-op，
-    //   只会处理 navigationBar 的直接子视图，无法清理 _UIBarBackground 内层的 hairline。
-    //   累积的 hairline 在 setContentViewController 反复切换时会触发私有子视图
-    //   layout 解算异常，导致 EXC_BAD_ACCESS（不被 NSUncaughtExceptionHandler 捕获）。
-    __block void (^removeHairlines)(UIView *) = ^(UIView *view) {
-        for (UIView *sub in view.subviews) {
-            if ([sub isKindOfClass:[UIImageView class]] &&
-                sub.bounds.size.height > 0 &&
-                sub.bounds.size.height <= 2.0) {
-                [sub removeFromSuperview];
-            } else {
-                removeHairlines(sub);
-            }
-        }
-    };
-    removeHairlines(navigationBar);
+    AirRemoveHairlines(navigationBar);
 
     if (self.uiEffect == BackgroundUIEffectBlur) {
         // 毛玻璃效果 - 复用静态单例
@@ -985,20 +979,7 @@ static BOOL gAmeGlassRimApplyScheduled = NO;
     }
 
     // 递归清理累积的 hairline UIImageView
-    // 关键修复：同 applyEffectToNavigationBar:，block 内引用自身必须用 __block
-    // 限定符，否则递归调用是 no-op，无法清理 _UIBarBackground 内层的 hairline。
-    __block void (^removeHairlines)(UIView *) = ^(UIView *view) {
-        for (UIView *sub in view.subviews) {
-            if ([sub isKindOfClass:[UIImageView class]] &&
-                sub.bounds.size.height > 0 &&
-                sub.bounds.size.height <= 2.0) {
-                [sub removeFromSuperview];
-            } else {
-                removeHairlines(sub);
-            }
-        }
-    };
-    removeHairlines(toolbar);
+    AirRemoveHairlines(toolbar);
 
     if (self.uiEffect == BackgroundUIEffectBlur) {
         // 毛玻璃效果 - 复用静态单例

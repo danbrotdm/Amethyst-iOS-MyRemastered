@@ -22,7 +22,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)streamChatWithProvider:(AiProvider *)provider
                       messages:(NSArray<AiMessage *> *)messages
                          tools:(nullable NSArray<NSDictionary *> *)tools
-                       onChunk:(void (^)(NSString * _Nullable delta, NSDictionary * _Nullable toolCalls))onChunk
+                       onChunk:(void (^ _Nullable)(NSString * _Nullable delta, NSDictionary * _Nullable toolCalls))onChunk
                     onComplete:(void (^)(NSDictionary * _Nullable fullResponse, NSError * _Nullable error))onComplete;
 
 /// 取消当前请求（供停止按钮）

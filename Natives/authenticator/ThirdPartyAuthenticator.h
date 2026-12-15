@@ -1,6 +1,8 @@
 #import <Foundation/Foundation.h>
 #import "BaseAuthenticator.h"
 
+NS_ASSUME_NONNULL_BEGIN
+
 @interface ThirdPartyAuthenticator : BaseAuthenticator
 
 - (void)loginWithCallback:(Callback)callback;
@@ -12,6 +14,8 @@
 /// completion 在主线程回调，resolvedURL 为最终 API Root（解析失败返回原始输入）
 /// metadata 为服务器元数据 JSON 字符串（用于 prefetched 参数，失败为 nil）
 + (void)resolveAuthserverURL:(NSString *)inputURL
-                  completion:(void (^)(NSString *resolvedURL, NSString *_Nullable metadata))completion;
+                  completion:(void (^ _Nullable)(NSString * _Nullable resolvedURL, NSString *_Nullable metadata))completion;
 
 @end
+
+NS_ASSUME_NONNULL_END

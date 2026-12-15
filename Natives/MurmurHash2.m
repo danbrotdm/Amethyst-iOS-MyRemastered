@@ -15,7 +15,7 @@ static const uint32_t kMurmurHash2_R = 24u;
 static const uint32_t kMurmurHash2_Seed = 1u;
 
 // 流式读取缓冲区大小
-static const NSUInteger kMurmurHash2_BufferSize = 8192;
+enum { kMurmurHash2_BufferSize = 8192 };
 
 // CurseForge 需要过滤的空白字节：0x09 (tab)、0x0a (LF)、0x0d (CR)、0x20 (space)
 static const uint8_t kMurmurHash2_SkipBytes[] = {0x09, 0x0a, 0x0d, 0x20};

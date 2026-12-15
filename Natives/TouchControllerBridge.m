@@ -110,7 +110,7 @@ static os_log_t touchControllerLog = NULL;
     }
 
     // 分配缓冲区
-    static const int BUFFER_SIZE = 4096;
+    enum { BUFFER_SIZE = 4096 };
     uint8_t tempBuffer[BUFFER_SIZE];
 
     // 调用 JNI 接收函数

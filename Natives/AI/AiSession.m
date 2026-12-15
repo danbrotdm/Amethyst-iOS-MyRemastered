@@ -8,7 +8,7 @@
 
 @implementation AiSession
 
-+ (instancetype)sessionWithTitle:(NSString *)title {
++ (instancetype)sessionWithTitle:(nullable NSString *)title {
     AiSession *session = [[AiSession alloc] init];
     if (title.length > 0) session.title = title;
     return session;

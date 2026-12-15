@@ -1666,7 +1666,7 @@ static jbyte* ame106_tryResolveKeyDownBuffer(void) {
     jint rc = (*runtimeJavaVMPtr)->GetEnv(runtimeJavaVMPtr, (void **)&env, JNI_VERSION_1_4);
     BOOL attachedHere = NO;
     if (rc != JNI_OK || env == NULL) {
-        if ((*runtimeJavaVMPtr)->AttachCurrentThread(runtimeJavaVMPtr, (void **)&env, NULL) != JNI_OK || env == NULL) {
+        if ((*runtimeJavaVMPtr)->AttachCurrentThread(runtimeJavaVMPtr, &env, NULL) != JNI_OK || env == NULL) {
             return NULL;
         }
         attachedHere = YES;

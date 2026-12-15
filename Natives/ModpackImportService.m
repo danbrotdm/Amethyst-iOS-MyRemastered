@@ -1466,6 +1466,8 @@ static NSString *ameSafeZipDestination(NSString *fileName, NSString *baseDir) {
             [NSString stringWithFormat:@"%s/versions", pojavGameDir] :
             [destDir stringByAppendingPathComponent:@"versions"];
 
+        __block NSError *entryError = nil;
+        NSError *archiveError = nil;
         [archive performOnFilesInArchive:^(UZKFileInfo *fileInfo, BOOL *stop) {
             // 取消检查点（在长循环内频繁检查）
             @synchronized(self) {
@@ -1519,19 +1521,20 @@ static NSString *ameSafeZipDestination(NSString *fileName, NSString *baseDir) {
             BOOL createdDir = [NSFileManager.defaultManager createDirectoryAtPath:destDirPath
                                                               withIntermediateDirectories:YES
                                                                               attributes:nil
-                                                                                   error:error];
+                                                                                   error:&entryError];
             if (!createdDir) {
                 *stop = YES;
                 return;
             }
             if (fileInfo.isDirectory) return;
 
-            NSData *data = [archive extractData:fileInfo error:error];
-            BOOL written = [data writeToFile:destItemPath options:NSDataWritingAtomic error:error];
+            NSData *data = [archive extractData:fileInfo error:&entryError];
+            BOOL written = [data writeToFile:destItemPath options:NSDataWritingAtomic error:&entryError];
             *stop = !data || !written;
-        } error:error];
-        if (error && *error) {
-            NSLog(@"[ModpackImport] %@ extraction failed: %@", format, *error);
+        } error:&archiveError];
+        if (entryError || archiveError) {
+            if (error) *error = entryError ?: archiveError;
+            NSLog(@"[ModpackImport] %@ extraction failed: %@", format, entryError ?: archiveError);
             return NO;
         }
         // 取消时清理

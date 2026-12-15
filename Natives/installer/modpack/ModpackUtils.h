@@ -1,9 +1,11 @@
 #import <Foundation/Foundation.h>
 #import "UnzipKit.h"
 
+NS_ASSUME_NONNULL_BEGIN
+
 @interface ModpackUtils : NSObject
 
-+ (void)archive:(UZKArchive *)archive extractDirectory:(NSString *)dir toPath:(NSString *)path error:(NSError **)error;
++ (void)archive:(UZKArchive *)archive extractDirectory:(NSString *)dir toPath:(NSString *)path error:(NSError * _Nullable * _Nullable)error;
 + (NSDictionary *)infoForDependencies:(NSDictionary *)dependency;
 
 /// 根据 loader 类型构造 installer.jar 下载 URL（Forge/NeoForge）
@@ -21,6 +23,8 @@
                                minecraftVersion:(NSString *)minecraftVersion
                                          loader:(NSString *)loader
                                  loaderVersion:(NSString *)loaderVersion
-                                          error:(NSError *)error;
+                                          error:(nullable NSError *)error;
 
 @end
+
+NS_ASSUME_NONNULL_END

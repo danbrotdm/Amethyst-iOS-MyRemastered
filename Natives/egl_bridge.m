@@ -164,7 +164,7 @@ void JNI_LWJGL_changeRenderer(const char* value_c) {
     JNIEnv *env = NULL;
     BOOL attached = NO;
     if ((*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_4) != JNI_OK || env == NULL) {
-        if ((*vm)->AttachCurrentThread(vm, (void **)&env, NULL) != JNI_OK || env == NULL) {
+        if ((*vm)->AttachCurrentThread(vm, &env, NULL) != JNI_OK || env == NULL) {
             NSLog(@"[egl_bridge] JNI_LWJGL_changeRenderer('%s') skipped: cannot obtain JNIEnv", bare_c);
             return;
         }
@@ -533,7 +533,7 @@ static bool pojavEglSurfacePixelSize(int *outW, int *outH) {
     UIView *gsv = nil;
     Class svc = NSClassFromString(@"SurfaceViewController");
     if (svc != nil && [svc respondsToSelector:NSSelectorFromString(@"surface")]) {
-        id obj = [svc performSelector:NSSelectorFromString(@"surface")];
+        id obj = ((id (*)(id, SEL))[svc methodForSelector:NSSelectorFromString(@"surface")])(svc, NSSelectorFromString(@"surface"));
         if ([obj isKindOfClass:[UIView class]]) gsv = (UIView *)obj;
     }
     if (gsv == nil) return false;

@@ -49,7 +49,7 @@ typedef void(^ShaderDownloadHandler)(NSError * _Nullable error);
 - (NSString *)iconCachePathForURL:(NSString *)urlString;
 
 /// 获取当前 profile 的 shaderpacks 目录，不存在时自动创建
-- (nullable NSString *)ensureShadersFolderForProfile:(NSString *)profileName error:(NSError **)error;
+- (nullable NSString *)ensureShadersFolderForProfile:(nullable NSString *)profileName error:(NSError **)error;
 
 @end
 

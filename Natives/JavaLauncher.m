@@ -1448,7 +1448,7 @@ int launchJVM(NSString *accountId, id launchTarget, int width, int height, int m
                 return 1;
             }
         }
-        if ((uint32_t)result != 0x690000E0) {
+        if ((uint32_t)(uintptr_t)result != 0x690000E0) {
             munmap(result, getpagesize());
             // legacy script 只允许调用一次 breakpoint，必须切换到 UniversalJIT26
             NSString *inBundleScriptPath = [NSBundle.mainBundle pathForResource:@"UniversalJIT26" ofType:@"js"];
@@ -1471,7 +1471,7 @@ int launchJVM(NSString *accountId, id launchTarget, int width, int height, int m
         // ★ [JIT-NOCRASH] 下发脚本 / 设置脱离均靠调试器服务 brk #0xf00d；裸调用在
         // 调试器不在岗时会 SIGTRAP 直接致死。走安全网；降级只打日志并跳过该步，
         // 后续 brk(PrepareRegion 等)同样会降级而非硬崩。
-        if (!JIT26SendJITScriptSafe([NSString stringWithContentsOfFile:[NSBundle.mainBundle pathForResource:@"UniversalJIT26Extension" ofType:@"js"]])) {
+        if (!JIT26SendJITScriptSafe([NSString stringWithContentsOfFile:[NSBundle.mainBundle pathForResource:@"UniversalJIT26Extension" ofType:@"js"] encoding:NSUTF8StringEncoding error:nil])) {
             NSLog(@"[JIT26] [JIT-NOCRASH] UniversalJIT26 script NOT delivered (brk #0xf00d unanswered) -- continuing in degraded mode");
         }
         if (!JIT26SetDetachAfterFirstBrSafe(!jit26AlwaysAttached)) {
@@ -3205,7 +3205,7 @@ int launchHeadlessJVM(NSString *mainClass, NSArray<NSString *> *args, int minJav
                 @"JIT debugger is not responding. Enable JIT with the UniversalJIT26 script and try again.");
             return -1;
         }
-        if ((uint32_t)result != 0x690000E0) {
+        if ((uint32_t)(uintptr_t)result != 0x690000E0) {
             munmap(result, getpagesize());
             NSString *inBundleScriptPath = [NSBundle.mainBundle pathForResource:@"UniversalJIT26" ofType:@"js"];
             NSString *lcAppInfoPath = [NSBundle.mainBundle.bundlePath stringByAppendingPathComponent:@"LCAppInfo.plist"];
@@ -3224,7 +3224,7 @@ int launchHeadlessJVM(NSString *mainClass, NSArray<NSString *> *args, int minJav
         // ★ [JIT-NOCRASH] 下发脚本 / 设置脱离均靠调试器服务 brk #0xf00d；裸调用在
         // 调试器不在岗时会 SIGTRAP 直接致死。走安全网；降级只打日志并跳过该步，
         // 后续 brk(PrepareRegion 等)同样会降级而非硬崩。
-        if (!JIT26SendJITScriptSafe([NSString stringWithContentsOfFile:[NSBundle.mainBundle pathForResource:@"UniversalJIT26Extension" ofType:@"js"]])) {
+        if (!JIT26SendJITScriptSafe([NSString stringWithContentsOfFile:[NSBundle.mainBundle pathForResource:@"UniversalJIT26Extension" ofType:@"js"] encoding:NSUTF8StringEncoding error:nil])) {
             NSLog(@"[JIT26] [JIT-NOCRASH] UniversalJIT26 script NOT delivered (brk #0xf00d unanswered) -- continuing in degraded mode");
         }
         if (!JIT26SetDetachAfterFirstBrSafe(!jit26AlwaysAttached)) {

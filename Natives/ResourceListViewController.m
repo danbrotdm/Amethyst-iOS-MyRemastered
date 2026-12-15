@@ -45,6 +45,10 @@ static CGFloat const kBatchToolbarBottomGap = 12.0; // 工具栏与安全区底�
 
 @implementation ResourceListViewController
 
+- (void)reloadResourceList {
+    [self.tableView reloadData];
+}
+
 #pragma mark - Init
 
 - (instancetype)initWithTitle:(NSString *)title resourceTypeIcon:(NSString *)icon iconColor:(UIColor *)color {

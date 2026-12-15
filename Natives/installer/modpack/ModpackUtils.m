@@ -48,6 +48,8 @@ static NSString *ameSafeZipDestination(NSString *fileName, NSString *baseDir) {
 @implementation ModpackUtils
 
 + (void)archive:(UZKArchive *)archive extractDirectory:(NSString *)dir toPath:(NSString *)path error:(NSError *__autoreleasing*)error {
+    __block NSError *entryError = nil;
+    NSError *archiveError = nil;
     [archive performOnFilesInArchive:^(UZKFileInfo *fileInfo, BOOL *stop) {
         if (![fileInfo.filename hasPrefix:dir] ||
             fileInfo.filename.length <= dir.length) {
@@ -63,7 +65,7 @@ static NSString *ameSafeZipDestination(NSString *fileName, NSString *baseDir) {
         NSString *destDirPath = fileInfo.isDirectory ? destItemPath : destItemPath.stringByDeletingLastPathComponent;
         BOOL createdDir = [NSFileManager.defaultManager createDirectoryAtPath:destDirPath
             withIntermediateDirectories:YES
-            attributes:nil error:error];
+            attributes:nil error:&entryError];
         if (!createdDir) {
             *stop = YES;
             return;
@@ -71,13 +73,14 @@ static NSString *ameSafeZipDestination(NSString *fileName, NSString *baseDir) {
             return;
         }
 
-        NSData *data = [archive extractData:fileInfo error:error];
-        BOOL written = [data writeToFile:destItemPath options:NSDataWritingAtomic error:error];
+        NSData *data = [archive extractData:fileInfo error:&entryError];
+        BOOL written = [data writeToFile:destItemPath options:NSDataWritingAtomic error:&entryError];
         *stop = !data || !written;
         if (!*stop) {
             NSLog(@"[ModpackDL] Extracted %@", fileInfo.filename);
         }
-    } error:error];
+    } error:&archiveError];
+    if (error && (entryError || archiveError)) *error = entryError ?: archiveError;
 }
 
 + (NSDictionary *)infoForDependencies:(NSDictionary *)dependency {

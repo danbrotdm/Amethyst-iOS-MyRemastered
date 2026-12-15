@@ -562,13 +562,13 @@
     [cfgContent appendFormat:@"InstanceType=OneSix\n"];
     [cfgContent appendFormat:@"name=%@\n", instanceName];
     [cfgContent appendFormat:@"%s=%@\n", "notes", [NSString stringWithFormat:@"Exported by Amethyst v%@", version.length > 0 ? version : @"1.0"]];
-    [cfgContent appendFormat:@"%s=%@\n", "iconKey", "default"];
-    [cfgContent appendFormat:@"%s=%@\n", "OverrideCommands", "false"];
-    [cfgContent appendFormat:@"%s=%@\n", "OverrideConsole", "false"];
-    [cfgContent appendFormat:@"%s=%@\n", "OverrideJava", "false"];
-    [cfgContent appendFormat:@"%s=%@\n", "OverrideJavaArgs", "false"];
-    [cfgContent appendFormat:@"%s=%@\n", "OverrideMCLauncher", "false"];
-    [cfgContent appendFormat:@"%s=%@\n", "OverrideWindow", "false"];
+    [cfgContent appendString:@"iconKey=default\n"];
+    [cfgContent appendString:@"OverrideCommands=false\n"];
+    [cfgContent appendString:@"OverrideConsole=false\n"];
+    [cfgContent appendString:@"OverrideJava=false\n"];
+    [cfgContent appendString:@"OverrideJavaArgs=false\n"];
+    [cfgContent appendString:@"OverrideMCLauncher=false\n"];
+    [cfgContent appendString:@"OverrideWindow=false\n"];
     NSData *cfgData = [cfgContent dataUsingEncoding:NSUTF8StringEncoding];
 
     if ([self checkCancelledWithError:error]) return NO;

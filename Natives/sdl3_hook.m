@@ -194,10 +194,8 @@ extern void *amethyst_orig_dlsym(void *handle, const char *name);
 extern BOOL Amethyst_EnforceSDL3Presentation(void);
 
 static void *ame_real_dlsym(const char *name) {
-    if (amethyst_orig_dlsym) {
-        void *p = amethyst_orig_dlsym(RTLD_DEFAULT, name);
-        if (p != NULL) return p;
-    }
+    void *p = amethyst_orig_dlsym(RTLD_DEFAULT, name);
+    if (p != NULL) return p;
     return dlsym(RTLD_DEFAULT, name);
 }
 
@@ -474,7 +472,7 @@ static bool ame_eglSurfacePixelSizeFromUIKit(int *outW, int *outH) {
     UIView *gsv = nil;
     Class svc = NSClassFromString(@"SurfaceViewController");
     if (svc != nil && [svc respondsToSelector:NSSelectorFromString(@"surface")]) {
-        id obj = [svc performSelector:NSSelectorFromString(@"surface")];
+        id obj = ((id (*)(id, SEL))[svc methodForSelector:NSSelectorFromString(@"surface")])(svc, NSSelectorFromString(@"surface"));
         if ([obj isKindOfClass:[UIView class]]) gsv = (UIView *)obj;
     }
     if (gsv == nil) return false;
@@ -1666,7 +1664,7 @@ static void ame_syncReusedWindowSize(void *window, int w, int h, bool pushEvent)
     UIView *gsv = nil;
     Class svc = NSClassFromString(@"SurfaceViewController");
     if (svc != nil && [svc respondsToSelector:NSSelectorFromString(@"surface")]) {
-        id obj = [svc performSelector:NSSelectorFromString(@"surface")];
+        id obj = ((id (*)(id, SEL))[svc methodForSelector:NSSelectorFromString(@"surface")])(svc, NSSelectorFromString(@"surface"));
         if ([obj isKindOfClass:[UIView class]]) gsv = (UIView *)obj;
     }
 
@@ -3155,9 +3153,7 @@ static void *ame_resolveGlEntry(void *handle, const char *name) {
     // 显式句柄查询（渲染器自解析）一律放行，理由见 ame_shouldMeddleGlEntry。
     if (!ame_shouldMeddleGlEntry(handle)) return NULL;
 
-    void *def = (amethyst_orig_dlsym != NULL)
-                    ? amethyst_orig_dlsym(handle, name)
-                    : dlsym(RTLD_DEFAULT, name);
+    void *def = amethyst_orig_dlsym(handle, name);
 
     void *rh = ame_rendererHandle();
     ame_logGlProbe(name, def, rh);

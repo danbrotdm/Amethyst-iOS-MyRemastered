@@ -133,20 +133,19 @@ static NSString * const kHistoryCellReuseIdentifier = @"DownloadHistoryCell";
 @implementation DownloadHistoryViewController
 
 - (instancetype)init {
+    return [self initWithStyle:UITableViewStyleInsetGrouped];
+}
+
+- (instancetype)initWithStyle:(UITableViewStyle)style {
     self = [super initWithStyle:UITableViewStyleInsetGrouped];
-    if (self) {
-        self.entries = @[];
-    }
+    if (self) self.entries = @[];
     return self;
 }
 
-// 统一使用 InsetGrouped 卡片风格，忽略外部传入的 style
-- (instancetype)initWithStyle:(UITableViewStyle)style {
-    return [self init];
-}
-
 - (instancetype)initWithNibName:(NSString *)nibNameOrNil bundle:(NSBundle *)nibBundleOrNil {
-    return [self init];
+    self = [super initWithNibName:nibNameOrNil bundle:nibBundleOrNil];
+    if (self) self.entries = @[];
+    return self;
 }
 
 - (nullable instancetype)initWithCoder:(NSCoder *)coder {

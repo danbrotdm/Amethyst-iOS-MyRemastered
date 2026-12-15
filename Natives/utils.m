@@ -2078,10 +2078,14 @@ BOOL ameVISniffShouldSuggestIsolation(NSString *versionId) {
 static NSString *const kAmeVIWizardOffKey = @"internal.version_isolation_wizard_off";
 
 BOOL ameVIWizardShouldPresent(void) {
-    return ![getPrefObject(kAmeVIWizardOffKey) boolValue];   // 只读：未落哨兵 ⇒ 该弹
+    if ([NSUserDefaults.standardUserDefaults boolForKey:kAmeVIWizardOffKey]) return NO;
+    if (![getPrefObject(kAmeVIWizardOffKey) boolValue]) return YES;
+    [NSUserDefaults.standardUserDefaults setBool:YES forKey:kAmeVIWizardOffKey];
+    return NO;   // 只读：未落哨兵 ⇒ 该弹
 }
 
 void ameVIWizardMarkDontShowAgain(void) {
+    [NSUserDefaults.standardUserDefaults setBool:YES forKey:kAmeVIWizardOffKey];
     setPrefObject(kAmeVIWizardOffKey, @YES);   // 幂等：重复调用结果一致；只在用户选择时写一次
     NSLog(@"★ [VI-FLOW] 向导：用户选「以后不再提示」⇒ 哨兵已落（%@），之后不再自动弹", kAmeVIWizardOffKey);
 }

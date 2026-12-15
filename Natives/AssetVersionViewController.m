@@ -1,3 +1,4 @@
+#import "AirScrollViews.h"
 #import "utils.h"
 //
 //  AssetVersionViewController.m
@@ -167,22 +168,16 @@ static NSArray<NSDictionary *> *SortOptionItems(void) {
                                placeholderColor:placeholderColor];
 
     [self updateTableHeaderHeight];
-    self.tableView.tableHeaderView = self.detailHeaderView;
 }
 
-/// 重新计算 tableHeaderView 高度并刷新（在 viewDidLayoutSubviews 和描述展开/收起时调用）
+// Keep filters and description in one vertical scrolling surface.
 - (void)updateTableHeaderHeight {
-    if (!self.detailHeaderView) return;
-    CGFloat width = self.tableView.bounds.size.width;
-    if (width <= 0) width = self.view.bounds.size.width;
-    if (width <= 0) width = [UIScreen mainScreen].bounds.size.width;
-    CGFloat height = [self.detailHeaderView fittingHeightForWidth:width];
-    CGRect frame = self.detailHeaderView.frame;
-    if (fabs(frame.size.height - height) < 1) return; // 高度未变化则跳过
-    frame.size.height = height;
-    self.detailHeaderView.frame = frame;
-    // 重新赋值触发 tableView 重新布局 header
-    self.tableView.tableHeaderView = self.detailHeaderView;
+    if (!self.detailHeaderView || !self.tableView) return;
+    CGFloat width = CGRectGetWidth(self.tableView.bounds);
+    if (width <= 0) width = CGRectGetWidth(self.view.bounds);
+    if (width <= 16) return;
+    AirLayoutInstallerHeader(self.tableView, self.filterContainerView, self.filterMainStack,
+                             self.detailHeaderView, width, [self.detailHeaderView fittingHeightForWidth:width]);
 }
 
 - (void)viewDidLayoutSubviews {
@@ -210,13 +205,13 @@ static NSArray<NSDictionary *> *SortOptionItems(void) {
 - (void)setupSideFilterPanel {
     // ===== 筛选面板容器（半透明 + 毛玻璃，固定在顶部不随列表滚动）=====
     self.filterContainerView = [[UIView alloc] init];
-    self.filterContainerView.translatesAutoresizingMaskIntoConstraints = NO;
+    self.filterContainerView.translatesAutoresizingMaskIntoConstraints = YES;
     self.filterContainerView.backgroundColor = [[UIColor whiteColor] colorWithAlphaComponent:0.06];
     self.filterContainerView.layer.cornerRadius = 14;
     self.filterContainerView.layer.cornerCurve = kCACornerCurveContinuous;
     self.filterContainerView.layer.borderWidth = 0.5;
     self.filterContainerView.layer.borderColor = [[UIColor whiteColor] colorWithAlphaComponent:0.10].CGColor;
-    [self.view addSubview:self.filterContainerView];
+
     // 应用毛玻璃背景效果，与启动器整体风格一致
     [[BackgroundManager sharedManager] applyEffectToView:self.filterContainerView];
 
@@ -258,9 +253,9 @@ static NSArray<NSDictionary *> *SortOptionItems(void) {
 
     // ===== 容器约束：顶部紧贴安全区域，左右留 8pt 边距 =====
     [NSLayoutConstraint activateConstraints:@[
-        [self.filterContainerView.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:6],
-        [self.filterContainerView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:8],
-        [self.filterContainerView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-8],
+
+
+
         // 主 stack 内边距
         [self.filterMainStack.topAnchor constraintEqualToAnchor:self.filterContainerView.topAnchor constant:8],
         [self.filterMainStack.bottomAnchor constraintEqualToAnchor:self.filterContainerView.bottomAnchor constant:-8],
@@ -306,7 +301,9 @@ static NSArray<NSDictionary *> *SortOptionItems(void) {
     [labelStack setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
 
     // --- 右侧：水平滚动 chips 容器 ---
-    UIScrollView *scrollView = [[UIScrollView alloc] init];
+    UIScrollView *scrollView = [[AirFilterScroll alloc] init];
+    [scrollView.heightAnchor constraintEqualToConstant:44].active = YES;
+    scrollView.canCancelContentTouches = YES;
     scrollView.translatesAutoresizingMaskIntoConstraints = NO;
     scrollView.showsHorizontalScrollIndicator = NO;
     scrollView.alwaysBounceHorizontal = YES;
@@ -338,7 +335,7 @@ static NSArray<NSDictionary *> *SortOptionItems(void) {
     row.spacing = 6;
     row.alignment = UIStackViewAlignmentCenter;
     // 固定行高，让总高度可控
-    [row.heightAnchor constraintEqualToConstant:30].active = YES;
+    [row.heightAnchor constraintEqualToConstant:44].active = YES;
     return row;
 }
 
@@ -356,7 +353,7 @@ static NSArray<NSDictionary *> *SortOptionItems(void) {
     chip.layer.cornerCurve = kCACornerCurveContinuous;
     chip.layer.masksToBounds = YES;
     // 固定高度，防止内容变化导致高度跳动
-    [chip.heightAnchor constraintEqualToConstant:28].active = YES;
+    [chip.heightAnchor constraintEqualToConstant:40].active = YES;
     [chip setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
     [chip setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
     [self applyChipStyle:chip selected:selected];
@@ -474,7 +471,7 @@ static NSArray<NSDictionary *> *SortOptionItems(void) {
 #pragma mark - TableView Setup
 
 - (void)setupTableView {
-    self.tableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
+    self.tableView = [[AirResultTable alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
     self.tableView.translatesAutoresizingMaskIntoConstraints = NO;
     self.tableView.dataSource = self;
     self.tableView.delegate = self;
@@ -483,7 +480,7 @@ static NSArray<NSDictionary *> *SortOptionItems(void) {
     [self.view addSubview:self.tableView];
 
     [NSLayoutConstraint activateConstraints:@[
-        [self.tableView.topAnchor constraintEqualToAnchor:self.filterContainerView.bottomAnchor constant:8],
+        [self.tableView.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
         [self.tableView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
         [self.tableView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
         [self.tableView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],

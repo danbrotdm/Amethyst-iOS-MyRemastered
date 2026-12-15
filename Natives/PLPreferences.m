@@ -242,6 +242,7 @@ NSString *const PREF_MOD_MIRROR = @"general.mod_mirror";
             @"stats_label_visible": @YES
         }.mutableCopy,
         @"internal": @{
+            @"version_isolation_wizard_off": @NO,
             @"isolated": @NO,
             @"latest_version": [NSDictionary new],
             // ★ [VER-ISOLATE-PCL] 版本隔离一次性迁移哨兵（对应 [UI-LAYOUT-MIGRATE] 的写法）：

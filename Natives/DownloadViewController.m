@@ -94,6 +94,26 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
 @property (nonatomic, copy, nullable) NSString *currentIconURL;
 @end
 
+#import "AirScrollViews.h"
+@implementation AirFilterScroll
+- (BOOL)touchesShouldCancelInContentView:(UIView *)view {
+    if ([view isKindOfClass:UIControl.class]) return YES;
+    return [super touchesShouldCancelInContentView:view];
+}
+@end
+@implementation AirResultTable
+- (BOOL)touchesShouldCancelInContentView:(UIView *)view {
+    if ([view isKindOfClass:UIControl.class]) return YES;
+    return [super touchesShouldCancelInContentView:view];
+}
+@end
+@implementation AirInstanceList
+- (BOOL)touchesShouldCancelInContentView:(UIView *)view {
+    if ([view isKindOfClass:UIControl.class]) return YES;
+    return [super touchesShouldCancelInContentView:view];
+}
+@end
+
 @implementation ModernAssetCell
 
 - (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)reuseIdentifier {
@@ -812,7 +832,9 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
     NSDictionary *textAttrs = @{NSFontAttributeName: [UIFont systemFontOfSize:12 weight:UIFontWeightMedium]};
     [self.tabSegment setTitleTextAttributes:textAttrs forState:UIControlStateNormal];
     [self.tabSegment addTarget:self action:@selector(tabChanged:) forControlEvents:UIControlEventValueChanged];
-    UIScrollView *scroll = [[UIScrollView alloc] init];
+    UIScrollView *scroll = [[AirFilterScroll alloc] init];
+    scroll.alwaysBounceHorizontal = YES;
+    scroll.canCancelContentTouches = YES;
     scroll.translatesAutoresizingMaskIntoConstraints = NO;
     scroll.showsHorizontalScrollIndicator = YES;
     scroll.showsVerticalScrollIndicator = NO;
@@ -853,7 +875,9 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
     [self.versionFilterSegment addTarget:self action:@selector(versionFilterChanged:) forControlEvents:UIControlEventValueChanged];
     // Give long localizations enough horizontal space without squeezing the
     // filters or expanding the view past its safe area.
-    UIScrollView *scroll = [[UIScrollView alloc] init];
+    UIScrollView *scroll = [[AirFilterScroll alloc] init];
+    scroll.alwaysBounceHorizontal = YES;
+    scroll.canCancelContentTouches = YES;
     self.versionFilterScrollView = scroll;
     scroll.translatesAutoresizingMaskIntoConstraints = NO;
     scroll.showsHorizontalScrollIndicator = YES;
@@ -963,7 +987,7 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
     layout.itemSize = CGSizeMake(360, 64); // 默认宽度，viewDidLayoutSubviews 会覆盖
     layout.sectionInset = UIEdgeInsetsMake(8, 16, 8, 16);
 
-    self.versionCollectionView = [[UICollectionView alloc] initWithFrame:CGRectZero collectionViewLayout:layout];
+    self.versionCollectionView = [[AirInstanceList alloc] initWithFrame:CGRectZero collectionViewLayout:layout];
     self.versionCollectionView.translatesAutoresizingMaskIntoConstraints = NO;
     self.versionCollectionView.backgroundColor = [UIColor clearColor];
     self.versionCollectionView.dataSource = self;
@@ -1039,7 +1063,7 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
 }
 
 - (void)setupModTableView {
-    self.modTableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
+    self.modTableView = [[AirResultTable alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
     self.modTableView.translatesAutoresizingMaskIntoConstraints = NO;
     self.modTableView.backgroundColor = [UIColor clearColor];
     self.modTableView.dataSource = self;
@@ -1068,7 +1092,7 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
 }
 
 - (void)setupShaderTableView {
-    self.shaderTableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
+    self.shaderTableView = [[AirResultTable alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
     self.shaderTableView.translatesAutoresizingMaskIntoConstraints = NO;
     self.shaderTableView.backgroundColor = [UIColor clearColor];
     self.shaderTableView.dataSource = self;
@@ -1094,7 +1118,7 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
 }
 
 - (void)setupModpackTableView {
-    self.modpackTableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
+    self.modpackTableView = [[AirResultTable alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
     self.modpackTableView.translatesAutoresizingMaskIntoConstraints = NO;
     self.modpackTableView.backgroundColor = [UIColor clearColor];
     self.modpackTableView.dataSource = self;
@@ -1120,7 +1144,7 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
 }
 
 - (void)setupResourcepackTableView {
-    self.resourcepackTableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
+    self.resourcepackTableView = [[AirResultTable alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
     self.resourcepackTableView.translatesAutoresizingMaskIntoConstraints = NO;
     self.resourcepackTableView.backgroundColor = [UIColor clearColor];
     self.resourcepackTableView.dataSource = self;
@@ -1146,7 +1170,7 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
 }
 
 - (void)setupDatapackTableView {
-    self.datapackTableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
+    self.datapackTableView = [[AirResultTable alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
     self.datapackTableView.translatesAutoresizingMaskIntoConstraints = NO;
     self.datapackTableView.backgroundColor = [UIColor clearColor];
     self.datapackTableView.dataSource = self;
@@ -1172,7 +1196,7 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
 }
 
 - (void)setupWorldTableView {
-    self.worldTableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
+    self.worldTableView = [[AirResultTable alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
     self.worldTableView.translatesAutoresizingMaskIntoConstraints = NO;
     self.worldTableView.backgroundColor = [UIColor clearColor];
     self.worldTableView.dataSource = self;

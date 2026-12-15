@@ -1,3 +1,4 @@
+#import "AirScrollViews.h"
 #import "VersionManagerViewController.h"
 // ★ [GLASS-LIQUID] 材质统一走风格层(AmeGlassEffect):iOS≥26 ⇒ 系统 UIGlassEffect
 #import "UIKit+GlassSurface.h"
@@ -995,7 +996,7 @@ static NSInteger const kSectionVersions    = 1;
 
 /// 根据版本列表数量显示/隐藏空状态视图
 - (void)updateEmptyState {
-    BOOL isEmpty = (self.profileList.count == 0);
+    BOOL isEmpty = (self.profileList.count == 0 && self.gameDirList.count == 0);
     self.emptyStateView.hidden = !isEmpty;
     self.collectionView.hidden = isEmpty;
 
@@ -1204,13 +1205,14 @@ static NSInteger const kSectionVersions    = 1;
 
 - (void)setupCollectionView {
     UICollectionViewLayout *layout = [self createLayout];
-    self.collectionView = [[UICollectionView alloc] initWithFrame:self.view.bounds collectionViewLayout:layout];
+    self.collectionView = [[AirInstanceList alloc] initWithFrame:self.view.bounds collectionViewLayout:layout];
     self.collectionView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     self.collectionView.backgroundColor = [UIColor clearColor];
     self.collectionView.dataSource = self;
     self.collectionView.delegate = self;
     self.collectionView.alwaysBounceVertical = YES;
     self.collectionView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+    self.collectionView.canCancelContentTouches = YES;
     // 规范 4.1：顶部 inset 需为 FAB 留出空间（FAB 44pt + 顶部 8pt + 间距 8pt = 60pt）
     // 避免第一个 section header 的 count badge 被 FAB 遮挡
     CGFloat topInset;
@@ -1232,7 +1234,15 @@ static NSInteger const kSectionVersions    = 1;
     [self.collectionView registerClass:[VMVersionCardCell class] forCellWithReuseIdentifier:@"VersionCell"];
     [self.collectionView registerClass:[VMSectionHeaderView class] forSupplementaryViewOfKind:UICollectionElementKindSectionHeader withReuseIdentifier:@"HeaderView"];
 
+    self.collectionView.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:self.collectionView];
+    UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [self.collectionView.topAnchor constraintEqualToAnchor:self.view.topAnchor],
+        [self.collectionView.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],
+        [self.collectionView.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
+        [self.collectionView.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor]
+    ]];
 }
 
 - (UICollectionViewLayout *)createLayout {
@@ -1257,12 +1267,13 @@ static NSInteger const kSectionVersions    = 1;
             // 规范 4.1：卡片间距 8pt（上下各 4pt）
             item.contentInsets = NSDirectionalEdgeInsetsMake(4, 5, 4, 5);
 
-            NSCollectionLayoutSize *groupSize = [NSCollectionLayoutSize sizeWithWidthDimension:[NSCollectionLayoutDimension absoluteDimension:itemWidth]
-                                                                                          heightDimension:[NSCollectionLayoutDimension absoluteDimension:itemHeight]];
-            NSCollectionLayoutGroup *group = [NSCollectionLayoutGroup horizontalGroupWithLayoutSize:groupSize subitems:@[item]];
-
+            // Wrap directories into the main vertical list so a swipe works anywhere.
+            NSInteger columns = MAX(1, (NSInteger)((width - 32) / itemWidth));
+            NSCollectionLayoutGroup *group = [NSCollectionLayoutGroup horizontalGroupWithLayoutSize:
+                [NSCollectionLayoutSize sizeWithWidthDimension:[NSCollectionLayoutDimension fractionalWidthDimension:1]
+                                              heightDimension:[NSCollectionLayoutDimension absoluteDimension:itemHeight]]
+                subitem:item count:columns];
             NSCollectionLayoutSection *section = [NSCollectionLayoutSection sectionWithGroup:group];
-            section.orthogonalScrollingBehavior = UICollectionLayoutSectionOrthogonalScrollingBehaviorContinuous;
             // 规范 4.1：边距 16pt，section 间距 8pt
             section.contentInsets = NSDirectionalEdgeInsetsMake(0, 16, 8, 16);
             section.boundarySupplementaryItems = @[header];

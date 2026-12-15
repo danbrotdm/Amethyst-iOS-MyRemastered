@@ -228,7 +228,10 @@ extern UIWindow *mainWindow;
     if (![AmeLauncherEffectiveLanguageCode() hasPrefix:@"en"]) {
         return;
     }
-    if (getPrefBool(@"general.translation_notice_dismissed")) {
+    NSString *dismissalKey = @"general.translation_notice_dismissed";
+    if ([NSUserDefaults.standardUserDefaults boolForKey:dismissalKey]) return;
+    if (getPrefBool(dismissalKey)) {
+        [NSUserDefaults.standardUserDefaults setBool:YES forKey:dismissalKey];
         return;
     }
 
@@ -249,7 +252,8 @@ extern UIWindow *mainWindow;
     UIAlertAction *dontAskAction = [UIAlertAction actionWithTitle:localize(@"i18n_str_2003", nil)
                                                             style:UIAlertActionStyleCancel
                                                           handler:^(UIAlertAction *action) {
-        setPrefBool(@"general.translation_notice_dismissed", YES);
+        [NSUserDefaults.standardUserDefaults setBool:YES forKey:dismissalKey];
+        setPrefBool(dismissalKey, YES);
     }];
     [alert addAction:dontAskAction];
 

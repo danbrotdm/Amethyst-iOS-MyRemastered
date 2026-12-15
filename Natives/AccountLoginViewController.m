@@ -80,28 +80,29 @@
     self.cardStack = [[UIStackView alloc] init];
     self.cardStack.translatesAutoresizingMaskIntoConstraints = NO;
     self.cardStack.axis = UILayoutConstraintAxisVertical;
-    self.cardStack.spacing = [ScreenUtils dp:14];
+    self.scrollView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+    self.cardStack.spacing = 10.0;
     self.cardStack.alignment = UIStackViewAlignmentFill;
     [self.scrollView addSubview:self.cardStack];
 
     [NSLayoutConstraint activateConstraints:@[
         [self.scrollView.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
-        [self.scrollView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
-        [self.scrollView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [self.scrollView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
+        [self.scrollView.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor],
+        [self.scrollView.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor],
+        [self.scrollView.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor],
 
-        [self.cardStack.topAnchor constraintEqualToAnchor:self.scrollView.contentLayoutGuide.topAnchor constant:[ScreenUtils dp:20]],
-        [self.cardStack.leadingAnchor constraintEqualToAnchor:self.scrollView.contentLayoutGuide.leadingAnchor constant:[ScreenUtils dp:20]],
-        [self.cardStack.trailingAnchor constraintEqualToAnchor:self.scrollView.contentLayoutGuide.trailingAnchor constant:-[ScreenUtils dp:20]],
-        [self.cardStack.bottomAnchor constraintEqualToAnchor:self.scrollView.contentLayoutGuide.bottomAnchor constant:-[ScreenUtils dp:20]],
-        [self.cardStack.widthAnchor constraintEqualToAnchor:self.scrollView.frameLayoutGuide.widthAnchor constant:-[ScreenUtils dp:40]],
+        [self.cardStack.topAnchor constraintEqualToAnchor:self.scrollView.contentLayoutGuide.topAnchor constant:16.0],
+        [self.cardStack.leadingAnchor constraintEqualToAnchor:self.scrollView.contentLayoutGuide.leadingAnchor constant:16.0],
+        [self.cardStack.trailingAnchor constraintEqualToAnchor:self.scrollView.contentLayoutGuide.trailingAnchor constant:-16.0],
+        [self.cardStack.bottomAnchor constraintEqualToAnchor:self.scrollView.contentLayoutGuide.bottomAnchor constant:-16.0],
+        [self.cardStack.widthAnchor constraintEqualToAnchor:self.scrollView.frameLayoutGuide.widthAnchor constant:-32.0],
     ]];
 
     // 标题区
     [self setupHeader];
 
     // 间距
-    [self.cardStack addArrangedSubview:[self spacerViewWithHeight:[ScreenUtils dp:8]]];
+    [self.cardStack addArrangedSubview:[self spacerViewWithHeight:8.0]];
 
     // 四张登录卡片
     [self.cardStack addArrangedSubview:[self createLoginCardWithType:AccountLoginTypeMicrosoft
@@ -139,7 +140,7 @@
     self.headerTitleLabel = [[UILabel alloc] init];
     self.headerTitleLabel.translatesAutoresizingMaskIntoConstraints = NO;
     self.headerTitleLabel.text = localize(@"i18n_str_17", nil);
-    self.headerTitleLabel.font = [UIFont systemFontOfSize:[ScreenUtils sp:26] weight:UIFontWeightBold];
+    self.headerTitleLabel.font = [UIFont systemFontOfSize:21.0 weight:UIFontWeightBold];
     self.headerTitleLabel.textColor = [UIColor labelColor];   // ★ [HOST-BUG-A]
     self.headerTitleLabel.numberOfLines = 1;
     [self.headerContainer addSubview:self.headerTitleLabel];
@@ -147,7 +148,7 @@
     self.headerSubtitleLabel = [[UILabel alloc] init];
     self.headerSubtitleLabel.translatesAutoresizingMaskIntoConstraints = NO;
     self.headerSubtitleLabel.text = localize(@"i18n_str_18", nil);
-    self.headerSubtitleLabel.font = [UIFont systemFontOfSize:[ScreenUtils sp:14] weight:UIFontWeightRegular];
+    self.headerSubtitleLabel.font = [UIFont systemFontOfSize:14.0 weight:UIFontWeightRegular];
     self.headerSubtitleLabel.textColor = [UIColor secondaryLabelColor];   // ★ [HOST-BUG-A]
     self.headerSubtitleLabel.numberOfLines = 0;
     [self.headerContainer addSubview:self.headerSubtitleLabel];
@@ -157,7 +158,7 @@
         [self.headerTitleLabel.leadingAnchor constraintEqualToAnchor:self.headerContainer.leadingAnchor],
         [self.headerTitleLabel.trailingAnchor constraintEqualToAnchor:self.headerContainer.trailingAnchor],
 
-        [self.headerSubtitleLabel.topAnchor constraintEqualToAnchor:self.headerTitleLabel.bottomAnchor constant:[ScreenUtils dp:6]],
+        [self.headerSubtitleLabel.topAnchor constraintEqualToAnchor:self.headerTitleLabel.bottomAnchor constant:6.0],
         [self.headerSubtitleLabel.leadingAnchor constraintEqualToAnchor:self.headerContainer.leadingAnchor],
         [self.headerSubtitleLabel.trailingAnchor constraintEqualToAnchor:self.headerContainer.trailingAnchor],
         [self.headerSubtitleLabel.bottomAnchor constraintEqualToAnchor:self.headerContainer.bottomAnchor],
@@ -176,7 +177,7 @@
     // 用 UIView + UITapGestureRecognizer 替代 UIControl，避免 UIVisualEffectView 拦截
     UIView *card = [[UIView alloc] init];
     card.translatesAutoresizingMaskIntoConstraints = NO;
-    card.layer.cornerRadius = [ScreenUtils dp:16];
+    card.layer.cornerRadius = 12.0;
     card.layer.cornerCurve = kCACornerCurveContinuous;
     card.layer.borderWidth = 0.5;
     card.layer.borderColor = [UIColor separatorColor].CGColor;   // ★ [HOST-BUG-A]
@@ -190,7 +191,7 @@
     UIView *iconCircle = [[UIView alloc] init];
     iconCircle.translatesAutoresizingMaskIntoConstraints = NO;
     iconCircle.backgroundColor = [accentColor colorWithAlphaComponent:0.18];
-    iconCircle.layer.cornerRadius = [ScreenUtils dp:24];
+    iconCircle.layer.cornerRadius = 18.0;
     iconCircle.layer.cornerCurve = kCACornerCurveContinuous;   // ★ [CORNER-FIX] 连续圆角(与系统卡片一致)
     iconCircle.userInteractionEnabled = NO;
     [card addSubview:iconCircle];
@@ -208,9 +209,9 @@
     UILabel *titleLabel = [[UILabel alloc] init];
     titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
     titleLabel.text = title;
-    titleLabel.font = [UIFont systemFontOfSize:[ScreenUtils sp:17] weight:UIFontWeightSemibold];
+    titleLabel.font = [UIFont systemFontOfSize:16.0 weight:UIFontWeightSemibold];
     titleLabel.textColor = [UIColor labelColor];   // ★ [HOST-BUG-A]
-    titleLabel.numberOfLines = 1;
+    titleLabel.numberOfLines = 2;
     titleLabel.userInteractionEnabled = NO;
     [card addSubview:titleLabel];
 
@@ -218,7 +219,7 @@
     UILabel *descLabel = [[UILabel alloc] init];
     descLabel.translatesAutoresizingMaskIntoConstraints = NO;
     descLabel.text = description;
-    descLabel.font = [UIFont systemFontOfSize:[ScreenUtils sp:13] weight:UIFontWeightRegular];
+    descLabel.font = [UIFont systemFontOfSize:13.0 weight:UIFontWeightRegular];
     descLabel.textColor = [UIColor secondaryLabelColor];   // ★ [HOST-BUG-A]
     descLabel.numberOfLines = 0;
     descLabel.userInteractionEnabled = NO;
@@ -234,9 +235,9 @@
     [card addSubview:chevron];
 
     // 布局约束
-    CGFloat padding = [ScreenUtils dp:16];
-    CGFloat iconSize = [ScreenUtils dp:48];
-    CGFloat iconInset = [ScreenUtils dp:24];
+    CGFloat padding = 12.0;
+    CGFloat iconSize = 36.0;
+    CGFloat iconInset = 18.0;
 
     [NSLayoutConstraint activateConstraints:@[
         [iconCircle.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:padding],
@@ -249,19 +250,19 @@
         [iconView.widthAnchor constraintEqualToConstant:iconInset],
         [iconView.heightAnchor constraintEqualToConstant:iconInset],
 
-        [titleLabel.leadingAnchor constraintEqualToAnchor:iconCircle.trailingAnchor constant:[ScreenUtils dp:14]],
-        [titleLabel.topAnchor constraintEqualToAnchor:card.topAnchor constant:[ScreenUtils dp:18]],
-        [titleLabel.trailingAnchor constraintEqualToAnchor:chevron.leadingAnchor constant:-[ScreenUtils dp:8]],
+        [titleLabel.leadingAnchor constraintEqualToAnchor:iconCircle.trailingAnchor constant:10.0],
+        [titleLabel.topAnchor constraintEqualToAnchor:card.topAnchor constant:12.0],
+        [titleLabel.trailingAnchor constraintEqualToAnchor:chevron.leadingAnchor constant:-8.0],
 
         [descLabel.leadingAnchor constraintEqualToAnchor:titleLabel.leadingAnchor],
-        [descLabel.topAnchor constraintEqualToAnchor:titleLabel.bottomAnchor constant:[ScreenUtils dp:4]],
+        [descLabel.topAnchor constraintEqualToAnchor:titleLabel.bottomAnchor constant:4.0],
         [descLabel.trailingAnchor constraintEqualToAnchor:titleLabel.trailingAnchor],
-        [descLabel.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-[ScreenUtils dp:18]],
+        [descLabel.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-12.0],
 
         [chevron.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-padding],
         [chevron.centerYAnchor constraintEqualToAnchor:card.centerYAnchor],
-        [chevron.widthAnchor constraintEqualToConstant:[ScreenUtils dp:14]],
-        [chevron.heightAnchor constraintEqualToConstant:[ScreenUtils dp:20]],
+        [chevron.widthAnchor constraintEqualToConstant:10.0],
+        [chevron.heightAnchor constraintEqualToConstant:16.0],
     ]];
 
     // 使用 UITapGestureRecognizer 处理点击（比 UIControlEventTouchUpInside 更可靠，

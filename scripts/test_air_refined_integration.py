@@ -58,7 +58,8 @@ assert '[selectedValue isEqual:pickKeys[i]]' in prefs
 assert 'MIN(pickKeys.count, pickList.count)' in prefs
 assert 'UIView *anchor = cell ?: self.tableView;' in prefs
 assert 'refinedLaunchPanelVisible' in shell and 'refinedLaunchPanelVisible' in home
-assert 'self.tabs.selectedIndex == 0' in shell
+assert 'layoutForTabIndex:self.tabs.selectedIndex' in shell and 'notch, index == 0' in shell
+assert shell.index('[self.refinedHost layoutForTabIndex:selectedIndex]') < shell.index('[super setSelectedIndex:selectedIndex]')
 assert 'configurationWithPointSize:18' in shell
 assert 'self.refinedLauncherPanel ? self.executeJarBtn.topAnchor' in panel
 assert 'self.refinedLauncherPanel ? self.manageVersionBtn.topAnchor' in panel

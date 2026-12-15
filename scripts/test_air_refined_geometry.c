@@ -7,6 +7,7 @@ static int near(double a, double b) { return fabs(a - b) < 0.001; }
 
 static void check(double w, double h, double t, double b, double l, double r, PLAirNotchSide side) {
     PLAirHorizontalInsets available = PLAirRefinedInsets(l, r, side);
+    assert(near(available.left, l) && near(available.right, r));
     for (int home=0; home<=1; ++home) {
         PLAirRefinedGeometry g = PLAirRefinedLayoutForTab(w, h, t, b, l, r, side, home);
         double usableW = w - available.left - available.right - 12;
@@ -48,10 +49,10 @@ int main(void) {
     PLAirRefinedGeometry right = PLAirRefinedLayout(852, 393, 0, 21, 62, 62, PLAirNotchRight);
     PLAirRefinedGeometry uncertain = PLAirRefinedLayout(852, 393, 0, 21, 62, 62, PLAirNotchUnknown);
     assert(left.active && right.active && uncertain.active);
-    assert(near(left.left, 68) && near(left.panelX + left.panelWidth, 846));
-    assert(near(right.left, 6) && near(right.panelX + right.panelWidth, 784));
+    assert(near(left.left, 68) && near(left.panelX + left.panelWidth, 784));
+    assert(near(right.left, 68) && near(right.panelX + right.panelWidth, 784));
     assert(near(left.centerWidth, right.centerWidth));
-    assert(left.centerWidth > uncertain.centerWidth);
+    assert(near(left.centerWidth, uncertain.centerWidth));
     printf("iPhone 16 Pro: left notch: rail %.0f, center %.1f, panel %.1f pt; right edge %.0f/852\n",
             left.railWidth, left.centerWidth, left.panelWidth, left.panelX + left.panelWidth);
     printf("iPhone 16 Pro: right notch: left edge %.0f, panel edge %.0f/852\n",

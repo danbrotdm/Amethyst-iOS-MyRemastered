@@ -35,6 +35,7 @@ NSString * const PLAirRefinedLayoutDidChangeNotification = @"PLAirRefinedLayoutD
 
 @interface PLAirRefinedController (Selection)
 - (void)refreshRailSelection;
+- (void)layoutForTabIndex:(NSUInteger)index;
 @end
 
 @interface AmeRootTabController () <UITabBarControllerDelegate>
@@ -98,12 +99,15 @@ NSString * const PLAirRefinedLayoutDidChangeNotification = @"PLAirRefinedLayoutD
 @synthesize refinedLaunchPanelVisible = _refinedLaunchPanelVisible;
 
 - (void)setSelectedIndex:(NSUInteger)selectedIndex {
+    if (self.refinedLayoutActive && selectedIndex < self.viewControllers.count) [self.refinedHost layoutForTabIndex:selectedIndex];
     [super setSelectedIndex:selectedIndex];
     [self.refinedHost refreshRailSelection];
     [self.refinedHost.viewIfLoaded setNeedsLayout];
 }
 
 - (void)setSelectedViewController:(UIViewController *)selectedViewController {
+    NSUInteger next = [self.viewControllers indexOfObjectIdenticalTo:selectedViewController];
+    if (self.refinedLayoutActive && next < self.viewControllers.count) [self.refinedHost layoutForTabIndex:next];
     [super setSelectedViewController:selectedViewController];
     [self.refinedHost refreshRailSelection];
     [self.refinedHost.viewIfLoaded setNeedsLayout];
@@ -367,7 +371,7 @@ static UIView *PLAirInstallGlassBacking(UIView *container) {
     UIColor *accent = accentColor() ?: [UIColor systemBlueColor];
     for (UIButton *button in self.railButtons) {
         BOOL selected = (NSUInteger)button.tag == self.tabs.selectedIndex;
-        button.selected = selected;
+        button.selected = NO; // The rail draws selection with its own tint and background.
         button.tintColor = selected ? accent : [UIColor secondaryLabelColor];
         button.backgroundColor = selected ? [accent colorWithAlphaComponent:0.18] : [UIColor clearColor];
         button.accessibilityTraits = UIAccessibilityTraitButton | (selected ? UIAccessibilityTraitSelected : 0);
@@ -395,11 +399,15 @@ static UIView *PLAirInstallGlassBacking(UIView *container) {
 
 - (void)viewWillLayoutSubviews {
     [super viewWillLayoutSubviews];
+    [self layoutForTabIndex:self.tabs.selectedIndex];
+}
+
+- (void)layoutForTabIndex:(NSUInteger)index {
     CGRect b = self.view.bounds;
     UIEdgeInsets sa = self.view.safeAreaInsets;
     CGFloat w = CGRectGetWidth(b), h = CGRectGetHeight(b);
     PLAirNotchSide notch = [self physicalNotchSideForWidth:w];
-    PLAirRefinedGeometry g = PLAirRefinedLayoutForTab(w, h, sa.top, sa.bottom, sa.left, sa.right, notch, self.tabs.selectedIndex == 0);
+    PLAirRefinedGeometry g = PLAirRefinedLayoutForTab(w, h, sa.top, sa.bottom, sa.left, sa.right, notch, index == 0);
     // Do not display three panels over a temporarily unresolved scene orientation.
     BOOL active = g.active && self.view.window && UIInterfaceOrientationIsLandscape(self.view.window.windowScene.interfaceOrientation);
     BOOL changed = active != self.tabs.refinedLayoutActive;
@@ -417,6 +425,8 @@ static UIView *PLAirInstallGlassBacking(UIView *container) {
     self.rail.frame = CGRectMake(g.left, g.top, g.railWidth, g.height);
     self.center.frame = CGRectMake(g.centerX, g.top, g.centerWidth, g.height);
     // Keep the hidden controller at its previous valid size, not a 0x0 frame.
+    self.tabs.view.frame = self.center.bounds;
+    [self.tabs.view setNeedsLayout];
     if (g.showPanel) {
         self.panelContainer.frame = CGRectMake(g.panelX, g.top, g.panelWidth, g.height);
         self.launchPanel.view.frame = self.panelContainer.bounds;

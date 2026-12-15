@@ -1316,6 +1316,7 @@ static NSString *festivalGreeting(void) {
 @property (nonatomic, assign) BOOL headerUsesTwoRows;
 @property (nonatomic, assign) CGFloat lastHeaderSafeWidth;
 @property (nonatomic, assign) BOOL homeUIWasLandscape;      // ★ [HOME6] 朝向去抖
+@property (nonatomic, strong) NSLayoutConstraint *airGridBottom;
 @property (nonatomic, assign) UIEdgeInsets homeSafeInsets;  // ★ [HOME6] 实时安全区(布局 provider 读取)
 
 // 磁贴配置
@@ -1787,12 +1788,13 @@ static NSString *festivalGreeting(void) {
     [self.collectionView addGestureRecognizer:self.homeEditBlankTap];
 
     [self.view addSubview:self.collectionView];
+    self.airGridBottom = [self.collectionView.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor];
     
     [NSLayoutConstraint activateConstraints:@[
         [self.collectionView.topAnchor constraintEqualToAnchor:self.headerView.bottomAnchor],
         [self.collectionView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
         [self.collectionView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [self.collectionView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
+        self.airGridBottom,
     ]];
 
     // ★ [NORIGHT] 主页底部「启动游戏」紧凑胶囊 = 右栏启动键的搬家落点(用户:「大色块干掉」)。
@@ -2148,8 +2150,9 @@ static NSString *festivalGreeting(void) {
         // The layout environment describes the current container during resizing.
         // Section insets are subtracted once below.
         UICollectionView *fix2CV = fix2WeakSelf.collectionView;
-        CGFloat containerW = environment.container.contentSize.width;
-        if (containerW <= 0 && fix2CV) containerW = CGRectGetWidth(fix2CV.bounds);
+        CGFloat containerW = CGRectGetWidth(fix2CV.bounds);
+        if (containerW <= 0) containerW = environment.container.contentSize.width;
+        
         if (containerW <= 0) containerW = environment.container.effectiveContentSize.width;
         // ★ [FIX2] 可用宽 = 容器整宽 − 左右内边距 ⇒ 列宽一律从「可用宽 − 间距」推算。
         CGFloat innerW = containerW - insetW;
@@ -2225,8 +2228,8 @@ static NSString *festivalGreeting(void) {
         // ★ [UI-ADAPT] 容器整宽优先取 collectionView 实时 bounds(与 section inset 同坐标系),
         //   取不到再退 effectiveContentSize ⇒ 避免“可用宽”在两个坐标系间漂移导致列数抖动。
         UICollectionView *adaptCV = strongSelf.collectionView;
-        CGFloat availW = env.container.contentSize.width;
-        if (availW < 1.0 && adaptCV) availW = CGRectGetWidth(adaptCV.bounds);
+        CGFloat availW = CGRectGetWidth(adaptCV.bounds);
+        if (availW < 1.0) availW = env.container.contentSize.width;
         if (availW < 1.0) availW = env.container.effectiveContentSize.width;
         NSInteger cols = [strongSelf bentoColumnCountForWidth:availW];
 
@@ -3301,8 +3304,9 @@ static NSString *festivalGreeting(void) {
         // 顶部由 headerView 承担;左右交给 section contentInsets(bentoSectionWithGroup:);底部在此兜底。
         // ★ [NORIGHT] 底部再补「启动胶囊高 + 呼吸」⇒ 最后一张卡不会被底部启动胶囊压住。
         CGFloat norightBottomRoom = [self hasRefinedLaunchPanel] ? 0 : kNoRightCapsuleHeight + 10.0;
-        cv.contentInset = UIEdgeInsetsMake(0, 0, sa.bottom + kBentoEdgeV + norightBottomRoom, 0);
-        cv.verticalScrollIndicatorInsets = UIEdgeInsetsMake(0, 0, sa.bottom, 0);
+        self.airGridBottom.constant = -norightBottomRoom;
+        cv.contentInset = UIEdgeInsetsMake(0, 0, kBentoEdgeV, 0);
+        cv.verticalScrollIndicatorInsets = UIEdgeInsetsZero;
     }
 
     // ★ [NORIGHT] 底部启动胶囊宽度:竖屏接近满宽、横屏收到 320(紧凑胶囊,不拉成整条)。

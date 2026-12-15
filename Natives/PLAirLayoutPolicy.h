@@ -40,13 +40,8 @@ static inline PLAirNotchSide PLAirNotchSideFromFixedSpace(double topX, double bo
 }
 static inline PLAirHorizontalInsets PLAirRefinedInsets(double left, double right, PLAirNotchSide side) {
     PLAirHorizontalInsets insets = { left > 0 ? left : 0, right > 0 ? right : 0 };
-    /* Symmetric substantial insets describe the conservative iPhone safe area.
-       Do not discard a genuinely asymmetric inset or an uncertain obstruction. */
-    double difference = insets.left - insets.right;
-    if (insets.left >= 20 && insets.right >= 20 && difference >= -1 && difference <= 1) {
-        if (side == PLAirNotchLeft) insets.right = 0;
-        if (side == PLAirNotchRight) insets.left = 0;
-    }
+    /* Keep UIKit's safe margins on both sides across every tab. */
+    (void)side;
     return insets;
 }
 static inline PLAirRefinedGeometry PLAirRefinedLayoutForTab(double width, double height,

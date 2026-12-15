@@ -170,6 +170,7 @@ static UIViewController *AmeWrapInNav(UIViewController *vc) {
                                                           image:[UIImage systemImageNamed:items[i][@"i"]]
                                                   selectedImage:nil];
         content.tabBarItem.tag = i;
+        content.tabBarItem.accessibilityLabel = items[i][@"t"];
 
         UIViewController *vc = AmeWrapInNav(content);   // ★ 全部包 nav:页面内要 push 子流程(见 RootVC:719 注释)
         [vcs addObject:vc];
@@ -321,7 +322,7 @@ static UIView *PLAirInstallGlassBacking(UIView *container) {
         button.contentEdgeInsets = UIEdgeInsetsMake(10, 10, 10, 10);
         [button setImage:[UIImage systemImageNamed:icons[i] withConfiguration:symbol] forState:UIControlStateNormal];
         UINavigationController *nav = (UINavigationController *)self.tabs.viewControllers[i];
-        button.accessibilityLabel = nav.viewControllers.firstObject.tabBarItem.title ?: nav.tabBarItem.title;
+        button.accessibilityLabel = nav.viewControllers.firstObject.tabBarItem.accessibilityLabel ?: nav.tabBarItem.title;
         button.layer.cornerRadius = 14;
         button.clipsToBounds = YES;
         button.layer.cornerCurve = kCACornerCurveContinuous;
@@ -411,6 +412,15 @@ static UIView *PLAirInstallGlassBacking(UIView *container) {
     // Do not display three panels over a temporarily unresolved scene orientation.
     BOOL active = g.active && self.view.window && UIInterfaceOrientationIsLandscape(self.view.window.windowScene.interfaceOrientation);
     BOOL changed = active != self.tabs.refinedLayoutActive;
+    BOOL compactBar = !active && w > 0 && w - sa.left - sa.right < 500;
+    for (UINavigationController *nav in self.tabs.viewControllers) {
+        if (![nav isKindOfClass:UINavigationController.class]) continue;
+        UITabBarItem *item = nav.viewControllers.firstObject.tabBarItem;
+        NSString *label = item.accessibilityLabel;
+        if (!label.length) continue;
+        NSString *title = compactBar ? @"" : label;
+        if (![item.title isEqualToString:title]) item.title = title;
+    }
     if (!active) {
         [self.launchPanel setRefinedPanelVisible:NO];
         self.tabs.refinedLaunchPanelVisible = NO;
@@ -418,6 +428,7 @@ static UIView *PLAirInstallGlassBacking(UIView *container) {
         self.panelContainer.hidden = YES;
         self.centerBacking.hidden = YES;
         self.center.frame = b;
+        self.tabs.view.frame = self.center.bounds;
         if (changed) [self.tabs setRefinedLayoutActive:NO];
         return;
     }

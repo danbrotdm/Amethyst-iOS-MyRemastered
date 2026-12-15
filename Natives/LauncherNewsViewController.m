@@ -973,7 +973,9 @@ static NSString *festivalGreeting(void) {
     CGFloat avatar  = narrow ? 38.0 : (mid ? 46.0 : 52.0);
 
     self.i90SkinLead.constant   = lead;
-    self.i90AvatarLead.constant = gapSV;
+    BOOL compactProfile = w < 460.0;
+    self.skinImageView.hidden = compactProfile;
+    self.i90AvatarLead.constant = compactProfile ? 0 : gapSV;
     self.i90TextLead.constant   = gapText;
     self.i90AvatarW.constant    = avatar;
     self.i90AvatarH.constant    = avatar;
@@ -984,7 +986,9 @@ static NSString *festivalGreeting(void) {
     CGFloat textNeed = 64.0;
     CGFloat cap = w - (lead + gapSV + avatar + gapText + trail + textNeed);
     if (cap < 26.0) cap = 26.0;
-    self.i90SkinWidthCap.constant = cap;
+    self.i90SkinWidthCap.constant = compactProfile ? 0 : cap;
+    self.greetingLabel.adjustsFontSizeToFitWidth = YES;
+    self.greetingLabel.minimumScaleFactor = 0.85;
 }
 
 // ★ [NORIGHT] 头像单击 ⇒ 账户管理(转发右栏原实现)
@@ -1724,7 +1728,9 @@ static NSString *festivalGreeting(void) {
     titleMinWidth.priority = 751;
     titleMinWidth.active = YES;
     self.norightJITPill.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
-    self.norightJITPill.numberOfLines = 2;
+    self.norightJITPill.numberOfLines = 1;
+    self.norightJITPill.adjustsFontSizeToFitWidth = YES;
+    self.norightJITPill.minimumScaleFactor = 0.8;
     self.norightJITPill.lineBreakMode = NSLineBreakByTruncatingTail;
     [self.norightJITPill setContentCompressionResistancePriority:UILayoutPriorityDefaultHigh forAxis:UILayoutConstraintAxisHorizontal];
     [self.norightJITPill.heightAnchor constraintLessThanOrEqualToConstant:kHome6PillHeight].active = YES;
@@ -1885,7 +1891,7 @@ static NSString *festivalGreeting(void) {
 ///   只切 title 文案，不动任何约束/尺寸常量 ⇒ 不产生约束冲突，也不涉及 frame 硬摆。
 - (CGFloat)fitWidthForHomeButton:(UIButton *)button title:(NSString *)title {
     CGFloat text = [title sizeWithAttributes:@{NSFontAttributeName: button.titleLabel.font}].width;
-    return MAX(44.0, ceil(text + button.currentImage.size.width + 24.0));
+    return MAX(44.0, ceil(text + MAX(20.0, button.currentImage.size.width) + 24.0));
 }
 
 - (BOOL)hasRefinedLaunchPanel {
@@ -1905,7 +1911,9 @@ static NSString *festivalGreeting(void) {
     self.lastRefinedLayout = refined;
     self.norightJITPill.hidden = refined || self.homeEditing;
     self.headerActionRow.hidden = refined || self.homeEditing;
-    self.norightLaunchCapsule.hidden = refined;
+    self.norightLaunchCapsule.hidden = refined || self.homeEditing;
+    CGFloat bottomRoom = (refined || self.homeEditing) ? 0 : kNoRightCapsuleHeight + 10.0;
+    if (self.airGridBottom.constant != -bottomRoom) self.airGridBottom.constant = -bottomRoom;
     self.headerTitleLabel.font = [UIFont systemFontOfSize:(refined ? 21 : kHome6HeaderTitleSize) weight:UIFontWeightBold];
     CGFloat safeWidth = CGRectGetWidth(self.view.bounds) - self.view.safeAreaInsets.left - self.view.safeAreaInsets.right;
     if (safeWidth <= 0) return;
@@ -1938,12 +1946,29 @@ static NSString *festivalGreeting(void) {
     if (![self.customizeButton.currentTitle isEqualToString:customTitle])
         [self.customizeButton setTitle:customTitle forState:UIControlStateNormal];
     CGFloat actionWidth = (width - 2 * kTopBar2PillGap) / 3.0;
+    NSArray *symbols = @[@"doc.badge.arrow.up", @"square.stack.3d.up.fill", @"arrow.down.circle"];
+    NSArray *shortTitles = @[@"JAR", @"Version", @"Downloads"];
     for (NSUInteger i = 0; i < buttons.count; i++) {
         UIButton *button = buttons[i];
         NSString *title = titles[i];
-        if (twoRows && [self fitWidthForHomeButton:button title:title] > actionWidth) {
-            // Prefer the action's name over a cramped name + progress; VoiceOver still gets progress.
-            title = i == 2 && [self fitWidthForHomeButton:button title:downloads] <= actionWidth ? downloads : @"";
+        if (twoRows) {
+            title = i == 2 ? downloads : titles[i];
+            if ([title sizeWithAttributes:@{NSFontAttributeName:button.titleLabel.font}].width > actionWidth - 16)
+                title = shortTitles[i];
+        }
+        UIImage *image = twoRows ? nil : [UIImage systemImageNamed:symbols[i]];
+        if ((button.currentImage != nil) != (image != nil)) [button setImage:image forState:UIControlStateNormal];
+        button.titleLabel.adjustsFontSizeToFitWidth = YES;
+        button.titleLabel.minimumScaleFactor = 0.8;
+        button.titleEdgeInsets = twoRows ? UIEdgeInsetsZero : UIEdgeInsetsMake(0, 3, 0, -3);
+        if (@available(iOS 15.0, *)) {
+            UIButtonConfiguration *config = button.configuration;
+            if (config && (![config.title isEqualToString:title] || (config.image != nil) != (image != nil))) {
+                config.title = title;
+                config.image = image;
+                config.contentInsets = NSDirectionalEdgeInsetsMake(0, 5, 0, 5);
+                button.configuration = config;
+            }
         }
         if (![button.currentTitle isEqualToString:title]) [button setTitle:title forState:UIControlStateNormal];
     }
@@ -3304,7 +3329,7 @@ static NSString *festivalGreeting(void) {
         // 顶部由 headerView 承担;左右交给 section contentInsets(bentoSectionWithGroup:);底部在此兜底。
         // ★ [NORIGHT] 底部再补「启动胶囊高 + 呼吸」⇒ 最后一张卡不会被底部启动胶囊压住。
         CGFloat norightBottomRoom = [self hasRefinedLaunchPanel] ? 0 : kNoRightCapsuleHeight + 10.0;
-        self.airGridBottom.constant = -norightBottomRoom;
+        self.airGridBottom.constant = self.homeEditing ? 0 : -norightBottomRoom;
         cv.contentInset = UIEdgeInsetsMake(0, 0, kBentoEdgeV, 0);
         cv.verticalScrollIndicatorInsets = UIEdgeInsetsZero;
     }

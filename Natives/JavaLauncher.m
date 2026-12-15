@@ -1845,27 +1845,6 @@ int launchJVM(NSString *accountId, id launchTarget, int width, int height, int m
             getenv("POJAV_HOME"), getPrefObject(@"general.game_directory"),
             viGameDirSub]
             .stringByStandardizingPath;
-        // Match the selected instance, including versions with isolated options.
-        if (gameDir.length) setenv("AIR_ACTIVE_GAME_DIR", gameDir.fileSystemRepresentation, 1);
-        NSInteger airScale = [getPrefObject(@"control.air_gui_scale") integerValue];
-        if (gameDir.length && airScale >= 1 && airScale <= 8) {
-            NSString *path = [gameDir stringByAppendingPathComponent:@"options.txt"];
-            NSDictionary *attrs = [fm attributesOfItemAtPath:path error:nil];
-            if ([attrs[NSFileType] isEqual:NSFileTypeRegular] && [attrs fileSize] < 4194304) {
-                NSString *options = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
-                NSRegularExpression *key = [NSRegularExpression regularExpressionWithPattern:@"(?m)^guiScale:([0-9]+)$" options:0 error:nil];
-                NSArray *matches = options ? [key matchesInString:options options:0 range:NSMakeRange(0, options.length)] : nil;
-                if (matches.count == 1) {
-                    NSRange range = [(NSTextCheckingResult *)matches.firstObject rangeAtIndex:1];
-                    if ([[options substringWithRange:range] integerValue] != airScale) {
-                        NSString *changed = [options stringByReplacingCharactersInRange:range withString:@(airScale).stringValue];
-                        NSError *writeError = nil;
-                        if (![changed writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:&writeError])
-                            NSLog(@"[Air HUD] Could not save scale: %@", writeError.localizedDescription);
-                    }
-                }
-            }
-        }
         NSLog(@"[VER-ISOLATE-PCL] gameDir=%@ (版本隔离=%@, 约束版本 id=%@)",
               gameDir, [viGameDirSub isEqualToString:@"."] ? @"关" : @"开", viConcreteId ?: @"(nil)");
 

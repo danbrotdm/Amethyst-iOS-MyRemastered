@@ -99,8 +99,18 @@ static void AirFetchArtwork(NSURL *url, void (^done)(NSData *)) {
     if (![url.scheme.lowercaseString isEqual:@"https"] || !url.host.length) { done(nil); return; }
     // Home and the panel usually refresh together. Share a single in-flight request.
     static NSMutableDictionary<NSURL *, NSMutableArray *> *pending;
+    static NSURLSession *session;
     static dispatch_once_t once;
-    dispatch_once(&once, ^{ pending = [NSMutableDictionary dictionary]; });
+    dispatch_once(&once, ^{
+        pending = [NSMutableDictionary dictionary];
+        NSURLSessionConfiguration *config = NSURLSessionConfiguration.ephemeralSessionConfiguration;
+        config.HTTPCookieStorage = nil;
+        config.HTTPShouldSetCookies = NO;
+        config.URLCredentialStorage = nil;
+        config.URLCache = [[NSURLCache alloc] initWithMemoryCapacity:8 * 1024 * 1024 diskCapacity:0 diskPath:nil];
+        config.timeoutIntervalForResource = 12;
+        session = [NSURLSession sessionWithConfiguration:config];
+    });
     @synchronized (pending) {
         if (pending[url]) {
             [pending[url] addObject:[done copy]];
@@ -111,14 +121,15 @@ static void AirFetchArtwork(NSURL *url, void (^done)(NSData *)) {
     NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
     request.HTTPShouldHandleCookies = NO;
     request.timeoutInterval = 8;
-    [[NSURLSession.sharedSession dataTaskWithRequest:request completionHandler:^(NSData *bytes, NSURLResponse *response, NSError *error) {
+    [[session dataTaskWithRequest:request completionHandler:^(NSData *bytes, NSURLResponse *response, NSError *error) {
         NSInteger status = [response isKindOfClass:NSHTTPURLResponse.class] ? ((NSHTTPURLResponse *)response).statusCode : 0;
         NSArray *callbacks;
         @synchronized (pending) {
             callbacks = [pending[url] copy];
             [pending removeObjectForKey:url];
         }
-        NSData *result = !error && status == 200 && bytes.length <= 4194304 ? bytes : nil;
+        NSData *result = !error && status == 200 &&
+            [response.URL.scheme.lowercaseString isEqual:@"https"] && bytes.length <= 4194304 ? bytes : nil;
         for (void (^callback)(NSData *) in callbacks) callback(result);
     }] resume];
 }
@@ -132,9 +143,7 @@ static NSURL *AirTextureURL(id value) {
 }
 
 // Existing accounts may only have profileId and an obsolete username-based URL.
-static void AirLoadSkin(NSDictionary *account, void (^done)(NSData *)) {
-    NSURL *texture = AirTextureURL(account[@"activeSkinURL"]);
-    if (texture) { AirFetchArtwork(texture, done); return; }
+static void AirLoadProfileSkin(NSDictionary *account, void (^done)(NSData *)) {
     NSString *uuid = account[@"profileId"];
     if (![uuid isKindOfClass:NSString.class] || !uuid.length) uuid = account[@"uuid"];
     if (![uuid isKindOfClass:NSString.class]) { done(nil); return; }
@@ -159,6 +168,23 @@ static void AirLoadSkin(NSDictionary *account, void (^done)(NSData *)) {
             }
         }
         done(nil);
+    });
+}
+
+// A saved texture can be stale or temporarily unavailable. Fall back to
+// the authoritative profile instead of leaving an existing account blank.
+static void AirLoadSkin(NSDictionary *account, void (^done)(NSData *)) {
+    NSURL *texture = AirTextureURL(account[@"activeSkinURL"]);
+    if (!texture) { AirLoadProfileSkin(account, done); return; }
+    AirFetchArtwork(texture, ^(NSData *bytes) {
+        UIImage *image = bytes ? [UIImage imageWithData:bytes] : nil;
+        CGImageRef atlas = image.CGImage;
+        if (atlas && CGImageGetWidth(atlas) == 64 &&
+            (CGImageGetHeight(atlas) == 64 || CGImageGetHeight(atlas) == 32)) {
+            done(bytes);
+        } else {
+            AirLoadProfileSkin(account, done);
+        }
     });
 }
 

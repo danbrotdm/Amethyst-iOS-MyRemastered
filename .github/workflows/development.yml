@@ -11,8 +11,20 @@ on:
   workflow_dispatch:
 
 jobs:
+  preflight:
+    name: Portable Air preflight
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+      - name: Verify all portable Air regressions
+        run: python3 scripts/run_air_preflight.py
+
   build:
     name: Development build
+    needs: preflight
     strategy:
       matrix:
         include:
@@ -158,36 +170,9 @@ jobs:
           GIT_LFS_SKIP_SMUDGE: "1"
         run: git submodule update --init --recursive
 
-      - name: Verify Air launch, UI, download, memory and JNA preflight
+      - name: Verify all Air regressions including native SDK and signing
         if: matrix.platform_name == 'ios'
-        env:
-          # Source guards read internationalized Objective-C and Java files.
-          # Keep decoding consistent even on runners using an ASCII locale.
-          PYTHONUTF8: "1"
-        run: |
-          set -euo pipefail
-          for test in scripts/test_air_*.py; do
-            echo "[preflight] $test"
-            python3 "$test"
-          done
-          python3 scripts/test_air_launch_selection.py --compile
-          TEMP_TEST_DIR=$(mktemp -d)
-          trap 'rm -rf "$TEMP_TEST_DIR"' EXIT
-          for test in scripts/test_air_*.c; do
-            echo "[preflight] $test"
-            cc -std=c11 -Wall -Wextra -Werror "$test" -o "$TEMP_TEST_DIR/test"
-            "$TEMP_TEST_DIR/test"
-          done
-          python3 scripts/verify_air_jna.py --test-signing
-
-      - name: Verify 26.4 SPV shim (coverage / ABI / zero-deref)
-        # [26.4-SPV] 两次装机病历的回归护栏：
-        #   599db03  SPV.Functions.<clinit> requiredFunctionMissing（缺符号）
-        #   b09c989  SIGSEGV spvContextCreate+0x1c（符号齐了但 ABI 猜错）
-        # 脚本直接从 lwjgl-shaderc.jar 的 class 读 required 符号表与方法描述符，
-        # 与 Natives/spirv_tools_shim.c 对账；LWJGL 升级或手改即在此处失败，
-        # 不再等到用户设备上崩。纯标准库，CI 其余步骤已依赖 python3。
-        run: python3 scripts/verify_264_spv_shim.py
+        run: python3 scripts/run_air_preflight.py --native
 
       # ===== 以下 4 步由协作者贡献（吸收其缓存/校验优化）=====
       # ★ 合并顺序修正：先「清 CMake 缓存」，再「恢复依赖缓存」。
@@ -253,6 +238,7 @@ jobs:
       # Mithril 不需要下载步骤：libmithril.dylib 已提交在
       # Natives/resources/Frameworks/ 下，随 Natives/resources/* 一起打包。
       - name: Build for ${{ matrix.platform_name }}
+        id: compile
         env:
           IPHONEOS_DEPLOYMENT_TARGET: 14.0
           CONFIG_CURSEFORGE_API_KEY: ${{ secrets.CONFIG_CURSEFORGE_API_KEY }}
@@ -274,6 +260,7 @@ jobs:
           # 提交回仓库（raw 可读），直接定位到出错的文件与行号。
           # pipefail 已在上面开启，gmake 的非零退出码仍能经 tee 传播。
           mkdir -p ci-logs
+          rm -f ci-logs/ios-build.log ci-logs/build.log
           which gmake || echo "[ci] WARNING: gmake not on PATH"
           gmake --version 2>&1 | head -1 || echo "[ci] WARNING: gmake --version failed"
 
@@ -324,7 +311,7 @@ jobs:
         # 这里把日志里的 error 行以 workflow command 写成 check annotation：
         # 之后经 check-runs annotations API 就能直接读到出错的文件与行号。
         # 单条 annotation 用 %0A 拼接多行，避免被"每级 10 条"的上限截断。
-        if: matrix.platform_name == 'ios' && failure()
+        if: matrix.platform_name == 'ios' && failure() && steps.compile.outcome == 'failure'
         continue-on-error: true
         run: |
           LOG=ci-logs/ios-build.log
@@ -427,7 +414,7 @@ jobs:
         # 主构建（gmake dsym package）失败时，真实编译错误只在 job log 里。
         # 与 SFPEW 那条同理：blob storage 取不回来，所以把 tee 下来的日志
         # 提交回仓库，raw 直读即可定位到出错文件/行号，不必再手工下载产物。
-        if: matrix.platform_name == 'ios' && always() && failure()
+        if: matrix.platform_name == 'ios' && failure() && steps.compile.outcome == 'failure'
         continue-on-error: true
         run: |
           set -e
@@ -448,7 +435,7 @@ jobs:
         # 而 CI 的 job log / artifact 走 blob storage，外部取不回来。
         # 这里在 SFPEW 没产出 dylib 时把构建日志提交回仓库（raw 可读），
         # 便于直接定位，无需再手工下载产物。
-        if: matrix.platform_name == 'ios' && always() && hashFiles('Natives/build/libSimpleFPEWrapper.dylib') == ''
+        if: matrix.platform_name == 'ios' && always() && (steps.compile.outcome == 'success' || steps.compile.outcome == 'failure') && hashFiles('Natives/build/libSimpleFPEWrapper.dylib') == ''
         continue-on-error: true
         run: |
           set -e

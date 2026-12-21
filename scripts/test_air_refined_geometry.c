@@ -10,21 +10,21 @@ static void check(double w, double h, double t, double b, double l, double r, PL
     assert(near(available.left, l) && near(available.right, r));
     for (int home=0; home<=1; ++home) {
         PLAirRefinedGeometry g = PLAirRefinedLayoutForTab(w, h, t, b, l, r, side, home);
-        double usableW = w - available.left - available.right - 12;
-        double usableH = h - t - b - 12;
+        double usableW = w - available.left - available.right - 6;
+        double usableH = h - t - b - 6;
         if (!g.active) {
-            assert(w <= h || usableW < 440 || usableH < 240);
+            assert(w <= h || usableW < 446 || usableH < 246);
             continue;
         }
-        assert(near(g.left, available.left + 6));
-        assert(near(g.top, t + 6));
-        assert(near(g.top + g.height, h - b - 6));
-        assert(near(g.centerX, g.left + g.railWidth + 8));
-        assert(near(g.panelX, g.centerX + g.centerWidth + (g.showPanel ? 8 : 0)));
-        assert(near(g.panelX + g.panelWidth, w - available.right - 6));
+        assert(near(g.left, available.left + 3));
+        assert(near(g.top, t + 3));
+        assert(near(g.top + g.height, h - b - 3));
+        assert(near(g.centerX, g.left + g.railWidth + 5));
+        assert(near(g.panelX, g.centerX + g.centerWidth + (g.showPanel ? 5 : 0)));
+        assert(near(g.panelX + g.panelWidth, w - available.right - 3));
         assert(g.railWidth >= 44 && g.centerWidth >= 382);
         assert((g.height - 16) / 5 >= 44);
-        assert(g.showPanel == (home && usableW >= 650 && usableH >= 355));
+        assert(g.showPanel == (home && usableW >= 656 && usableH >= 361));
         if (g.showPanel) {
             assert(g.centerWidth >= 420 && g.panelWidth >= 164);
             /* Four full-width 44pt buttons with 12pt horizontal padding. */
@@ -34,7 +34,7 @@ static void check(double w, double h, double t, double b, double l, double r, PL
             double bottomBlock = 8 + 44 + 4 + 44 + 4 + 44 + 4 + 28 + 4 + 44 + 8;
             assert(g.height >= topBlock + bottomBlock);
         } else {
-            assert(g.panelWidth == 0 && near(g.centerWidth, usableW - g.railWidth - 8));
+            assert(g.panelWidth == 0 && near(g.centerWidth, usableW - g.railWidth - 5));
         }
     }
 }
@@ -52,8 +52,8 @@ int main(void) {
     PLAirRefinedGeometry right = PLAirRefinedLayout(852, 393, 0, 21, 62, 62, PLAirNotchRight);
     PLAirRefinedGeometry uncertain = PLAirRefinedLayout(852, 393, 0, 21, 62, 62, PLAirNotchUnknown);
     assert(left.active && right.active && uncertain.active);
-    assert(near(left.left, 68) && near(left.panelX + left.panelWidth, 784));
-    assert(near(right.left, 68) && near(right.panelX + right.panelWidth, 784));
+    assert(near(left.left, 65) && near(left.panelX + left.panelWidth, 787));
+    assert(near(right.left, 65) && near(right.panelX + right.panelWidth, 787));
     assert(near(left.centerWidth, right.centerWidth));
     assert(near(left.centerWidth, uncertain.centerWidth));
     printf("iPhone 16 Pro: left notch: rail %.0f, center %.1f, panel %.1f pt; right edge %.0f/852\n",

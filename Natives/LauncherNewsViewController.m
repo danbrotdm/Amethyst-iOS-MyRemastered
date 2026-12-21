@@ -2881,7 +2881,8 @@ static NSString *festivalGreeting(void) {
         dispatch_async(dispatch_get_main_queue(), ^{ [self updateSkinDisplay]; });
         return;
     }
-    NSDictionary *account = BaseAuthenticator.current.authData;
+    BaseAuthenticator *currentAuth = BaseAuthenticator.current;
+    NSDictionary *account = currentAuth.authData;
     NSUInteger request = ++self.artworkRequest;
     NSString *name = account[@"username"];
     self.currentUsername = [name isKindOfClass:NSString.class] && name.length ?

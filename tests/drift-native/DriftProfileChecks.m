@@ -1,0 +1,29 @@
+#import <UIKit/UIKit.h>
+#import "../../Natives/Drift/DriftProfileLibrary.h"
+
+static void Require(BOOL ok,NSString *reason){if(!ok)@throw [NSException exceptionWithName:@"DriftProfileCheck" reason:reason userInfo:nil];}
+
+void DriftCheckProfileLibrary(void){
+    NSDictionary *source=@{
+        @"stable-a":@{@"name":@"Shared label",@"lastVersionId":@"26.4",@"lastPlayed":@100},
+        @"stable-b":@{@"name":@"Shared label",@"lastVersionId":@"fabric-loader-0.16.0-1.21.1",@"lastPlayed":@400,@"javaVersion":@{@"majorVersion":@21}},
+        @"stable-c":@{@"name":@"Other",@"lastVersionId":@"1.20.4",@"lastPlayed":@200},
+        @"broken":@"not a profile",
+        @"missing-version":@{@"name":@"Incomplete profile"}
+    };
+    DriftProfileLibrary *library=[[DriftProfileLibrary alloc]initWithProfiles:source selectedIdentifier:@"stable-a"];
+    Require(library.profiles.count==4,@"Valid stored but incomplete profiles must remain visible; malformed rows must not");
+    Require([library.selected.identifier isEqual:@"stable-a"],@"Selection must use persistent dictionary key, not display name");
+    Require(library.recents.count==2&&[library.recents[0].identifier isEqual:@"stable-b"]&&[library.recents[1].identifier isEqual:@"stable-c"],@"Recent profiles must be timestamp-ordered, exclude current and never-played");
+    Require([library matchingQuery:@"fabric"].count==1&&[[library matchingQuery:@"fabric"].firstObject.identifier isEqual:@"stable-b"],@"Search must include actual version/loader");
+    Require([library matchingQuery:@"shared label"].count==2,@"Same display names cannot collapse distinct profile IDs");
+    Require([library profileWithIdentifier:@"missing-version"].version.length==0,@"Missing version must not be presented as installed or launchable");
+    Require([[[library profileWithIdentifier:@"stable-b"] javaRuntime] isEqual:@"Java 21"],@"Mojang javaVersion dictionary must be read accurately");
+    Require([[library profileWithIdentifier:@"stable-b"].subtitle containsString:@"Fabric"],@"Actual loader id should be rendered");
+    Require([library profileWithIdentifier:@"does-not-exist"]==nil,@"Unknown profile identifier must not resolve");
+    DriftProfileLibrary *empty=[[DriftProfileLibrary alloc]initWithProfiles:@{} selectedIdentifier:@"stale"];
+    Require(!empty.selected&&empty.profiles.count==0&&empty.recents.count==0,@"No sample instance may be inserted into empty model");
+    DriftHomeState *home=[DriftHomeState new];home.launchEnabled=YES;home.jitTitle=@"Fixture JIT";
+    [library populateHomeState:home];Require([home.selected.identifier isEqual:@"stable-a"]&&home.launchEnabled&&home.recents.count==2&&[home.jitTitle isEqual:@"Fixture JIT"],@"Home must bind exact profiles without altering coordinator JIT state");
+    [empty populateHomeState:home];Require(!home.launchEnabled&&!home.selected.identifier.length&&!home.recents.count,@"No current profile must disable Play without creating one");
+}

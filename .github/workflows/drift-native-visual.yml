@@ -6,7 +6,7 @@ on:
 jobs:
   visual:
     runs-on: macos-26-intel
-    timeout-minutes: 25
+    timeout-minutes: 40
     permissions:
       contents: read
     steps:
@@ -14,6 +14,9 @@ jobs:
         with:
           sparse-checkout: |
             Natives/Drift
+            Natives/DriftLiveProfileLibrary.h
+            Natives/DriftLiveProfileLibrary.m
+            Natives/PLProfiles.h
             Natives/DriftLiveDownloadCenterViewController.h
             Natives/DriftLiveDownloadCenterViewController.m
             Natives/DownloadTaskManager.h

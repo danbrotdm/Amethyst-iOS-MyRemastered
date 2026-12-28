@@ -25,6 +25,7 @@
 }
 - (void)viewDidLoad{
     [super viewDidLoad];
+    self.overrideUserInterfaceStyle=(self.dark || self.selectedIndex==0)?UIUserInterfaceStyleDark:UIUserInterfaceStyleLight;
     self.view.backgroundColor=DriftColor(DriftBackground,self.dark,YES);
     self.backdrop=[UIImageView new];self.backdrop.contentMode=UIViewContentModeScaleAspectFill;
     self.backdrop.clipsToBounds=YES;
@@ -55,11 +56,14 @@
         [next didMoveToParentViewController:self];self.activeController=next;
     }
     self.selectedIndex=index;self.navigation.selectedIndex=index;
+    self.overrideUserInterfaceStyle=(self.dark||index==0)?UIUserInterfaceStyleDark:UIUserInterfaceStyleLight;
     [self.navigation setLiquid:self.liquid dark:self.dark||index==0];[self.view setNeedsLayout];
     return YES;
 }
 - (void)applyLiquid:(BOOL)liquid dark:(BOOL)dark{
-    self.liquid=liquid;self.dark=dark;[self.navigation setLiquid:liquid dark:dark||self.selectedIndex==0];
+    self.liquid=liquid;self.dark=dark;
+    self.overrideUserInterfaceStyle=(dark||self.selectedIndex==0)?UIUserInterfaceStyleDark:UIUserInterfaceStyleLight;
+    [self.navigation setLiquid:liquid dark:dark||self.selectedIndex==0];
     [self.view setNeedsLayout];
 }
 - (void)setScenicImage:(UIImage *)image{[self loadViewIfNeeded];self.backdrop.image=image;}

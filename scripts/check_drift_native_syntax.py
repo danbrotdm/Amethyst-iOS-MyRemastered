@@ -14,6 +14,8 @@ sources = (
     "Drift/DriftAppearance.m",
     "Drift/DriftNavigationView.m",
     "Drift/DriftHomeView.m",
+    "Drift/DriftDownloadCenterViewController.m",
+    "DriftLiveDownloadCenterViewController.m",
     "Drift/DriftShellViewController.m",
     "AI/AISessionListViewController.m",
     "AccountListViewController.m",

@@ -36,6 +36,7 @@ static CGRect rect(CGFloat x,CGFloat y,CGFloat w,CGFloat h){return CGRectMake(x,
     if((self=[super initWithFrame:CGRectZero])){
         UIColor *ink=DriftColor(DriftText,YES,YES);
         _tile=[UIImageView new];_tile.contentMode=UIViewContentModeScaleAspectFit;
+        _tile.tintColor=DriftColor(DriftText,YES,YES);
         _tile.backgroundColor=[UIColor colorWithRed:.34 green:.51 blue:.35 alpha:1];
         _tile.layer.cornerRadius=12;_tile.clipsToBounds=YES;
         _nameLabel=HomeLabel(@"",15,UIFontWeightBold,ink);
@@ -88,8 +89,8 @@ static CGRect rect(CGFloat x,CGFloat y,CGFloat w,CGFloat h){return CGRectMake(x,
         _logo=[[UIImageView alloc] initWithImage:DriftIcon(@"logo",YES)];_logo.tintColor=ink;_logo.contentMode=UIViewContentModeScaleAspectFit;
         _brand=HomeLabel(@"air",29,UIFontWeightBold,ink);
         _toolsGlass=DriftGlass(liquid,YES,YES,22);_accountGlass=DriftGlass(liquid,YES,YES,22);
-        _tools=HomeButton(@"drift.home.tools",nil,DriftIcon(@"more",YES),ink);_tools.accessibilityLabel=@"Launcher tools";
-        _account=HomeButton(@"drift.home.account",nil,DriftIcon(@"account",YES),ink);_account.accessibilityLabel=@"Accounts";
+        _tools=HomeButton(@"drift.home.tools",nil,DriftIcon(@"more",YES),UIColor.labelColor);_tools.accessibilityLabel=@"Launcher tools";
+        _account=HomeButton(@"drift.home.account",nil,DriftIcon(@"account",YES),UIColor.labelColor);_account.accessibilityLabel=@"Accounts";
         [_toolsGlass.contentView addSubview:_tools];[_accountGlass.contentView addSubview:_account];
         for(UIView *v in @[_logo,_brand,_toolsGlass,_accountGlass])[self addSubview:v];
         _scroll=[UIScrollView new];_scroll.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;

@@ -14,6 +14,12 @@ jobs:
         with:
           sparse-checkout: |
             Natives/Drift
+            Natives/DriftLiveDownloadCenterViewController.h
+            Natives/DriftLiveDownloadCenterViewController.m
+            Natives/DownloadTaskManager.h
+            Natives/DownloadTaskItem.h
+            Natives/DownloadHistoryStore.h
+            Natives/PLTaskStage.h
             Natives/resources/DriftIcons
             Natives/resources/DriftLandscape.jpg
             tests/drift-native

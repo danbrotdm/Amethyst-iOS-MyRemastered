@@ -26,6 +26,7 @@ UIVisualEffect *DriftMaterial(BOOL liquid, BOOL dark, BOOL interactive) {
         if (@available(iOS 26.0,*)) {
             UIGlassEffect *glass=[UIGlassEffect effectWithStyle:UIGlassEffectStyleRegular];
             glass.interactive=interactive;
+            if (dark && interactive) glass.tintColor=[DriftColor(DriftSurface,YES,NO) colorWithAlphaComponent:.45];
             return glass;
         }
     }

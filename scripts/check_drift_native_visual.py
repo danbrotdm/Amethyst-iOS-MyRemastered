@@ -20,6 +20,7 @@ with tempfile.TemporaryDirectory(prefix='drift-visual-') as tmp:
     sources=list((root/'Natives/Drift').glob('*.m'))+list((root/'tests/drift-native').glob('*.m'))
     sdk=run('xcrun','--sdk','iphonesimulator','--show-sdk-path')
     subprocess.run(['xcrun','--sdk','iphonesimulator','clang','-target',platform.machine()+'-apple-ios14.0-simulator','-isysroot',sdk,'-fobjc-arc','-fblocks','-framework','UIKit','-framework','CoreGraphics','-framework','QuartzCore','-framework','Foundation',*map(str,sources),'-o',str(app/'DriftVisual')],check=True)
+    subprocess.run(['xcrun','--sdk','iphonesimulator','clang','-target',platform.machine()+'-apple-ios14.0-simulator','-isysroot',sdk,'-fobjc-arc','-fblocks','-fsyntax-only',str(root/'Natives/DriftLiveDownloadCenterViewController.m')],check=True)
     plist={'CFBundleIdentifier':bundle,'CFBundleName':'DriftVisual','CFBundleExecutable':'DriftVisual','CFBundlePackageType':'APPL','CFBundleVersion':'1','CFBundleShortVersionString':'1.0','UIDeviceFamily':[1],'CFBundleSupportedPlatforms':['iPhoneSimulator'],'MinimumOSVersion':'14.0',
            'UISupportedInterfaceOrientations':['UIInterfaceOrientationPortrait','UIInterfaceOrientationLandscapeLeft','UIInterfaceOrientationLandscapeRight'],
            'UILaunchScreen':{},'UIApplicationSceneManifest':{'UIApplicationSupportsMultipleScenes':False,'UISceneConfigurations':{'UIWindowSceneSessionRoleApplication':[{'UISceneConfigurationName':'Default Configuration','UISceneDelegateClassName':'DriftTestScene'}]}}}
@@ -33,17 +34,18 @@ with tempfile.TemporaryDirectory(prefix='drift-visual-') as tmp:
         sim('boot',device);sim('bootstatus',device,'-b');sim('install',device,str(app))
         print('Simulator booted and test host installed',flush=True)
         data=Path(sim('get_app_container',device,bundle,'data'))/'Documents'
-        for orientation in ['portrait','landscape-left','landscape-right']:
+        for screen,orientation in [(screen,o) for screen in ['home','downloads'] for o in ['portrait','landscape-left','landscape-right']]:
+            capture=orientation if screen=='home' else screen+'-'+orientation
             for name in ('result.txt','stage.txt'):(data/name).unlink(missing_ok=True)
-            print(f'Launching {orientation}',flush=True)
-            with (dest/(orientation+'.log')).open('w') as console:
-                host=subprocess.Popen(['xcrun','simctl','launch','--terminate-running-process','--console',device,bundle],stdout=console,stderr=console,env=dict(os.environ,SIMCTL_CHILD_DRIFT_TEST_ORIENTATION=orientation))
+            print(f'Launching {screen} {orientation}',flush=True)
+            with (dest/(capture+'.log')).open('w') as console:
+                host=subprocess.Popen(['xcrun','simctl','launch','--terminate-running-process','--console',device,bundle],stdout=console,stderr=console,env=dict(os.environ,SIMCTL_CHILD_DRIFT_TEST_ORIENTATION=orientation,SIMCTL_CHILD_DRIFT_TEST_SCREEN=screen))
                 try:
                     deadline=time.monotonic()+90
                     while not (data/'result.txt').exists() and time.monotonic()<deadline and host.poll() is None:time.sleep(.5)
                     if not (data/'result.txt').exists():
                         stage=(data/'stage.txt').read_text() if (data/'stage.txt').exists() else 'no app callback'
-                        subprocess.run(['xcrun','simctl','io',device,'screenshot',str(dest/(orientation+'-failed.png'))],check=False)
+                        subprocess.run(['xcrun','simctl','io',device,'screenshot',str(dest/(capture+'-failed.png'))],check=False)
                         subprocess.run(['xcrun','simctl','spawn',device,'log','show','--last','3m','--style','compact','--predicate','process == "DriftVisual"'],stdout=console,stderr=console,check=False,timeout=60)
                         for folder in (Path.home()/'Library/Logs/DiagnosticReports', Path.home()/'Library/Developer/CoreSimulator/Devices'/device/'data/Library/Logs/CrashReporter'):
                             for report in folder.glob('DriftVisual*'):
@@ -52,10 +54,10 @@ with tempfile.TemporaryDirectory(prefix='drift-visual-') as tmp:
                         raise RuntimeError(f'{orientation}: no result from native visual host; stage={stage}; console exit={host.poll()}')
                     result=(data/'result.txt').read_text()
                     if result!='ok':
-                        subprocess.run(['xcrun','simctl','io',device,'screenshot',str(dest/(orientation+'-failed.png'))],check=False)
+                        subprocess.run(['xcrun','simctl','io',device,'screenshot',str(dest/(capture+'-failed.png'))],check=False)
                         raise RuntimeError(f'{orientation}: {result}')
                     time.sleep(1)
-                    sim('io',device,'screenshot',str(dest/(orientation+'.png')))
+                    sim('io',device,'screenshot',str(dest/(capture+'.png')))
                 finally:
                     subprocess.run(['xcrun','simctl','terminate',device,bundle],check=False,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
                     if host.poll() is None:
@@ -63,7 +65,7 @@ with tempfile.TemporaryDirectory(prefix='drift-visual-') as tmp:
                         try:host.wait(timeout=10)
                         except subprocess.TimeoutExpired:host.kill();host.wait()
 
-            print(f'{orientation}: native geometry, labels and screenshot captured',flush=True)
+            print(f'{capture}: native geometry, labels and screenshot captured',flush=True)
         print('Native Home/dock/rail checks passed; inspect screenshots against V12 before calling visual fidelity complete.')
     finally:
         subprocess.run(['xcrun','simctl','shutdown',device],check=False)

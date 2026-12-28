@@ -20,4 +20,16 @@ assert 'notch, 0)' in shell and 'caption.text = button.accessibilityLabel' in sh
 assert (native / 'resources/DriftLandscape.jpg').stat().st_size > 1000
 assert 'driftDownloadCenterButton' in catalog and 'norightPostAction:@"downloadCenter"' in catalog
 assert 'self.driftAccountAddItem' in accounts and 'self.tableView.tableFooterView' in accounts
+# A Drift-only layout must not repeatedly run inactive legacy constraints;
+# the previous guard returned before updating lastHeaderSafeWidth.
+layout = home[home.index('- (void)viewDidLayoutSubviews {', home.index('@implementation LauncherNewsViewController')):home.index('- (void)applyHomeSafeAreaInsets {', home.index('@implementation LauncherNewsViewController'))]
+assert 'if (self.driftSurface) {' in layout and '[self driftUpdateLayout];\n        return;' in layout
+# Preserve the actual artwork's colours and keep a long user-defined name readable.
+assert '[avatar imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal]' in home
+assert 'self.driftProfileButton.titleLabel.adjustsFontSizeToFitWidth = YES' in home
+assert 'row.titleLabel.adjustsFontSizeToFitWidth = YES' in home
+# A malformed/unselected segment must not lead to an out-of-range UIKit lookup.
+assert 'filterIndex < self.versionFilterSegment.numberOfSegments' in catalog
+
+assert "scripts/check_drift_native_syntax.py" in (root / "scripts/run_air_preflight.py").read_text()
 print("Drift native source integration guards passed")

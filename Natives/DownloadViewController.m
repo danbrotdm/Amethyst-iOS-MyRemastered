@@ -1181,7 +1181,10 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
     if (fabs(self.sidebarWidthConstraint.constant - sidebarWidth) > 0.5)
         self.sidebarWidthConstraint.constant = sidebarWidth;
     BOOL compactFilters = (index != 0 || inlineSearch) && !showSidebar;
-    self.filterButton.accessibilityValue = index == 0 && inlineSearch ? [self.versionFilterSegment titleForSegmentAtIndex:MAX(0,self.versionFilterSegment.selectedSegmentIndex)] : nil;
+    NSInteger filterIndex = self.versionFilterSegment.selectedSegmentIndex;
+    self.filterButton.accessibilityValue = index == 0 && inlineSearch && filterIndex >= 0 &&
+        filterIndex < self.versionFilterSegment.numberOfSegments
+        ? [self.versionFilterSegment titleForSegmentAtIndex:filterIndex] : nil;
     self.filterButton.hidden = !compactFilters;
     CGFloat filterWidth = compactFilters ? 44 : 0;
     if (self.filterButtonWidthConstraint.constant != filterWidth) self.filterButtonWidthConstraint.constant = filterWidth;

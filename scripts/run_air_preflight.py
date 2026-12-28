@@ -44,6 +44,7 @@ with tempfile.TemporaryDirectory(prefix="air-preflight-") as tmp:
     run("JNA source and ABI", [[sys.executable, "scripts/verify_air_jna.py"]])
     run("26.4 SPV shim", [[sys.executable, "scripts/verify_264_spv_shim.py"]])
     if args.native:
+        run("Drift UIKit screen syntax", [[sys.executable, "scripts/check_drift_native_syntax.py"]])
         run("iOS launch selection syntax", [[sys.executable, "scripts/test_air_launch_selection.py", "--compile"]])
         for test in sorted(scripts.glob("test_air_*.m")):
             binary = str(Path(tmp) / test.stem)

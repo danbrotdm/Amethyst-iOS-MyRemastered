@@ -1412,9 +1412,20 @@ static NSString *festivalGreeting(void) {
 @property(nonatomic,strong) UIView *driftSurface;
 @property(nonatomic,strong) UIImageView *driftBackdrop;
 @property(nonatomic,strong) CAGradientLayer *driftGradient;
-@property(nonatomic,strong) UIButton *driftProfileButton, *driftPlayButton, *driftAvatarButton, *driftMenuButton;
-@property(nonatomic,strong) UILabel *driftBrandLabel, *driftJITLabel, *driftHeroCaption, *driftHeroTitle, *driftHeroSubtitle, *driftRecentsTitle;
-@property(nonatomic,strong) UIStackView *driftColumns, *driftLaunchStack, *driftRecents, *driftRecentsCard;
+@property(nonatomic,strong) UIButton *driftProfileButton;
+@property(nonatomic,strong) UIButton *driftPlayButton;
+@property(nonatomic,strong) UIButton *driftAvatarButton;
+@property(nonatomic,strong) UIButton *driftMenuButton;
+@property(nonatomic,strong) UILabel *driftBrandLabel;
+@property(nonatomic,strong) UILabel *driftJITLabel;
+@property(nonatomic,strong) UILabel *driftHeroCaption;
+@property(nonatomic,strong) UILabel *driftHeroTitle;
+@property(nonatomic,strong) UILabel *driftHeroSubtitle;
+@property(nonatomic,strong) UILabel *driftRecentsTitle;
+@property(nonatomic,strong) UIStackView *driftColumns;
+@property(nonatomic,strong) UIStackView *driftLaunchStack;
+@property(nonatomic,strong) UIStackView *driftRecents;
+@property(nonatomic,strong) UIStackView *driftRecentsCard;
 @property(nonatomic,strong) UIView *driftSpacer;
 @property(nonatomic,strong) NSLayoutConstraint *driftSpacerHeight;
 @property(nonatomic,copy) NSArray<NSString *> *driftRecentProfiles;
@@ -2922,7 +2933,7 @@ static NSString *festivalGreeting(void) {
             [avatar drawInRect:CGRectMake(0,0,36,36)];
         }];
     }
-    [self.driftAvatarButton setImage:(avatar ?: [UIImage systemImageNamed:@"person.crop.circle"]) forState:UIControlStateNormal];
+    [self.driftAvatarButton setImage:(avatar ? [avatar imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal] : [UIImage systemImageNamed:@"person.crop.circle"]) forState:UIControlStateNormal];
     // 找到 Profile 类型的 section 并刷新
     for (NSInteger s = 0; s < self.displaySections.count; s++) {
         for (HomeTileConfig *tile in self.displaySections[s]) {
@@ -3281,7 +3292,10 @@ static NSString *festivalGreeting(void) {
 /// ★ [HOME6] 激活 / 停用两套头部约束集(横屏激活横屏那套、竖屏激活竖屏那套,先停另一套)。
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
-    [self driftUpdateLayout];
+    if (self.driftSurface) {
+        [self driftUpdateLayout];
+        return;
+    }
     CGFloat safeWidth = CGRectGetWidth(self.view.bounds) - self.view.safeAreaInsets.left - self.view.safeAreaInsets.right;
     if (self.lastRefinedLayout != [self hasRefinedLaunchPanel]) {
         [self applyHomeSafeAreaInsets];
@@ -3296,6 +3310,10 @@ static NSString *festivalGreeting(void) {
 ///   ★ 卡片本身不在这里摆 frame —— 它们是 UICollectionViewCell,几何由 compositional layout 计算;
 ///     这里只更新「实时安全区 + 列数」参数并 invalidate,布局随之整体重算。
 - (void)applyHomeSafeAreaInsets {
+    if (self.driftSurface) {
+        [self driftUpdateLayout];
+        return;
+    }
     UIEdgeInsets sa = self.view.safeAreaInsets;
     self.homeSafeInsets = sa;                       // 供布局 provider 实时读取
     NSLog(@"[HOME6] safeArea l=%.0f t=%.0f r=%.0f b=%.0f landscape=%d",
@@ -3339,6 +3357,7 @@ static NSString *festivalGreeting(void) {
 /// ★ [HOME6] 特征变化(旋转 / 深色浅色 / 分屏)入口 —— 只在「朝向真的变了」时重排,避免无谓重刷。
 - (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection {
     [super traitCollectionDidChange:previousTraitCollection];
+    if (self.driftSurface && (!previousTraitCollection || [self.traitCollection hasDifferentColorAppearanceComparedToTraitCollection:previousTraitCollection])) [self driftApplyAppearance];
     BOOL landscape = [self homeIsLandscape];
     if (previousTraitCollection == nil || landscape != self.homeUIWasLandscape) {
         self.homeUIWasLandscape = landscape;
@@ -3460,7 +3479,9 @@ static NSString *festivalGreeting(void) {
     self.driftProfileButton.tintColor = UIColor.whiteColor;
     self.driftProfileButton.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
     self.driftProfileButton.titleLabel.numberOfLines = 2;
-    self.driftProfileButton.titleLabel.lineBreakMode = NSLineBreakByWordWrapping;
+    self.driftProfileButton.titleLabel.adjustsFontSizeToFitWidth = YES;
+    self.driftProfileButton.titleLabel.minimumScaleFactor = 0.75;
+    self.driftProfileButton.titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
     self.driftProfileButton.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeading;
     self.driftProfileButton.contentEdgeInsets = UIEdgeInsetsMake(8, 14, 8, 14);
     [self.driftProfileButton setImage:[UIImage systemImageNamed:@"cube.fill"] forState:UIControlStateNormal];
@@ -3591,7 +3612,9 @@ static NSString *festivalGreeting(void) {
         row.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeading;
         row.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
         row.titleLabel.numberOfLines = 2;
-        row.titleLabel.lineBreakMode = NSLineBreakByWordWrapping;
+        row.titleLabel.adjustsFontSizeToFitWidth = YES;
+        row.titleLabel.minimumScaleFactor = 0.75;
+        row.titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
         row.tintColor = UIColor.whiteColor;
         row.contentEdgeInsets = UIEdgeInsetsMake(8, 4, 8, 4);
         [row setImage:[UIImage systemImageNamed:@"cube"] forState:UIControlStateNormal];
@@ -3632,6 +3655,7 @@ static NSString *festivalGreeting(void) {
     self.driftHeroTitle.textColor = ink;
     self.driftHeroCaption.textColor = sub;
     self.driftHeroSubtitle.textColor = sub;
+    self.driftJITLabel.textColor = sub;
     self.driftProfileButton.tintColor = ink;
     self.driftMenuButton.tintColor = ink;
     self.driftAvatarButton.tintColor = ink;
@@ -3658,7 +3682,8 @@ static NSString *festivalGreeting(void) {
     }
     CGFloat spacer = [self homeIsLandscape] ? 12 : (height >= 630 ? 120 : 14);
     if (self.driftSpacerHeight.constant != spacer) self.driftSpacerHeight.constant = spacer;
-    self.driftHeroTitle.font = [UIFont systemFontOfSize:(split ? 38 : (height < 630 ? 29 : 35)) weight:UIFontWeightBold];
+    CGFloat titleSize = split ? 38 : (height < 630 ? 29 : 35);
+    if (self.driftHeroTitle.font.pointSize != titleSize) self.driftHeroTitle.font = [UIFont systemFontOfSize:titleSize weight:UIFontWeightBold];
     self.driftGradient.frame = self.driftBackdrop.bounds;
     CGPoint endpoint = [self homeIsLandscape] ? CGPointMake(1,0.2) : CGPointMake(0,1);
     if (!CGPointEqualToPoint(self.driftGradient.endPoint, endpoint)) [self driftApplyAppearance];

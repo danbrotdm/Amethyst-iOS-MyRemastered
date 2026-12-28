@@ -11,6 +11,10 @@ import tempfile
 root = Path(__file__).resolve().parents[1]
 native = root / "Natives"
 sources = (
+    "Drift/DriftAppearance.m",
+    "Drift/DriftNavigationView.m",
+    "Drift/DriftHomeView.m",
+    "Drift/DriftShellViewController.m",
     "AI/AISessionListViewController.m",
     "AccountListViewController.m",
     "AmeRootTabController.m",

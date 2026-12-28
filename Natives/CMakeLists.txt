@@ -682,6 +682,10 @@ add_executable(AngelAuraAmethyst
   ${AME_TABBAR_OBJ}
   # ★ [ROOTTAB] 根标签栏控制器(真正的 UITabBarController;音乐/LiveContainer 同构)
   AmeRootTabController.m
+  Drift/DriftAppearance.m
+  Drift/DriftNavigationView.m
+  Drift/DriftHomeView.m
+  Drift/DriftShellViewController.m
 )
 
 # ★ [SWIFT-BAR] 保证 AmeTabBar.o 先于链接生成(独立 cmake 构建时走这条)

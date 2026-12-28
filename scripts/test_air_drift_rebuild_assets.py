@@ -1,0 +1,18 @@
+"""Validate the approved icon artwork is packaged in the new native UI."""
+import hashlib,json,struct
+from pathlib import Path
+root=Path(__file__).resolve().parents[1]
+ref=root/'docs/drift/Drift-V12-Final.html'
+assert hashlib.sha256(ref.read_bytes()).hexdigest()=='bc4c0c227a2e8f09ab0ea23be19a92e7bfc4b9e64232c26e157113fa85de1e6c'
+folder=root/'Natives/resources/DriftIcons'
+names=[name+suffix for name in ('home','download','ai','instances','settings') for suffix in ('','-active')]+['logo','more','account','down','play','grassblock','weave','anvil','shard','sun','packs']
+manifest=json.loads((folder/'manifest.json').read_text())
+assert set(manifest)==set(names)
+for name in names:
+    f=folder/(name+'.png')
+    payload=f.read_bytes()
+    assert payload[:8]==b'\x89PNG\r\n\x1a\n'
+    assert struct.unpack('>II',payload[16:24])==(72,72),name
+    assert len(payload)>200
+    assert hashlib.sha256(payload).hexdigest()==manifest[name],name
+print(f'{len(names)} exact V12 icon assets packaged and verified')

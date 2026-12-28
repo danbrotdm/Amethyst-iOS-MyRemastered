@@ -1,0 +1,18 @@
+# Air Drift V12 — complete native presentation replacement
+
+Approved reference: docs/drift/Drift-V12-Final.html (SHA-256 bc4c0c227a2e8f09ab0ea23be19a92e7bfc4b9e64232c26e157113fa85de1e6c). Baseline shipped #26: 35d7436ca600afa171b471c20c9fec9c4d790dec.
+
+## Why
+The installed screenshots reveal the old system dock squeezing title/icon horizontally, nearly invisible header controls, old rounded panel framing, plus partial native copies of prototype components. Previous CI verified code compilation but not native appearance. Kohler selected full native rebuild with actual Liquid Glass rather than direct HTML rendering.
+
+## Requirements
+- All visible launcher routes, menus, dialogs and controls derive their presentation from V12. Not a reskin; no route back to the legacy launcher layout. Platform-provided browser authentication, file picker, Share Sheet and system permission dialogs remain system-native.
+- Native UIKit Objective-C, minimum iOS 14; native UIGlassEffect via public SDK on iOS 26+ with system material fallback. Render labels and icons at full opacity in contentView; no global private effect manipulation or faded ancestor. Use shared colors, spacing, typography, icon assets and row components from V12; retain actual preferences where appropriate.
+- Single root shell with full-bleed backdrop (no framed content panel), explicit equal-sized icon-above-label dock in portrait and 64pt labelled rail in landscape. One navigation source of truth, safe area ownership at root. Confirm physical notch side and respect actual insets in unknown orientations, external displays and windowed mode; only relax verified mirrored camera inset. Small-device and Dynamic Type reflow/scroll without clipping, no simulated status or home indicator.
+- Preserve V12 Home: illustration, header brand and two visible header actions, title hierarchy, real instance tile/name/version/chevron, equal-width profile and Play controls, real launch/JIT/runtime status, real recent rows and one Manage all action. Account/JIT states must accurately reflect device, not sample text. Landscape V12 uses two columns when usable width >=680, 22pt gap and 1.05:1 split, portrait uses vertical stack. No duplicate create/download center routes.
+- Downloads: horizontal controls, full-width vertical pills, compact action in top-right, real catalog/filter/providers. Download Center one column at every width, compact completed rows and active progress/action controls.
+- Instances: one New instance action, searched real profiles, two-column pills where appropriate; complete profile details, resources, installation, import/export, settings and storage flows. Play/Set current semantics distinct.
+- Settings: searchable category tiles with consistent equal sizing and responsive 2-column landscape; all supported settings wired to actual existing preference definitions. Accounts single Add action above account list, account settings grouped below. AI chats and provider/safety settings follow approved hierarchy.
+- Preserve bundle identity, profile and world data, authentication, signing, Java/JIT, downloader, update, runtime and in-game HUD. No auto-reset of user preferences, no migration of app data, no invented dummy entries, no major dependency.
+- Do not publish a partial app, run package CI, or call it complete before source coverage, native screenshot and functional gates are satisfied. Keep #26 and previous builds available. Work in separate local branch.
+- In-game views listed in V12 (game, game-menu, game-resolution, logs, crash) must be tracked, but game renderer/HUD/control behavior is outside this launcher rebuild. Launcher diagnostic entry must remain accessible.

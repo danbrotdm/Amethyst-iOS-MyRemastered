@@ -8,6 +8,7 @@ on:
   push:
     branches-ignore:
       - 'l10n_main'
+      - 'feature/drift-native-rebuild'
   workflow_dispatch:
 
 jobs:

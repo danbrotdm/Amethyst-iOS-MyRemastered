@@ -1,0 +1,1816 @@
+{
+  "reference": "Drift-V12-Final.html",
+  "sourceCommit": "35d7436ca600afa171b471c20c9fec9c4d790dec",
+  "routes": [
+    {
+      "id": "home",
+      "title": "Home",
+      "group": "Home & account",
+      "tab": "home",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/LauncherNewsViewController.m",
+        "Natives/LauncherRightPanelViewController.m",
+        "Natives/PLProfiles.m"
+      ]
+    },
+    {
+      "id": "account",
+      "title": "Accounts",
+      "group": "Home & account",
+      "tab": "home",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/AccountListViewController.m",
+        "Natives/AccountLoginViewController.m"
+      ]
+    },
+    {
+      "id": "add-account",
+      "title": "Add account",
+      "group": "Home & account",
+      "tab": "home",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/AccountListViewController.m",
+        "Natives/AccountLoginViewController.m"
+      ]
+    },
+    {
+      "id": "microsoft",
+      "title": "Microsoft sign-in",
+      "group": "Home & account",
+      "tab": "home",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/AccountListViewController.m",
+        "Natives/AccountLoginViewController.m"
+      ]
+    },
+    {
+      "id": "local-account",
+      "title": "Local account",
+      "group": "Home & account",
+      "tab": "home",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/AccountListViewController.m",
+        "Natives/AccountLoginViewController.m"
+      ]
+    },
+    {
+      "id": "demo-account",
+      "title": "Demo account",
+      "group": "Home & account",
+      "tab": "home",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/AccountListViewController.m",
+        "Natives/AccountLoginViewController.m"
+      ]
+    },
+    {
+      "id": "third-party",
+      "title": "Third-party sign-in",
+      "group": "Home & account",
+      "tab": "home",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/ThirdPartyLoginViewController.m"
+      ]
+    },
+    {
+      "id": "avatar",
+      "title": "Avatar",
+      "group": "Home & account",
+      "tab": "home",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/AvatarManager.m",
+        "Natives/ImageCropperViewController.m"
+      ]
+    },
+    {
+      "id": "avatar-crop",
+      "title": "Crop avatar",
+      "group": "Home & account",
+      "tab": "home",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/AvatarManager.m",
+        "Natives/ImageCropperViewController.m"
+      ]
+    },
+    {
+      "id": "account-details",
+      "title": "Account details",
+      "group": "Home & account",
+      "tab": "home",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/AccountListViewController.m",
+        "Natives/AccountLoginViewController.m"
+      ]
+    },
+    {
+      "id": "jit",
+      "title": "JIT status",
+      "group": "Home & account",
+      "tab": "home",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/LauncherNewsViewController.m",
+        "Natives/LauncherRightPanelViewController.m",
+        "Natives/PLProfiles.m"
+      ]
+    },
+    {
+      "id": "jit-setup",
+      "title": "JIT setup",
+      "group": "Home & account",
+      "tab": "home",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/LauncherNewsViewController.m",
+        "Natives/LauncherRightPanelViewController.m",
+        "Natives/PLProfiles.m"
+      ]
+    },
+    {
+      "id": "launch",
+      "title": "Launch progress",
+      "group": "Launch and in-game",
+      "tab": "home",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/LauncherNewsViewController.m",
+        "Natives/LauncherRightPanelViewController.m",
+        "Natives/PLProfiles.m"
+      ]
+    },
+    {
+      "id": "launch-error",
+      "title": "Launch failed",
+      "group": "Launch and in-game",
+      "tab": "home",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/LauncherNewsViewController.m",
+        "Natives/LauncherRightPanelViewController.m",
+        "Natives/PLProfiles.m"
+      ]
+    },
+    {
+      "id": "home-tools",
+      "title": "Launcher tools",
+      "group": "Home & account",
+      "tab": "home",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/LauncherNewsViewController.m",
+        "Natives/LauncherRightPanelViewController.m",
+        "Natives/PLProfiles.m"
+      ]
+    },
+    {
+      "id": "jar",
+      "title": "Execute JAR",
+      "group": "Home & account",
+      "tab": "home",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/LauncherNewsViewController.m",
+        "Natives/LauncherRightPanelViewController.m",
+        "Natives/PLProfiles.m"
+      ]
+    },
+    {
+      "id": "home-customize",
+      "title": "Home customization",
+      "group": "Home & account",
+      "tab": "home",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/HomeCustomizeViewController.m",
+        "Natives/BackgroundManager.m"
+      ]
+    },
+    {
+      "id": "news",
+      "title": "Minecraft news",
+      "group": "Home & account",
+      "tab": "home",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/MinecraftNewsViewController.m",
+        "Natives/MinecraftNewsService.m"
+      ]
+    },
+    {
+      "id": "news-detail",
+      "title": "News article",
+      "group": "Home & account",
+      "tab": "home",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/MinecraftNewsViewController.m",
+        "Natives/MinecraftNewsService.m"
+      ]
+    },
+    {
+      "id": "announcements",
+      "title": "Announcements",
+      "group": "Home & account",
+      "tab": "home",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/AnnouncementListViewController.m",
+        "Natives/AnnouncementDetailViewController.m",
+        "Natives/AnnouncementService.m"
+      ]
+    },
+    {
+      "id": "announcement-detail",
+      "title": "Announcement detail",
+      "group": "Home & account",
+      "tab": "home",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/AnnouncementListViewController.m",
+        "Natives/AnnouncementDetailViewController.m",
+        "Natives/AnnouncementService.m"
+      ]
+    },
+    {
+      "id": "downloads",
+      "title": "Versions",
+      "group": "Downloads & installation",
+      "tab": "downloads",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/DownloadViewController.m",
+        "Natives/ModService.m",
+        "Natives/ShaderService.m",
+        "Natives/ResourcePackService.m",
+        "Natives/DataPackService.m"
+      ]
+    },
+    {
+      "id": "catalog-mods",
+      "title": "Mods",
+      "group": "Downloads & installation",
+      "tab": "downloads",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/DownloadViewController.m",
+        "Natives/ModService.m",
+        "Natives/ShaderService.m",
+        "Natives/ResourcePackService.m",
+        "Natives/DataPackService.m"
+      ]
+    },
+    {
+      "id": "catalog-shaders",
+      "title": "Shader packs",
+      "group": "Downloads & installation",
+      "tab": "downloads",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/DownloadViewController.m",
+        "Natives/ModService.m",
+        "Natives/ShaderService.m",
+        "Natives/ResourcePackService.m",
+        "Natives/DataPackService.m"
+      ]
+    },
+    {
+      "id": "catalog-resources",
+      "title": "Resource packs",
+      "group": "Downloads & installation",
+      "tab": "downloads",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/DownloadViewController.m",
+        "Natives/ModService.m",
+        "Natives/ShaderService.m",
+        "Natives/ResourcePackService.m",
+        "Natives/DataPackService.m"
+      ]
+    },
+    {
+      "id": "catalog-data",
+      "title": "Data packs",
+      "group": "Downloads & installation",
+      "tab": "downloads",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/DownloadViewController.m",
+        "Natives/ModService.m",
+        "Natives/ShaderService.m",
+        "Natives/ResourcePackService.m",
+        "Natives/DataPackService.m"
+      ]
+    },
+    {
+      "id": "catalog-modpacks",
+      "title": "Modpacks",
+      "group": "Downloads & installation",
+      "tab": "downloads",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/DownloadViewController.m",
+        "Natives/ModService.m",
+        "Natives/ShaderService.m",
+        "Natives/ResourcePackService.m",
+        "Natives/DataPackService.m"
+      ]
+    },
+    {
+      "id": "catalog-worlds",
+      "title": "Worlds",
+      "group": "Downloads & installation",
+      "tab": "downloads",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/DownloadViewController.m",
+        "Natives/ModService.m",
+        "Natives/ShaderService.m",
+        "Natives/ResourcePackService.m",
+        "Natives/DataPackService.m"
+      ]
+    },
+    {
+      "id": "asset-detail",
+      "title": "Catalog item detail",
+      "group": "Downloads & installation",
+      "tab": "downloads",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/DownloadViewController.m",
+        "Natives/ModService.m",
+        "Natives/ShaderService.m",
+        "Natives/ResourcePackService.m",
+        "Natives/DataPackService.m"
+      ]
+    },
+    {
+      "id": "asset-versions",
+      "title": "Available versions",
+      "group": "Downloads & installation",
+      "tab": "downloads",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/DownloadViewController.m",
+        "Natives/ModService.m",
+        "Natives/ShaderService.m",
+        "Natives/ResourcePackService.m",
+        "Natives/DataPackService.m"
+      ]
+    },
+    {
+      "id": "asset-file",
+      "title": "Version details",
+      "group": "Downloads & installation",
+      "tab": "downloads",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/DownloadViewController.m",
+        "Natives/ModService.m",
+        "Natives/ShaderService.m",
+        "Natives/ResourcePackService.m",
+        "Natives/DataPackService.m"
+      ]
+    },
+    {
+      "id": "dependencies",
+      "title": "Dependencies",
+      "group": "Downloads & installation",
+      "tab": "downloads",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/DownloadViewController.m",
+        "Natives/ModService.m",
+        "Natives/ShaderService.m",
+        "Natives/ResourcePackService.m",
+        "Natives/DataPackService.m"
+      ]
+    },
+    {
+      "id": "install-review",
+      "title": "Review installation",
+      "group": "Downloads & installation",
+      "tab": "downloads",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/AssetVersionViewController.m",
+        "Natives/DownloadTaskManager.m"
+      ]
+    },
+    {
+      "id": "install-progress",
+      "title": "Installation progress",
+      "group": "Downloads & installation",
+      "tab": "downloads",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/AssetVersionViewController.m",
+        "Natives/DownloadTaskManager.m"
+      ]
+    },
+    {
+      "id": "install-success",
+      "title": "Installation complete",
+      "group": "Downloads & installation",
+      "tab": "downloads",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/AssetVersionViewController.m",
+        "Natives/DownloadTaskManager.m"
+      ]
+    },
+    {
+      "id": "install-error",
+      "title": "Installation error",
+      "group": "Downloads & installation",
+      "tab": "downloads",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/AssetVersionViewController.m",
+        "Natives/DownloadTaskManager.m"
+      ]
+    },
+    {
+      "id": "loader-picker",
+      "title": "Choose mod loader",
+      "group": "Downloads & installation",
+      "tab": "downloads",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/AssetVersionViewController.m",
+        "Natives/DownloadTaskManager.m"
+      ]
+    },
+    {
+      "id": "loader-version",
+      "title": "Loader version",
+      "group": "Downloads & installation",
+      "tab": "downloads",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/AssetVersionViewController.m",
+        "Natives/DownloadTaskManager.m"
+      ]
+    },
+    {
+      "id": "modpack-import",
+      "title": "Import modpack",
+      "group": "Downloads & installation",
+      "tab": "downloads",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/ModpackImportViewController.m",
+        "Natives/ModpackImportService.m"
+      ]
+    },
+    {
+      "id": "modpack-export",
+      "title": "Export modpack",
+      "group": "Instances & resources",
+      "tab": "instances",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/ModpackExportService.m"
+      ]
+    },
+    {
+      "id": "tasks",
+      "title": "Download center",
+      "group": "Downloads & installation",
+      "tab": "downloads",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/DownloadTasksViewController.m",
+        "Natives/DownloadTaskManager.m",
+        "Natives/DownloadTaskItem.m"
+      ]
+    },
+    {
+      "id": "task-detail",
+      "title": "Download task",
+      "group": "Downloads & installation",
+      "tab": "downloads",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/DownloadTasksViewController.m",
+        "Natives/DownloadTaskManager.m",
+        "Natives/DownloadTaskItem.m"
+      ]
+    },
+    {
+      "id": "history",
+      "title": "Download history",
+      "group": "Downloads & installation",
+      "tab": "downloads",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/DownloadHistoryViewController.m"
+      ]
+    },
+    {
+      "id": "curseforge",
+      "title": "CurseForge API key",
+      "group": "Downloads & installation",
+      "tab": "downloads",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/CurseForgeAPIKeyViewController.m"
+      ]
+    },
+    {
+      "id": "instances",
+      "title": "Instances",
+      "group": "Instances & resources",
+      "tab": "instances",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/VersionManagerViewController.m",
+        "Natives/PLProfiles.m"
+      ]
+    },
+    {
+      "id": "new-instance",
+      "title": "Create instance",
+      "group": "Instances & resources",
+      "tab": "instances",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/VersionManagerViewController.m",
+        "Natives/PLProfiles.m"
+      ]
+    },
+    {
+      "id": "profile",
+      "title": "Instance overview",
+      "group": "Instances & resources",
+      "tab": "instances",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/ProfileSettingsViewController.m",
+        "Natives/PLProfiles.m"
+      ]
+    },
+    {
+      "id": "profile-version",
+      "title": "Version & storage",
+      "group": "Instances & resources",
+      "tab": "instances",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/ProfileSettingsViewController.m",
+        "Natives/PLProfiles.m"
+      ]
+    },
+    {
+      "id": "profile-performance",
+      "title": "Memory & performance",
+      "group": "Instances & resources",
+      "tab": "instances",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/ProfileSettingsViewController.m",
+        "Natives/PLProfiles.m"
+      ]
+    },
+    {
+      "id": "profile-java",
+      "title": "Java & launch options",
+      "group": "Instances & resources",
+      "tab": "instances",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/ProfileSettingsViewController.m",
+        "Natives/PLProfiles.m"
+      ]
+    },
+    {
+      "id": "profile-controls",
+      "title": "Instance controls",
+      "group": "Instances & resources",
+      "tab": "instances",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/ProfileSettingsViewController.m",
+        "Natives/PLProfiles.m"
+      ]
+    },
+    {
+      "id": "isolation",
+      "title": "Version isolation",
+      "group": "Instances & resources",
+      "tab": "instances",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/VersionIsolationWizardViewController.m"
+      ]
+    },
+    {
+      "id": "isolation-wizard",
+      "title": "Isolation wizard",
+      "group": "Instances & resources",
+      "tab": "instances",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/VersionIsolationWizardViewController.m"
+      ]
+    },
+    {
+      "id": "migration",
+      "title": "Version migration",
+      "group": "Instances & resources",
+      "tab": "instances",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/VersionAutoMigrateViewController.m"
+      ]
+    },
+    {
+      "id": "game-directory",
+      "title": "Game directories",
+      "group": "Instances & resources",
+      "tab": "instances",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/LauncherPrefGameDirViewController.m"
+      ]
+    },
+    {
+      "id": "files",
+      "title": "Files",
+      "group": "Instances & resources",
+      "tab": "instances",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/FileListViewController.m"
+      ]
+    },
+    {
+      "id": "file-detail",
+      "title": "File detail",
+      "group": "Instances & resources",
+      "tab": "instances",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/FileListViewController.m"
+      ]
+    },
+    {
+      "id": "manage-mods",
+      "title": "Mods manager",
+      "group": "Instances & resources",
+      "tab": "instances",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/ModsManagerViewController.m",
+        "Natives/ModService.m"
+      ]
+    },
+    {
+      "id": "manage-shaders",
+      "title": "Shader packs manager",
+      "group": "Instances & resources",
+      "tab": "instances",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/ShadersManagerViewController.m",
+        "Natives/ShaderService.m"
+      ]
+    },
+    {
+      "id": "manage-resources",
+      "title": "Resource packs manager",
+      "group": "Instances & resources",
+      "tab": "instances",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/ResourcePacksManagerViewController.m",
+        "Natives/ResourcePackService.m"
+      ]
+    },
+    {
+      "id": "manage-data",
+      "title": "Data packs manager",
+      "group": "Instances & resources",
+      "tab": "instances",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/DataPacksManagerViewController.m",
+        "Natives/DataPackService.m"
+      ]
+    },
+    {
+      "id": "manage-worlds",
+      "title": "Worlds manager",
+      "group": "Instances & resources",
+      "tab": "instances",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/WorldsManagerViewController.m",
+        "Natives/WorldService.m"
+      ]
+    },
+    {
+      "id": "managed-detail",
+      "title": "Resource details",
+      "group": "Instances & resources",
+      "tab": "instances",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/ResourceListViewController.m"
+      ]
+    },
+    {
+      "id": "mod-updates",
+      "title": "Mod updates",
+      "group": "Instances & resources",
+      "tab": "instances",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/ModUpdateService.m",
+        "Natives/ModsManagerViewController.m"
+      ]
+    },
+    {
+      "id": "world-detail",
+      "title": "World details",
+      "group": "Instances & resources",
+      "tab": "instances",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/WorldsManagerViewController.m",
+        "Natives/WorldService.m"
+      ]
+    },
+    {
+      "id": "components",
+      "title": "Component installation",
+      "group": "Instances & resources",
+      "tab": "instances",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/ProfileSettingsViewController.m",
+        "Natives/PLProfiles.m"
+      ]
+    },
+    {
+      "id": "server-settings",
+      "title": "Server settings",
+      "group": "Instances & resources",
+      "tab": "instances",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/ServerListViewController.m",
+        "Natives/ServerDetailViewController.m",
+        "Natives/ServerService.m"
+      ]
+    },
+    {
+      "id": "servers",
+      "title": "Server list",
+      "group": "Instances & resources",
+      "tab": "instances",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/ServerListViewController.m",
+        "Natives/ServerDetailViewController.m",
+        "Natives/ServerService.m"
+      ]
+    },
+    {
+      "id": "server-detail",
+      "title": "Server detail",
+      "group": "Instances & resources",
+      "tab": "instances",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/ServerListViewController.m",
+        "Natives/ServerDetailViewController.m",
+        "Natives/ServerService.m"
+      ]
+    },
+    {
+      "id": "multiplayer",
+      "title": "Multiplayer / LAN",
+      "group": "Launch and in-game",
+      "tab": "home",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/MultiplayerViewController.m",
+        "Natives/MultiplayerManager.m"
+      ]
+    },
+    {
+      "id": "ai",
+      "title": "AI — Chats",
+      "group": "AI assistant",
+      "tab": "ai",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/AI/AISessionListViewController.m",
+        "Natives/AI/AiSessionStore.m"
+      ]
+    },
+    {
+      "id": "chat",
+      "title": "AI conversation",
+      "group": "AI assistant",
+      "tab": "ai",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/AI/AIViewController.m",
+        "Natives/AI/AiAgent.m"
+      ]
+    },
+    {
+      "id": "ai-providers",
+      "title": "AI provider settings",
+      "group": "AI assistant",
+      "tab": "ai",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/AI/AIProviderConfigViewController.m",
+        "Natives/AI/AiProviderStore.m"
+      ]
+    },
+    {
+      "id": "ai-provider-edit",
+      "title": "Edit provider",
+      "group": "AI assistant",
+      "tab": "ai",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/AI/AIProviderConfigViewController.m",
+        "Natives/AI/AiProviderStore.m"
+      ]
+    },
+    {
+      "id": "ai-system-prompt",
+      "title": "System prompt",
+      "group": "AI assistant",
+      "tab": "ai",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/AI/AISystemPromptEditorViewController.m"
+      ]
+    },
+    {
+      "id": "settings",
+      "title": "Settings",
+      "group": "Settings & customization",
+      "tab": "settings",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/LauncherPreferencesViewController.m",
+        "Natives/LauncherPreferences.m",
+        "Natives/PLPreferences.m"
+      ]
+    },
+    {
+      "id": "settings-general",
+      "title": "Appearance & launcher",
+      "group": "Settings & customization",
+      "tab": "settings",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/LauncherPreferencesViewController.m",
+        "Natives/LauncherPreferences.m",
+        "Natives/PLPreferences.m"
+      ]
+    },
+    {
+      "id": "settings-mirrors",
+      "title": "Downloads & sources",
+      "group": "Settings & customization",
+      "tab": "settings",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/LauncherPreferencesViewController.m",
+        "Natives/LauncherPreferences.m",
+        "Natives/PLPreferences.m"
+      ]
+    },
+    {
+      "id": "settings-video",
+      "title": "Graphics & audio",
+      "group": "Settings & customization",
+      "tab": "settings",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/LauncherPreferencesViewController.m",
+        "Natives/LauncherPreferences.m",
+        "Natives/PLPreferences.m"
+      ]
+    },
+    {
+      "id": "settings-mobileglues",
+      "title": "MobileGlues",
+      "group": "Settings & customization",
+      "tab": "settings",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/LauncherPreferencesViewController.m",
+        "Natives/LauncherPreferences.m",
+        "Natives/PLPreferences.m"
+      ]
+    },
+    {
+      "id": "settings-controls",
+      "title": "Controls & input",
+      "group": "Settings & customization",
+      "tab": "settings",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/LauncherPreferencesViewController.m",
+        "Natives/LauncherPreferences.m",
+        "Natives/PLPreferences.m"
+      ]
+    },
+    {
+      "id": "settings-java",
+      "title": "Java & memory",
+      "group": "Settings & customization",
+      "tab": "settings",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/LauncherPreferencesViewController.m",
+        "Natives/LauncherPreferences.m",
+        "Natives/PLPreferences.m"
+      ]
+    },
+    {
+      "id": "settings-debug",
+      "title": "JIT & diagnostics",
+      "group": "Settings & customization",
+      "tab": "settings",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/LauncherPreferencesViewController.m",
+        "Natives/LauncherPreferences.m",
+        "Natives/PLPreferences.m"
+      ]
+    },
+    {
+      "id": "ai-settings",
+      "title": "AI settings",
+      "group": "Settings & customization",
+      "tab": "settings",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/LauncherPreferencesViewController.m",
+        "Natives/LauncherPreferences.m",
+        "Natives/PLPreferences.m"
+      ]
+    },
+    {
+      "id": "settings-data",
+      "title": "Data & maintenance",
+      "group": "Settings & customization",
+      "tab": "settings",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/LauncherPreferencesViewController.m",
+        "Natives/LauncherPreferences.m",
+        "Natives/PLPreferences.m"
+      ]
+    },
+    {
+      "id": "controls-touch",
+      "title": "Touch & on-screen controls",
+      "group": "Settings & customization",
+      "tab": "settings",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/LauncherPreferencesViewController.m",
+        "Natives/LauncherPreferences.m",
+        "Natives/PLPreferences.m"
+      ]
+    },
+    {
+      "id": "controls-gamepad",
+      "title": "Gamepad",
+      "group": "Settings & customization",
+      "tab": "settings",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/LauncherPreferencesViewController.m",
+        "Natives/LauncherPreferences.m",
+        "Natives/PLPreferences.m"
+      ]
+    },
+    {
+      "id": "controls-mouse",
+      "title": "Mouse & trackpad",
+      "group": "Settings & customization",
+      "tab": "settings",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/LauncherPreferencesViewController.m",
+        "Natives/LauncherPreferences.m",
+        "Natives/PLPreferences.m"
+      ]
+    },
+    {
+      "id": "controls-keyboard",
+      "title": "Keyboard gestures",
+      "group": "Settings & customization",
+      "tab": "settings",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/LauncherPreferencesViewController.m",
+        "Natives/LauncherPreferences.m",
+        "Natives/PLPreferences.m"
+      ]
+    },
+    {
+      "id": "controls-gyro",
+      "title": "Gyroscope controls",
+      "group": "Settings & customization",
+      "tab": "settings",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/LauncherPreferencesViewController.m",
+        "Natives/LauncherPreferences.m",
+        "Natives/PLPreferences.m"
+      ]
+    },
+    {
+      "id": "appearance",
+      "title": "Theme & Liquid Glass",
+      "group": "Settings & customization",
+      "tab": "settings",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/LauncherPreferencesViewController.m",
+        "Natives/LauncherPreferences.m",
+        "Natives/PLPreferences.m"
+      ]
+    },
+    {
+      "id": "background",
+      "title": "Launcher background",
+      "group": "Settings & customization",
+      "tab": "settings",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/BackgroundSettingsViewController.m",
+        "Natives/BackgroundManager.m"
+      ]
+    },
+    {
+      "id": "colors",
+      "title": "Theme colors",
+      "group": "Settings & customization",
+      "tab": "settings",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/LauncherPreferencesViewController.m",
+        "Natives/LauncherPreferences.m",
+        "Natives/PLPreferences.m"
+      ]
+    },
+    {
+      "id": "app-icon",
+      "title": "App icon",
+      "group": "Settings & customization",
+      "tab": "settings",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/CustomIconManager.m"
+      ]
+    },
+    {
+      "id": "language",
+      "title": "Language",
+      "group": "Settings & customization",
+      "tab": "settings",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/LauncherLanguageViewController.m"
+      ]
+    },
+    {
+      "id": "runtimes",
+      "title": "Manage runtimes",
+      "group": "Settings & customization",
+      "tab": "settings",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/LauncherPrefManageJREViewController.m"
+      ]
+    },
+    {
+      "id": "runtime-detail",
+      "title": "Java runtime details",
+      "group": "Settings & customization",
+      "tab": "settings",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/LauncherPrefManageJREViewController.m"
+      ]
+    },
+    {
+      "id": "java-arguments",
+      "title": "JVM arguments",
+      "group": "Settings & customization",
+      "tab": "settings",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/LauncherPreferencesViewController.m",
+        "Natives/LauncherPreferences.m",
+        "Natives/PLPreferences.m"
+      ]
+    },
+    {
+      "id": "environment",
+      "title": "Environment variables",
+      "group": "Settings & customization",
+      "tab": "settings",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/LauncherPreferencesViewController.m",
+        "Natives/LauncherPreferences.m",
+        "Natives/PLPreferences.m"
+      ]
+    },
+    {
+      "id": "memory-help",
+      "title": "Memory limit info",
+      "group": "Settings & customization",
+      "tab": "settings",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/LauncherPreferencesViewController.m",
+        "Natives/LauncherPreferences.m",
+        "Natives/PLPreferences.m"
+      ]
+    },
+    {
+      "id": "touch-controller",
+      "title": "TouchController",
+      "group": "Settings & customization",
+      "tab": "settings",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/TouchControllerPreferencesViewController.m",
+        "Natives/TouchControllerBridge.m"
+      ]
+    },
+    {
+      "id": "controls-editor",
+      "title": "Custom controls editor",
+      "group": "Launch and in-game",
+      "tab": "settings",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/CustomControlsViewController.m"
+      ]
+    },
+    {
+      "id": "control-properties",
+      "title": "Control properties",
+      "group": "Launch and in-game",
+      "tab": "settings",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/CustomControlsViewController.m"
+      ]
+    },
+    {
+      "id": "gamepad",
+      "title": "Gamepad controls",
+      "group": "Settings & customization",
+      "tab": "settings",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/LauncherPreferencesViewController.m",
+        "Natives/LauncherPreferences.m",
+        "Natives/PLPreferences.m"
+      ]
+    },
+    {
+      "id": "mouse-pointer",
+      "title": "Custom mouse pointer",
+      "group": "Settings & customization",
+      "tab": "settings",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/LauncherPreferencesViewController.m",
+        "Natives/LauncherPreferences.m",
+        "Natives/PLPreferences.m"
+      ]
+    },
+    {
+      "id": "keyboard",
+      "title": "Keyboard gesture",
+      "group": "Settings & customization",
+      "tab": "settings",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/LauncherPreferencesViewController.m",
+        "Natives/LauncherPreferences.m",
+        "Natives/PLPreferences.m"
+      ]
+    },
+    {
+      "id": "updates",
+      "title": "Updates",
+      "group": "Settings & customization",
+      "tab": "settings",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/UpdateDialogViewController.m"
+      ]
+    },
+    {
+      "id": "about",
+      "title": "About & updates",
+      "group": "Settings & customization",
+      "tab": "settings",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/LauncherPreferencesViewController.m",
+        "Natives/LauncherPreferences.m",
+        "Natives/PLPreferences.m"
+      ]
+    },
+    {
+      "id": "licenses",
+      "title": "Licenses",
+      "group": "Settings & customization",
+      "tab": "settings",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/LauncherPreferencesViewController.m",
+        "Natives/LauncherPreferences.m",
+        "Natives/PLPreferences.m"
+      ]
+    },
+    {
+      "id": "game",
+      "title": "Game HUD preview",
+      "group": "Launch and in-game",
+      "tab": "home",
+      "status": "tracked in-game exception",
+      "source_candidates": [
+        "Natives/SurfaceViewController.m",
+        "Natives/SurfaceViewController+Navigation.m",
+        "Natives/SurfaceViewController+LogView.m"
+      ]
+    },
+    {
+      "id": "game-menu",
+      "title": "In-game menu",
+      "group": "Launch and in-game",
+      "tab": "home",
+      "status": "tracked in-game exception",
+      "source_candidates": [
+        "Natives/SurfaceViewController.m",
+        "Natives/SurfaceViewController+Navigation.m",
+        "Natives/SurfaceViewController+LogView.m"
+      ]
+    },
+    {
+      "id": "game-resolution",
+      "title": "Game resolution",
+      "group": "Launch and in-game",
+      "tab": "home",
+      "status": "tracked in-game exception",
+      "source_candidates": [
+        "Natives/SurfaceViewController.m",
+        "Natives/SurfaceViewController+Navigation.m",
+        "Natives/SurfaceViewController+LogView.m"
+      ]
+    },
+    {
+      "id": "logs",
+      "title": "Diagnostic logs",
+      "group": "Launch and in-game",
+      "tab": "home",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/SurfaceViewController.m",
+        "Natives/SurfaceViewController+Navigation.m",
+        "Natives/SurfaceViewController+LogView.m"
+      ]
+    },
+    {
+      "id": "crash",
+      "title": "Crash report",
+      "group": "Launch and in-game",
+      "tab": "home",
+      "status": "source candidates mapped; presentation not migrated",
+      "source_candidates": [
+        "Natives/SurfaceViewController.m",
+        "Natives/SurfaceViewController+Navigation.m",
+        "Natives/SurfaceViewController+LogView.m"
+      ]
+    }
+  ],
+  "settings": {
+    "general": [
+      {
+        "key": "check_sha",
+        "label": "Check files after downloading",
+        "type": "typeSwitch"
+      },
+      {
+        "key": "mod_mirror",
+        "label": "Mod Mirror Source",
+        "type": "typePickField"
+      },
+      {
+        "key": "ui_theme",
+        "label": "Appearance Mode",
+        "type": "typePickField"
+      },
+      {
+        "key": "glass_style",
+        "label": "Interface Style",
+        "type": "typePickField"
+      },
+      {
+        "key": "glass_handdrawn",
+        "label": "Hand-drawn Highlight",
+        "type": "typeSwitch"
+      },
+      {
+        "key": "launcher_language",
+        "label": "Language",
+        "type": "typeChildPane"
+      },
+      {
+        "key": "custom_accent_color",
+        "label": "Theme Accent Color",
+        "type": "typeButton"
+      },
+      {
+        "key": "custom_text_color",
+        "label": "Font Color",
+        "type": "typeButton"
+      },
+      {
+        "key": "custom_card_color",
+        "label": "Card Color",
+        "type": "typeButton"
+      },
+      {
+        "key": "reset_appearance_colors",
+        "label": "Reset Theme/Font/Card Colors",
+        "type": "typeButton"
+      },
+      {
+        "key": "multi_threaded",
+        "label": "Multi-threaded Download",
+        "type": "typeSwitch"
+      },
+      {
+        "key": "curseforge_api_key",
+        "label": "CurseForge API Key",
+        "type": "typeButton"
+      },
+      {
+        "key": "cosmetica",
+        "label": "Cosmetica Capes",
+        "type": "typeSwitch"
+      },
+      {
+        "key": "debug_logging",
+        "label": "Debug logging",
+        "type": "typeSwitch"
+      },
+      {
+        "key": "appicon",
+        "label": "Set app icon",
+        "type": "typePickField"
+      },
+      {
+        "key": "custom_appicon",
+        "label": "Custom App Icon",
+        "type": "typeButton"
+      },
+      {
+        "key": "launcher_background",
+        "label": "Launcher Background",
+        "type": "typeButton"
+      },
+      {
+        "key": "hidden_sidebar",
+        "label": "Hide main menu sidebar by default",
+        "type": "typeSwitch"
+      },
+      {
+        "key": "version_isolation",
+        "label": "Default version isolation",
+        "type": "typeSwitch"
+      },
+      {
+        "key": "announcement_preview_level",
+        "label": "Announcement Detail Level",
+        "type": "typePickField"
+      },
+      {
+        "key": "reset_warnings",
+        "label": "Reset all warnings",
+        "type": "typeButton"
+      },
+      {
+        "key": "reset_settings",
+        "label": "Reset all settings",
+        "type": "typeButton"
+      },
+      {
+        "key": "memory_limit_help",
+        "label": "Memory Limit Info",
+        "type": "typeButton"
+      },
+      {
+        "key": "erase_demo_data",
+        "label": "Erase Demo game data",
+        "type": "typeButton"
+      },
+      {
+        "key": "check_update",
+        "label": "Check for Updates",
+        "type": "typeButton"
+      },
+      {
+        "key": "auto_check_update",
+        "label": "Check for Updates on Launch",
+        "type": "typeSwitch"
+      }
+    ],
+    "mirrors": [
+      {
+        "key": "fileSource",
+        "label": "Game File Source",
+        "type": "typePickField"
+      },
+      {
+        "key": "assetSearchSource",
+        "label": "Resource Search Source",
+        "type": "typePickField"
+      },
+      {
+        "key": "assetDownloadSource",
+        "label": "Resource Download Source",
+        "type": "typePickField"
+      },
+      {
+        "key": "modLoaderSource",
+        "label": "Mod Loader Source",
+        "type": "typePickField"
+      }
+    ],
+    "video": [
+      {
+        "key": "renderer",
+        "label": "Renderer",
+        "type": "typePickField"
+      },
+      {
+        "key": "sfpew_overlay",
+        "label": "SimpleFPEWrapper overlay",
+        "type": "typeSwitch"
+      },
+      {
+        "key": "resolution",
+        "label": "Resolution (%)",
+        "type": "typeSlider"
+      },
+      {
+        "key": "disable_game_vsync",
+        "label": "Unlock framerate (disable VSync)",
+        "type": "typeSwitch"
+      },
+      {
+        "key": "performance_hud",
+        "label": "Show Performance HUD",
+        "type": "typeSwitch"
+      },
+      {
+        "key": "fullscreen_airplay",
+        "label": "Fullscreen AirPlay",
+        "type": "typeSwitch"
+      },
+      {
+        "key": "silence_other_audio",
+        "label": "Pause audio when game opens",
+        "type": "typeSwitch"
+      },
+      {
+        "key": "silence_with_switch",
+        "label": "Disable audio with silent switch",
+        "type": "typeSwitch"
+      },
+      {
+        "key": "allow_microphone",
+        "label": "Allow microphone input",
+        "type": "typeSwitch"
+      }
+    ],
+    "mobileglues": [
+      {
+        "key": "enable_angle",
+        "label": "ANGLE ES Driver",
+        "type": "typeSwitch"
+      },
+      {
+        "key": "enable_no_error",
+        "label": "GL No Error",
+        "type": "typePickField"
+      },
+      {
+        "key": "enable_ext_timer_query",
+        "label": "EXT Timer Query",
+        "type": "typeSwitch"
+      },
+      {
+        "key": "enable_ext_compute_shader",
+        "label": "EXT Compute Shader",
+        "type": "typeSwitch"
+      },
+      {
+        "key": "enable_ext_direct_state_access",
+        "label": "EXT Direct State Access",
+        "type": "typeSwitch"
+      },
+      {
+        "key": "max_glsl_cache_size",
+        "label": "GLSL Cache Size",
+        "type": "typeSlider"
+      },
+      {
+        "key": "multidraw_mode",
+        "label": "Multidraw Mode",
+        "type": "typePickField"
+      },
+      {
+        "key": "angle_depth_clear_fix_mode",
+        "label": "ANGLE Depth Clear Fix",
+        "type": "typeSwitch"
+      },
+      {
+        "key": "custom_gl_version",
+        "label": "Custom OpenGL Version",
+        "type": "typePickField"
+      },
+      {
+        "key": "fsr1_setting",
+        "label": "FSR 1.0 Upscaling",
+        "type": "typePickField"
+      }
+    ],
+    "controls": [
+      {
+        "key": "mod_touch_enable",
+        "label": "Enable TouchController Mod Support",
+        "type": "typeChildPane"
+      },
+      {
+        "key": "custom_controls",
+        "label": "Key tweaks",
+        "type": "typeChildPane"
+      },
+      {
+        "key": "default_gamepad_ctrl",
+        "label": "Controller configuration",
+        "type": "typeChildPane"
+      },
+      {
+        "key": "custom_mouse_pointer",
+        "label": "Custom Mouse Pointer",
+        "type": "typeButton"
+      },
+      {
+        "key": "hardware_hide",
+        "label": "Hide controls when hardware is connected",
+        "type": "typeSwitch"
+      },
+      {
+        "key": "reset_mouse_pointer",
+        "label": "Reset Mouse Pointer",
+        "type": "typeButton"
+      },
+      {
+        "key": "recording_hide",
+        "label": "Hide controls from screen recording",
+        "type": "typeSwitch"
+      },
+      {
+        "key": "two_finger_keyboard",
+        "label": "Two-finger call keyboard",
+        "type": "typeButton"
+      },
+      {
+        "key": "gesture_mouse",
+        "label": "Mouse gestures",
+        "type": "typeSwitch"
+      },
+      {
+        "key": "bt_pointer_enable",
+        "label": "Bluetooth mouse / trackpad",
+        "type": "typeSwitch"
+      },
+      {
+        "key": "gesture_hotbar",
+        "label": "Hotbar gestures",
+        "type": "typeSwitch"
+      },
+      {
+        "key": "disable_haptics",
+        "label": "Disable on-screen haptics",
+        "type": "typeSwitch"
+      },
+      {
+        "key": "slideable_hotbar",
+        "label": "Slideable hotbar",
+        "type": "typeSwitch"
+      },
+      {
+        "key": "press_duration",
+        "label": "Long-press duration (ms)",
+        "type": "typeSlider"
+      },
+      {
+        "key": "tap_click_enable",
+        "label": "Tap = left click",
+        "type": "typeSwitch"
+      },
+      {
+        "key": "tap_click_mode",
+        "label": "Tap button",
+        "type": "typePickField"
+      },
+      {
+        "key": "tap_click_duration",
+        "label": "Tap max duration (ms)",
+        "type": "typeSlider"
+      },
+      {
+        "key": "tap_click_move",
+        "label": "Tap max movement (pt)",
+        "type": "typeSlider"
+      },
+      {
+        "key": "tap_click_button_right",
+        "label": "Tap sends right-click instead",
+        "type": "typeSwitch"
+      },
+      {
+        "key": "tap_default_left",
+        "label": "Tap defaults to left-click (non-button area)",
+        "type": "typeSwitch"
+      },
+      {
+        "key": "button_scale",
+        "label": "On-screen button scale (%)",
+        "type": "typeSlider"
+      },
+      {
+        "key": "mouse_scale",
+        "label": "Mouse scaling (%)",
+        "type": "typeSlider"
+      },
+      {
+        "key": "mouse_speed",
+        "label": "Mouse speed (%)",
+        "type": "typeSlider"
+      },
+      {
+        "key": "virtmouse_enable",
+        "label": "Virtual mouse",
+        "type": "typeSwitch"
+      },
+      {
+        "key": "menu_button_visible",
+        "label": "Show In-Game Menu Button",
+        "type": "typeSwitch"
+      },
+      {
+        "key": "gyroscope_enable",
+        "label": "Enable gyroscope controls",
+        "type": "typeSwitch"
+      },
+      {
+        "key": "gyroscope_invert_x_axis",
+        "label": "Invert gyroscope left and right",
+        "type": "typeSwitch"
+      },
+      {
+        "key": "gyroscope_sensitivity",
+        "label": "Gyroscope controls sensitivity",
+        "type": "typeSlider"
+      }
+    ],
+    "java": [
+      {
+        "key": "manage_runtime",
+        "label": "Manage runtimes",
+        "type": "typeChildPane"
+      },
+      {
+        "key": "java_args",
+        "label": "JVM Launch arguments",
+        "type": "typeTextField"
+      },
+      {
+        "key": "env_variables",
+        "label": "Environment variables",
+        "type": "typeTextField"
+      },
+      {
+        "key": "dyld_bypass",
+        "label": "Bypass dyld library validation",
+        "type": "typeSwitch"
+      },
+      {
+        "key": "auto_ram",
+        "label": "Auto RAM",
+        "type": "typeSwitch"
+      },
+      {
+        "key": "allocated_memory",
+        "label": "Memory allocation (MB)",
+        "type": "typeSlider"
+      }
+    ],
+    "debug": [
+      {
+        "key": "debug_universal_script_jit",
+        "label": "Universal script JIT",
+        "type": "typeSwitch"
+      },
+      {
+        "key": "debug_always_attached_jit",
+        "label": "Always-attached JIT (debug)",
+        "type": "typeSwitch"
+      },
+      {
+        "key": "debug_skip_wait_jit",
+        "label": "Skip “Waiting for JIT” dialog",
+        "type": "typeSwitch"
+      },
+      {
+        "key": "jit_enabler",
+        "label": "JIT Enabler",
+        "type": "typePickField"
+      },
+      {
+        "key": "jit26_script_disable",
+        "label": "Disable iOS 26 JS-Script JIT",
+        "type": "typeSwitch"
+      },
+      {
+        "key": "debug_hide_home_indicator",
+        "label": "Hide home indicator",
+        "type": "typeSwitch"
+      },
+      {
+        "key": "debug_ipad_ui",
+        "label": "Unlock iPadOS UI",
+        "type": "typeSwitch"
+      },
+      {
+        "key": "debug_auto_correction",
+        "label": "Auto correction",
+        "type": "typeSwitch"
+      }
+    ],
+    "ai-settings": [
+      {
+        "key": "provider_config",
+        "label": "Provider Settings",
+        "type": "typeButton"
+      },
+      {
+        "key": "session_list",
+        "label": "Chats",
+        "type": "typeButton"
+      },
+      {
+        "key": "safety_mode",
+        "label": "Default Safety Mode",
+        "type": "typePickField"
+      },
+      {
+        "key": "markdown_enabled",
+        "label": "Render Markdown",
+        "type": "typeSwitch"
+      },
+      {
+        "key": "system_prompt",
+        "label": "System Prompt",
+        "type": "typeButton"
+      }
+    ]
+  }
+}

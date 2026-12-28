@@ -1,0 +1,34 @@
+name: Drift native visual verification
+on:
+  push:
+    branches: [feature/drift-native-rebuild]
+  workflow_dispatch:
+jobs:
+  visual:
+    runs-on: macos-26
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: |
+            Natives/Drift
+            Natives/resources/DriftIcons
+            Natives/resources/DriftLandscape.jpg
+            tests/drift-native
+            scripts/check_drift_native_visual.py
+          sparse-checkout-cone-mode: false
+      - name: Verify SDK and simulator
+        run: |
+          xcodebuild -version
+          xcrun simctl list runtimes
+          xcrun simctl list devicetypes
+      - name: Render actual native Drift components
+        run: python3 scripts/check_drift_native_visual.py drift-native-screenshots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: drift-native-screenshots
+          path: drift-native-screenshots
+          if-no-files-found: warn

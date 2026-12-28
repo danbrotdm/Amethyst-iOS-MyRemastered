@@ -13,17 +13,17 @@ static NSString *Status(DownloadTaskState state){
     }
     return NSLocalizedString(@"Unknown",nil);
 }
-static NSString *Size(int64_t bytes){return [NSByteCountFormatter stringFromByteCount:MAX(0,bytes) countStyle:NSByteCountFormatterCountStyleFile];}
+static NSString *DriftFormatByteCount(int64_t bytes){return [NSByteCountFormatter stringFromByteCount:MAX(0,bytes) countStyle:NSByteCountFormatterCountStyleFile];}
 static BOOL Active(DownloadTaskState s){return s==DownloadTaskStatePending||s==DownloadTaskStateDownloading||s==DownloadTaskStatePaused;}
 static BOOL Retryable(DownloadTaskItem *t){return t.retryHandler!=nil&&(t.maxRetryCount<=0||t.retryCount<t.maxRetryCount);}
 static DriftDownloadRecord *Snapshot(DownloadTaskItem *t){
     DriftDownloadRecord *r=[DriftDownloadRecord new];r.identifier=t.taskId;r.name=t.displayName.length?t.displayName:t.resourceName;
     r.status=Status(t.state);r.progress=t.progress;r.active=Active(t.state);r.successful=t.state==DownloadTaskStateCompleted;
     r.source=t.downloadSource?:@"";r.errorMessage=t.errorInfo.localizedDescription;
-    if(t.totalSize>0)r.detail=[NSString stringWithFormat:@"%@ / %@",Size(t.downloadedSize),Size(t.totalSize)];
-    else if(t.downloadedSize>0)r.detail=Size(t.downloadedSize);
+    if(t.totalSize>0)r.detail=[NSString stringWithFormat:@"%@ / %@",DriftFormatByteCount(t.downloadedSize),DriftFormatByteCount(t.totalSize)];
+    else if(t.downloadedSize>0)r.detail=DriftFormatByteCount(t.downloadedSize);
     if(t.totalFileCount>0)r.detail=[NSString stringWithFormat:@"%@%@%ld / %ld %@",r.detail?:@"",r.detail.length?@" · ":@"",(long)t.completedFileCount,(long)t.totalFileCount,NSLocalizedString(@"files",nil)];
-    if(t.speed>0&&t.state==DownloadTaskStateDownloading)r.detail=[NSString stringWithFormat:@"%@%@%@/s",r.detail?:@"",r.detail.length?@" · ":@"",Size((int64_t)t.speed)];
+    if(t.speed>0&&t.state==DownloadTaskStateDownloading)r.detail=[NSString stringWithFormat:@"%@%@%@/s",r.detail?:@"",r.detail.length?@" · ":@"",DriftFormatByteCount((int64_t)t.speed)];
     r.canPause=t.state==DownloadTaskStatePending||t.state==DownloadTaskStateDownloading;
     r.canResume=t.state==DownloadTaskStatePaused&&t.supportsResume&&(t.rawTask||!t.needsRecreate||t.retryHandler);
     r.canCancel=r.active;r.canRemove=!r.active;
@@ -38,7 +38,7 @@ static NSString *EntryString(NSDictionary *e,NSString *key){id v=e[key];return [
 static DriftDownloadRecord *HistorySnapshot(NSDictionary *e){
     DriftDownloadRecord *r=[DriftDownloadRecord new];r.identifier=EntryString(e,@"taskId");r.name=EntryString(e,@"name");r.source=EntryString(e,@"source");r.successful=[EntryString(e,@"result") isEqualToString:@"success"];r.status=r.successful?NSLocalizedString(@"Completed",nil):NSLocalizedString(@"Failed",nil);
     id size=e[@"size"],time=e[@"time"];NSMutableArray *details=[NSMutableArray array];
-    if([size isKindOfClass:NSNumber.class]&&[size longLongValue]>0)[details addObject:Size([size longLongValue])];
+    if([size isKindOfClass:NSNumber.class]&&[size longLongValue]>0)[details addObject:DriftFormatByteCount([size longLongValue])];
     if([time isKindOfClass:NSNumber.class]&&[time doubleValue]>0)[details addObject:[NSDateFormatter localizedStringFromDate:[NSDate dateWithTimeIntervalSince1970:[time doubleValue]] dateStyle:NSDateFormatterMediumStyle timeStyle:NSDateFormatterShortStyle]];
     r.detail=[details componentsJoinedByString:@" · "];return r;
 }

@@ -19,6 +19,8 @@ typedef NS_ENUM(NSInteger, DriftTransferAction) {
 @property(nonatomic,copy,nullable) void (^didAct)(DriftTransferAction action, NSString *identifier);
 @property(nonatomic,copy,nullable) void (^didRequestBack)(void);
 - (instancetype)initWithDark:(BOOL)dark;
+// The shell supplies its actual content width after safe-area/rail layout.
+- (void)setDriftContentWidth:(CGFloat)width;
 - (void)applyTransfers:(NSArray<DriftDownloadRecord *> *)transfers history:(NSArray<DriftDownloadRecord *> *)history;
 @end
 

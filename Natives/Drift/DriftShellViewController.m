@@ -2,6 +2,7 @@
 #import "DriftAppearance.h"
 #import "DriftNavigationView.h"
 #import "DriftHomeView.h"
+#import "DriftDownloadCenterViewController.h"
 
 @interface DriftShellViewController ()
 @property(nonatomic,strong) NSMutableDictionary<NSNumber *,UIViewController *> *destinations;
@@ -100,7 +101,13 @@
     [self.navigation setDriftLayout:layout];
     UIView *v=self.activeController.view;
     if([v isKindOfClass:DriftHomeView.class])[(DriftHomeView *)v setDriftLayout:layout];
-    else {DriftRect r=layout.content;v.frame=CGRectMake(r.x,r.y,r.w,r.h);}
+    else {
+        DriftRect r=layout.content;v.frame=CGRectMake(r.x,r.y,r.w,r.h);
+        if([self.activeController isKindOfClass:DriftDownloadCenterViewController.class]){
+            [(DriftDownloadCenterViewController *)self.activeController setDriftContentWidth:r.w];
+            [v layoutIfNeeded];
+        }
+    }
     [self.view bringSubviewToFront:self.navigation];
 }
 - (BOOL)shouldAutorotate{return YES;}

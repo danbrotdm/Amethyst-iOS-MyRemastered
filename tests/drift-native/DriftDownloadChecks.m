@@ -36,7 +36,7 @@ void DriftCheckDownloads(DriftDownloadCenterViewController *center){
     if(center.view.bounds.size.width>=600){
         UIView *meter=Matches(center.view,@"drift.download.progress-description").firstObject;
         CGRect meterFrame=[meter convertRect:meter.bounds toView:center.view],pauseFrame=[pause convertRect:pause.bounds toView:center.view];
-        Require(CGRectGetMaxX(meterFrame)<=CGRectGetMinX(pauseFrame)+1&&CGRectIntersectsRect(CGRectMake(meterFrame.origin.x,meterFrame.origin.y,center.view.bounds.size.width,meterFrame.size.height),pauseFrame),@"Landscape meter and controls must share a row");
+        Require(CGRectGetMaxX(meterFrame)<=CGRectGetMinX(pauseFrame)+1&&CGRectIntersectsRect(CGRectMake(meterFrame.origin.x,meterFrame.origin.y,center.view.bounds.size.width,meterFrame.size.height),pauseFrame),[NSString stringWithFormat:@"Landscape meter and controls must share a row: width %.1f meter %@ pause %@",center.view.bounds.size.width,NSStringFromCGRect(meterFrame),NSStringFromCGRect(pauseFrame)]);
     }
     __block BOOL dispatched=NO;
     center.didAct=^(DriftTransferAction action,NSString *identifier){dispatched=action==DriftTransferPause&&[identifier isEqualToString:@"fixture-transfer"];};

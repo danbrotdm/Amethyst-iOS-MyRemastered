@@ -78,6 +78,7 @@ static NSString *Nonempty(NSString *value,NSString *fallback){return value.lengt
 
 @interface DriftDownloadCenterViewController ()
 @property(nonatomic) BOOL dark;
+@property(nonatomic) CGFloat driftContentWidth;
 @property(nonatomic) DriftDownloadPage page,detailReturnPage;
 @property(nonatomic,strong) UIScrollView *scroll;
 @property(nonatomic,strong) UIStackView *stack;
@@ -112,12 +113,14 @@ static NSString *Nonempty(NSString *value,NSString *fallback){return value.lengt
     }
     if(self.isViewLoaded)[self render];
 }
-- (void)viewDidLayoutSubviews{
-    [super viewDidLayoutSubviews];
+- (void)setDriftContentWidth:(CGFloat)width{
+    if(fabs(_driftContentWidth-width)<.5)return;
+    _driftContentWidth=width;
     for(UIView *v in self.stack.arrangedSubviews)if([v isKindOfClass:UIStackView.class]){
         for(UIView *child in ((UIStackView *)v).arrangedSubviews)if([child isKindOfClass:DriftTransferBottom.class])
-            [(DriftTransferBottom *)child adaptToWidth:self.stack.bounds.size.width];
+            [(DriftTransferBottom *)child adaptToWidth:width];
     }
+    [self.viewIfLoaded setNeedsLayout];
 }
 - (void)addSection:(NSString *)title action:(BOOL)historyAction{
     [self addSection:title buttonTitle:historyAction?NSLocalizedString(@"View all",nil):nil selector:@selector(showHistory)];
@@ -151,7 +154,7 @@ static NSString *Nonempty(NSString *value,NSString *fallback){return value.lengt
         DriftTransferBottom *bottom=[[DriftTransferBottom alloc]initWithArrangedSubviews:@[meter,controls]];
         bottom.axis=UILayoutConstraintAxisVertical;bottom.alignment=UIStackViewAlignmentFill;bottom.spacing=8;bottom.controls=controls;
         NSMutableArray *widths=[NSMutableArray array];for(UIView *b in controls.arrangedSubviews)[widths addObject:[b.widthAnchor constraintGreaterThanOrEqualToConstant:92]];bottom.wideWidths=widths;
-        [bottom adaptToWidth:self.view.bounds.size.width];[contents addObject:bottom];
+        [bottom adaptToWidth:self.driftContentWidth>0?self.driftContentWidth:self.view.bounds.size.width];[contents addObject:bottom];
     }else{
         if(meterViews.count)[contents addObject:Stack(meterViews,UILayoutConstraintAxisVertical,6)];
         if(controls)[contents addObject:controls];

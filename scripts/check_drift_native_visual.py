@@ -45,6 +45,10 @@ with tempfile.TemporaryDirectory(prefix='drift-visual-') as tmp:
                         stage=(data/'stage.txt').read_text() if (data/'stage.txt').exists() else 'no app callback'
                         subprocess.run(['xcrun','simctl','io',device,'screenshot',str(dest/(orientation+'-failed.png'))],check=False)
                         subprocess.run(['xcrun','simctl','spawn',device,'log','show','--last','3m','--style','compact','--predicate','process == "DriftVisual"'],stdout=console,stderr=console,check=False,timeout=60)
+                        for folder in (Path.home()/'Library/Logs/DiagnosticReports', Path.home()/'Library/Developer/CoreSimulator/Devices'/device/'data/Library/Logs/CrashReporter'):
+                            for report in folder.glob('DriftVisual*'):
+                                if report.is_file() and time.time()-report.stat().st_mtime < 600:
+                                    shutil.copy2(report,dest/report.name)
                         raise RuntimeError(f'{orientation}: no result from native visual host; stage={stage}; console exit={host.poll()}')
                     result=(data/'result.txt').read_text()
                     if result!='ok':

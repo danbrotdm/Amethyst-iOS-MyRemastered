@@ -139,7 +139,7 @@ static CGRect rect(CGFloat x,CGFloat y,CGFloat w,CGFloat h){return CGRectMake(x,
     self.rows=rows;self.emptyLabel.hidden=rows.count>0;[self setNeedsLayout];
 }
 - (void)setDriftLayout:(DriftLayout)layout{
-    self.driftLayout=layout;DriftRect r=layout.content;
+    _driftLayout=layout;DriftRect r=layout.content;
     self.frame=rect(r.x,r.y,r.w,r.h);[self setNeedsLayout];
 }
 - (void)layoutSubviews{

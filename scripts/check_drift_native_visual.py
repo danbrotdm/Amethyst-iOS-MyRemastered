@@ -41,7 +41,10 @@ with tempfile.TemporaryDirectory(prefix='drift-visual-') as tmp:
             with (dest/(capture+'.log')).open('w') as console:
                 host=subprocess.Popen(['xcrun','simctl','launch','--terminate-running-process','--console',device,bundle],stdout=console,stderr=console,env=dict(os.environ,SIMCTL_CHILD_DRIFT_TEST_ORIENTATION=orientation,SIMCTL_CHILD_DRIFT_TEST_SCREEN=screen))
                 try:
-                    deadline=time.monotonic()+90
+                    # The Intel runner can take >90s to start the isolated
+                    # app even though its assertions finish within seconds.
+                    # Keep a bounded startup budget, not a product retry.
+                    deadline=time.monotonic()+180
                     while not (data/'result.txt').exists() and time.monotonic()<deadline and host.poll() is None:time.sleep(.5)
                     if not (data/'result.txt').exists():
                         stage=(data/'stage.txt').read_text() if (data/'stage.txt').exists() else 'no app callback'

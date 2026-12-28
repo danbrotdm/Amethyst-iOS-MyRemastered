@@ -10,7 +10,7 @@ static UIStackView *DriftInstanceVertical(NSArray<UIView *> *views,CGFloat spaci
 static UIStackView *DriftInstanceHorizontal(NSArray<UIView *> *views,CGFloat spacing){
     UIStackView *s=[[UIStackView alloc]initWithArrangedSubviews:views];s.axis=UILayoutConstraintAxisHorizontal;s.spacing=spacing;s.alignment=UIStackViewAlignmentCenter;return s;
 }
-static UIButton *DriftInstanceAction(NSString *title,NSString *identifier,BOOL primary,BOOL dark){
+static UIButton *DriftInstanceActionButton(NSString *title,NSString *identifier,BOOL primary,BOOL dark){
     UIButton *b=[UIButton buttonWithType:UIButtonTypeSystem];b.accessibilityIdentifier=identifier;
     [b setTitle:title forState:UIControlStateNormal];
     [b setTitleColor:DriftColor(primary?DriftPrimaryInk:DriftAccent,dark,NO) forState:UIControlStateNormal];
@@ -64,9 +64,9 @@ static void DriftInstanceSurface(UIView *view,BOOL dark,CGFloat radius){
     [super viewDidLoad];self.view.backgroundColor=UIColor.clearColor;
     self.titleLabel=DriftInstanceText(self.picker?NSLocalizedString(@"Select instance",nil):NSLocalizedString(@"Instances",nil),25,UIFontWeightBold,DriftColor(DriftText,self.dark,NO));
     self.count=DriftInstanceText(@"",13,UIFontWeightRegular,DriftColor(DriftMuted,self.dark,NO));
-    self.create=DriftInstanceAction(NSLocalizedString(@"＋ New instance",nil),@"drift.instance.create",YES,self.dark);
+    self.create=DriftInstanceActionButton(NSLocalizedString(@"＋ New instance",nil),@"drift.instance.create",YES,self.dark);
     [self.create addTarget:self action:@selector(createInstance) forControlEvents:UIControlEventTouchUpInside];
-    self.back=DriftInstanceAction(NSLocalizedString(@"Back",nil),@"drift.instance.back",NO,self.dark);
+    self.back=DriftInstanceActionButton(NSLocalizedString(@"Back",nil),@"drift.instance.back",NO,self.dark);
     [self.back addTarget:self action:@selector(backAction) forControlEvents:UIControlEventTouchUpInside];
     self.search=[UISearchTextField new];self.search.accessibilityIdentifier=@"drift.instance.search";self.search.placeholder=NSLocalizedString(@"Find an instance",nil);
     self.search.textColor=DriftColor(DriftText,self.dark,NO);self.search.backgroundColor=DriftColor(DriftRaisedSurface,self.dark,NO);
@@ -99,7 +99,7 @@ static void DriftInstanceSurface(UIView *view,BOOL dark,CGFloat radius){
     self.titleLabel.text=detail?NSLocalizedString(@"Instance overview",nil):self.picker?NSLocalizedString(@"Select instance",nil):NSLocalizedString(@"Instances",nil);
     self.count.text=[NSString stringWithFormat:NSLocalizedString(@"%lu instances",nil),(unsigned long)self.library.profiles.count];
     if(detail){
-        UIButton *options=DriftInstanceAction(@"•••",@"drift.instance.options",NO,self.dark);options.accessibilityLabel=NSLocalizedString(@"Instance options",nil);
+        UIButton *options=DriftInstanceActionButton(@"•••",@"drift.instance.options",NO,self.dark);options.accessibilityLabel=NSLocalizedString(@"Instance options",nil);
         [options addTarget:self action:@selector(showOptions) forControlEvents:UIControlEventTouchUpInside];
         [options setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
         [self.toolbar addArrangedSubview:DriftInstanceHorizontal(@[self.back,self.titleLabel,options],10)];
@@ -150,10 +150,10 @@ static void DriftInstanceSurface(UIView *view,BOOL dark,CGFloat radius){
     NSString *subtitle=[NSString stringWithFormat:@"%@ · %@",p.version.length?p.version:NSLocalizedString(@"Version not selected",nil),p.javaRuntime];
     DriftInstanceRow *hero=[[DriftInstanceRow alloc]initWithTitle:p.name subtitle:subtitle icon:p.icon tile:p.tileColor trail:selected?NSLocalizedString(@"Current",nil):@"" dark:self.dark];hero.userInteractionEnabled=NO;hero.accessibilityTraits=UIAccessibilityTraitStaticText;
     [self.body addArrangedSubview:hero];
-    UIButton *play=DriftInstanceAction(NSLocalizedString(@"Play",nil),@"drift.instance.play",YES,self.dark);play.enabled=p.version.length>0;
+    UIButton *play=DriftInstanceActionButton(NSLocalizedString(@"Play",nil),@"drift.instance.play",YES,self.dark);play.enabled=p.version.length>0;
     [play addTarget:self action:@selector(playViewed) forControlEvents:UIControlEventTouchUpInside];
     if(selected)[self.body addArrangedSubview:play];
-    else{UIButton *use=DriftInstanceAction(NSLocalizedString(@"Set as current",nil),@"drift.instance.use",NO,self.dark);[use addTarget:self action:@selector(useViewed) forControlEvents:UIControlEventTouchUpInside];UIStackView *actions=DriftInstanceHorizontal(@[play,use],10);actions.distribution=UIStackViewDistributionFillEqually;[self.body addArrangedSubview:actions];}
+    else{UIButton *use=DriftInstanceActionButton(NSLocalizedString(@"Set as current",nil),@"drift.instance.use",NO,self.dark);[use addTarget:self action:@selector(useViewed) forControlEvents:UIControlEventTouchUpInside];UIStackView *actions=DriftInstanceHorizontal(@[play,use],10);actions.distribution=UIStackViewDistributionFillEqually;[self.body addArrangedSubview:actions];}
     NSArray *groups=@[
        @[@"Configuration",@[@"Version & storage",@"Name, game version and isolation",@"cube",@"profile-version"],@[@"Memory & performance",@"RAM and graphics renderer",@"monitor",@"profile-performance"],@[@"Java & launch options",@"Runtime and JVM arguments",@"terminal",@"profile-java"],@[@"Controls",@"Touch and controller profiles",@"controller",@"profile-controls"]],
        @[@"Storage & sharing",@[@"Open instance directory",@"Files and folders",@"folder",@"files"],@[@"Export modpack",@"Create a portable archive",@"export",@"modpack-export"]],

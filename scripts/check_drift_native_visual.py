@@ -19,7 +19,7 @@ with tempfile.TemporaryDirectory(prefix='drift-visual-') as tmp:
     app=Path(tmp)/'DriftVisual.app';app.mkdir()
     sources=list((root/'Natives/Drift').glob('*.m'))+list((root/'tests/drift-native').glob('*.m'))
     sdk=run('xcrun','--sdk','iphonesimulator','--show-sdk-path')
-    subprocess.run(['xcrun','--sdk','iphonesimulator','clang','-target',platform.machine()+'-apple-ios14.0-simulator','-isysroot',sdk,'-fobjc-arc','-fblocks','-framework','UIKit','-framework','QuartzCore','-framework','Foundation',*map(str,sources),'-o',str(app/'DriftVisual')],check=True)
+    subprocess.run(['xcrun','--sdk','iphonesimulator','clang','-target',platform.machine()+'-apple-ios14.0-simulator','-isysroot',sdk,'-fobjc-arc','-fblocks','-framework','UIKit','-framework','CoreGraphics','-framework','QuartzCore','-framework','Foundation',*map(str,sources),'-o',str(app/'DriftVisual')],check=True)
     plist={'CFBundleIdentifier':bundle,'CFBundleName':'DriftVisual','CFBundleExecutable':'DriftVisual','CFBundlePackageType':'APPL','CFBundleVersion':'1','CFBundleShortVersionString':'1.0','UIDeviceFamily':[1],
            'UISupportedInterfaceOrientations':['UIInterfaceOrientationPortrait','UIInterfaceOrientationLandscapeLeft','UIInterfaceOrientationLandscapeRight'],
            'UILaunchScreen':{},'UIApplicationSceneManifest':{'UIApplicationSupportsMultipleScenes':False,'UISceneConfigurations':{'UIWindowSceneSessionRoleApplication':[{'UISceneConfigurationName':'Default Configuration','UISceneDelegateClassName':'DriftTestScene'}]}}}

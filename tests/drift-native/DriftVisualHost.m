@@ -16,9 +16,26 @@ static DriftProfileSummary *Profile(NSString *name,NSString *subtitle,NSString *
     if([icon isEqual:@"weave"])p.tileColor=[UIColor colorWithRed:.60 green:.43 blue:.28 alpha:1];
     return p;
 }
+static void WriteTestFile(NSString *name, NSString *value) {
+    NSString *folder=NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES).firstObject;
+    NSError *error=nil;
+    if(![[NSFileManager defaultManager] createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:&error] ||
+       ![value writeToFile:[folder stringByAppendingPathComponent:name] atomically:YES encoding:NSUTF8StringEncoding error:&error])
+        NSLog(@"Drift test write %@ failed: %@",name,error);
+    else NSLog(@"Drift test %@: %@",name,value);
+}
 @interface DriftTestDelegate : UIResponder<UIApplicationDelegate>
 @end
 @implementation DriftTestDelegate
+- (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {
+    WriteTestFile(@"stage.txt",@"application launched");
+    return YES;
+}
+- (UISceneConfiguration *)application:(UIApplication *)application configurationForConnectingSceneSession:(UISceneSession *)session options:(UISceneConnectionOptions *)options {
+    UISceneConfiguration *config=[[UISceneConfiguration alloc] initWithName:@"Default Configuration" sessionRole:session.role];
+    config.delegateClass=NSClassFromString(@"DriftTestScene");
+    return config;
+}
 @end
 @interface DriftTestScene : UIResponder<UIWindowSceneDelegate>
 @property(nonatomic,strong) UIWindow *window;
@@ -30,6 +47,7 @@ static DriftProfileSummary *Profile(NSString *name,NSString *subtitle,NSString *
 @implementation DriftTestScene
 - (void)scene:(UIScene *)scene willConnectToSession:(UISceneSession *)session options:(UISceneConnectionOptions *)options{
     if(![scene isKindOfClass:UIWindowScene.class])return;
+    WriteTestFile(@"stage.txt",@"window scene connected");
     UIWindowScene *ws=(UIWindowScene *)scene;
     NSString *orientation=NSProcessInfo.processInfo.environment[@"DRIFT_TEST_ORIENTATION"];
     self.desired=[orientation isEqual:@"landscape-left"]?UIInterfaceOrientationLandscapeLeft:[orientation isEqual:@"landscape-right"]?UIInterfaceOrientationLandscapeRight:UIInterfaceOrientationPortrait;
@@ -43,6 +61,7 @@ static DriftProfileSummary *Profile(NSString *name,NSString *subtitle,NSString *
     [self.home applyState:state];
     UIViewController *vc=[UIViewController new];vc.view=self.home;[self.shell registerDestination:vc atIndex:0];
     self.window.rootViewController=self.shell;[self.window makeKeyAndVisible];
+    WriteTestFile(@"stage.txt",@"window visible");
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC),dispatch_get_main_queue(),^{[self captureWhenReady];});
 }
 - (void)captureWhenReady{
@@ -55,7 +74,7 @@ static DriftProfileSummary *Profile(NSString *name,NSString *subtitle,NSString *
         }
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC/2),dispatch_get_main_queue(),^{[self captureWhenReady];});return;
     }
-    NSString *folder=NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES).firstObject;
+    WriteTestFile(@"stage.txt",@"validating orientation and native layout");
     NSString *result=@"ok";
     @try{
         if(ws.interfaceOrientation!=self.desired)@throw [NSException exceptionWithName:@"Orientation" reason:@"Requested geometry unavailable" userInfo:nil];
@@ -63,11 +82,9 @@ static DriftProfileSummary *Profile(NSString *name,NSString *subtitle,NSString *
         DriftLayout layout=self.shell.currentLayout;
         if(!FindNav(self.shell.view))@throw [NSException exceptionWithName:@"Navigation" reason:@"Missing production nav" userInfo:nil];
         DriftCheckNavigation(FindNav(self.shell.view),layout);DriftCheckHome(self.home,layout);
-        UIGraphicsImageRenderer *renderer=[[UIGraphicsImageRenderer alloc] initWithBounds:self.window.bounds];
-        UIImage *image=[renderer imageWithActions:^(UIGraphicsImageRendererContext *context){[self.window drawViewHierarchyInRect:self.window.bounds afterScreenUpdates:YES];}];
-        if(![UIImagePNGRepresentation(image) writeToFile:[folder stringByAppendingPathComponent:@"drift.png"] atomically:YES])@throw [NSException exceptionWithName:@"Screenshot" reason:@"Failed screenshot write" userInfo:nil];
+        WriteTestFile(@"stage.txt",@"native layout assertions passed; ready for simulator screenshot");
     }@catch(NSException *e){result=e.reason?:@"native visual check failed";}
-    [result writeToFile:[folder stringByAppendingPathComponent:@"result.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    WriteTestFile(@"result.txt",result);
 }
 @end
 int main(int argc,char **argv){@autoreleasepool{return UIApplicationMain(argc,argv,nil,NSStringFromClass(DriftTestDelegate.class));}}

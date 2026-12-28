@@ -23,6 +23,8 @@ void DriftCheckNavigation(DriftNavigationView *nav, DriftLayout layout) {
         Require(icon.image!=nil && label.text.length>0,@"Missing native icon or label");
         Require(CGRectGetMaxY(icon.frame)<=CGRectGetMinY(label.frame),@"Native icon is not above its label");
         Require(CGRectContainsRect(control.bounds,icon.frame) && CGRectContainsRect(control.bounds,label.frame),@"Icon/label clipped");
+        CGFloat scaledWidth=[label.text sizeWithAttributes:@{NSFontAttributeName:[label.font fontWithSize:label.font.pointSize*label.minimumScaleFactor]}].width;
+        Require(ceil(scaledWidth)<=label.bounds.size.width+0.5,[NSString stringWithFormat:@"Caption %@ cannot fit at minimum scale",label.text]);
         Require(icon.alpha==1 && label.alpha==1 && nav.alpha==1,@"Navigation content is faded");
         Require(control.accessibilityLabel.length>0,@"Navigation action lacks accessibility text");
     }

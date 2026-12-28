@@ -1,4 +1,6 @@
 #import "PLAirLayoutPolicy.h"
+#import "LauncherRightPanelViewController.h"
+#import "UIKit+GlassSurface.h"
 #import <math.h>
 #import "DownloadViewController.h"
 #import "BackgroundManager.h"
@@ -131,7 +133,7 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
         self.contentContainer.translatesAutoresizingMaskIntoConstraints = NO;
         // FCL bg_container_white_clickable 的等效：浅色半透明背景 + 圆角
         self.contentContainer.backgroundColor = [[UIColor whiteColor] colorWithAlphaComponent:0.06];
-        self.contentContainer.layer.cornerRadius = 8;
+        self.contentContainer.layer.cornerRadius = 22;
         self.contentContainer.layer.cornerCurve = kCACornerCurveContinuous;
         // 移除阴影/边框（FCL 扁平风格不需要）
         [self.contentView addSubview:self.contentContainer];
@@ -520,6 +522,10 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
 
 @interface DownloadViewController () <UICollectionViewDataSource, UICollectionViewDelegate, UITableViewDataSource, UITableViewDelegate, UISearchBarDelegate, ModVersionViewControllerDelegate, ShaderVersionViewControllerDelegate, AssetVersionViewControllerDelegate>
 
+@property (nonatomic, strong) UIView *driftCatalogHeader;
+@property (nonatomic, strong) UILabel *driftCatalogTitle;
+@property (nonatomic, strong) UIButton *driftDownloadCenterButton;
+@property (nonatomic, strong) UILayoutGuide *driftResultsTop;
 @property (nonatomic, strong) UISegmentedControl *tabSegment;
 @property (nonatomic, strong) UIScrollView *tabSegmentScrollView;
 @property (nonatomic, strong) UISegmentedControl *versionFilterSegment;
@@ -807,6 +813,7 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
 }
 
 - (void)setupUI {
+    [self setupDriftCatalogHeader];
     [self setupTabSegment];
     [self setupVersionFilterSegment];
     // 注意：setupSearchBar 内部引用了 filterSidebarContainer.trailingAnchor，
@@ -828,6 +835,73 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
         results.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
     }
     [self setupEmptyLabel];
+}
+
+- (void)setupDriftCatalogHeader {
+    self.driftCatalogHeader = [[UIView alloc] init];
+    self.driftCatalogHeader.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:self.driftCatalogHeader];
+    self.driftCatalogTitle = [[UILabel alloc] init];
+    self.driftCatalogTitle.translatesAutoresizingMaskIntoConstraints = NO;
+    self.driftCatalogTitle.text = localize(@"drift.downloads", @"Downloads");
+    self.driftCatalogTitle.font = [UIFont systemFontOfSize:26 weight:UIFontWeightBold];
+    self.driftCatalogTitle.textColor = UIColor.labelColor;
+    self.driftCatalogTitle.adjustsFontSizeToFitWidth = YES;
+    self.driftCatalogTitle.minimumScaleFactor = 0.75;
+    self.driftCatalogTitle.lineBreakMode = NSLineBreakByTruncatingTail;
+    [self.driftCatalogTitle setContentCompressionResistancePriority:UILayoutPriorityDefaultHigh forAxis:UILayoutConstraintAxisHorizontal];
+    [self.driftCatalogHeader addSubview:self.driftCatalogTitle];
+
+    self.driftDownloadCenterButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    self.driftDownloadCenterButton.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.driftDownloadCenterButton setImage:[UIImage systemImageNamed:@"arrow.down.to.line"] forState:UIControlStateNormal];
+    self.driftDownloadCenterButton.accessibilityLabel = localize(@"i18n_str_136", @"Download Center");
+    self.driftDownloadCenterButton.tintColor = UIColor.labelColor;
+    AmeApplyGlassChipStyle(self.driftDownloadCenterButton,22,NO);
+    [self.driftDownloadCenterButton addTarget:self action:@selector(driftOpenDownloadCenter) forControlEvents:UIControlEventTouchUpInside];
+    [self.driftCatalogHeader addSubview:self.driftDownloadCenterButton];
+
+    UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [self.driftCatalogHeader.topAnchor constraintEqualToAnchor:safe.topAnchor constant:10],
+        [self.driftCatalogHeader.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:12],
+        [self.driftCatalogHeader.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-12],
+        [self.driftCatalogHeader.heightAnchor constraintEqualToConstant:52],
+        [self.driftCatalogTitle.leadingAnchor constraintEqualToAnchor:self.driftCatalogHeader.leadingAnchor],
+        [self.driftCatalogTitle.centerYAnchor constraintEqualToAnchor:self.driftCatalogHeader.centerYAnchor],
+        [self.driftCatalogTitle.trailingAnchor constraintLessThanOrEqualToAnchor:self.driftDownloadCenterButton.leadingAnchor constant:-10],
+        [self.driftDownloadCenterButton.trailingAnchor constraintEqualToAnchor:self.driftCatalogHeader.trailingAnchor],
+        [self.driftDownloadCenterButton.centerYAnchor constraintEqualToAnchor:self.driftCatalogHeader.centerYAnchor],
+        [self.driftDownloadCenterButton.widthAnchor constraintEqualToConstant:44],
+        [self.driftDownloadCenterButton.heightAnchor constraintEqualToConstant:44],
+    ]];
+}
+
+- (void)driftOpenDownloadCenter {
+    // Same underlying task manager/presenter used by the launcher. No second queue.
+    [LauncherRightPanelViewController norightPostAction:@"downloadCenter"];
+}
+
+- (void)driftShowCatalogFilters {
+    if (self.tabSegment.selectedSegmentIndex != 0) {
+        [self showFilterOptions];
+        return;
+    }
+    UIAlertController *picker = [UIAlertController alertControllerWithTitle:localize(@"i18n_str_187", @"Filters") message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak typeof(self) weakSelf = self;
+    for (NSUInteger i=0; i<self.versionFilterSegment.numberOfSegments; i++) {
+        NSString *title = [self.versionFilterSegment titleForSegmentAtIndex:i] ?: @"";
+        if (i == self.versionFilterSegment.selectedSegmentIndex) title = [@"✓ " stringByAppendingString:title];
+        [picker addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            weakSelf.versionFilterSegment.selectedSegmentIndex = i;
+            [weakSelf versionFilterChanged:weakSelf.versionFilterSegment];
+            [weakSelf updateCatalogFitForTab:0];
+        }]];
+    }
+    [picker addAction:[UIAlertAction actionWithTitle:localize(@"resman.common.cancel", nil) style:UIAlertActionStyleCancel handler:nil]];
+    picker.popoverPresentationController.sourceView = self.filterButton;
+    picker.popoverPresentationController.sourceRect = self.filterButton.bounds;
+    [self presentViewController:picker animated:YES completion:nil];
 }
 
 - (void)setupTabSegment {
@@ -857,7 +931,7 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
         segmentWidth = MAX(segmentWidth, ceil([title sizeWithAttributes:textAttrs].width) + 24);
     }
     [NSLayoutConstraint activateConstraints:@[
-        [scroll.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:8],
+        [scroll.topAnchor constraintEqualToAnchor:self.driftCatalogHeader.bottomAnchor constant:8],
         [scroll.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor constant:12],
         [scroll.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor constant:-12],
         [scroll.heightAnchor constraintEqualToConstant:44],
@@ -938,7 +1012,7 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
     [self.filterButton setImage:[UIImage systemImageNamed:@"slider.horizontal.3"] forState:UIControlStateNormal];
     self.filterButton.accessibilityLabel = localize(@"i18n_str_187", nil);
     self.filterButtonWidthConstraint = [self.filterButton.widthAnchor constraintEqualToConstant:0];
-    [self.filterButton addTarget:self action:@selector(showFilterOptions) forControlEvents:UIControlEventTouchUpInside];
+    [self.filterButton addTarget:self action:@selector(driftShowCatalogFilters) forControlEvents:UIControlEventTouchUpInside];
     self.filterButton.hidden = YES;
     [self.view addSubview:self.filterButton];
 
@@ -952,8 +1026,8 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
     [self.importModpackButton setImage:importIcon forState:UIControlStateNormal];
     [self.importModpackButton setTitle:localize(@"i18n_str_156", nil) forState:UIControlStateNormal];
     self.importModpackButton.tintColor = [UIColor whiteColor];
-    self.importModpackButton.backgroundColor = [UIColor systemPurpleColor];
-    self.importModpackButton.layer.cornerRadius = 10;
+    self.importModpackButton.backgroundColor = accentColor();
+    self.importModpackButton.layer.cornerRadius = 22;
     self.importModpackButton.layer.cornerCurve = kCACornerCurveContinuous;   // ★ [CORNER-FIX] 连续圆角(与系统卡片一致)
     self.importModpackButton.titleLabel.font = [UIFont boldSystemFontOfSize:14];
     self.importModpackButton.accessibilityLabel = localize(@"i18n_str_156", nil);
@@ -964,15 +1038,32 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
     [self.view addSubview:self.importModpackButton];
 
     UIScrollView *filters = self.versionFilterScrollView;
+    UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
+    self.driftResultsTop = [[UILayoutGuide alloc] init];
+    [self.view addLayoutGuide:self.driftResultsTop];
+    [NSLayoutConstraint activateConstraints:@[
+        [self.driftResultsTop.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
+        [self.driftResultsTop.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
+        [self.driftResultsTop.heightAnchor constraintEqualToConstant:0]
+    ]];
     self.airStackedSearch = @[
-        [filters.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor constant:-12],
+        [filters.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-12],
         [self.searchBar.topAnchor constraintEqualToAnchor:filters.bottomAnchor constant:4],
-        [self.searchBar.leadingAnchor constraintEqualToAnchor:self.filterSidebarContainer.trailingAnchor constant:8]
+        [self.searchBar.leadingAnchor constraintEqualToAnchor:self.filterSidebarContainer.trailingAnchor constant:8],
+        [self.filterButton.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16],
+        [self.driftResultsTop.topAnchor constraintEqualToAnchor:self.searchBar.bottomAnchor constant:6]
     ];
+    NSLayoutConstraint *searchWidth = [self.searchBar.widthAnchor constraintEqualToAnchor:safe.widthAnchor multiplier:0.36];
+    searchWidth.priority = UILayoutPriorityDefaultHigh;
     self.airInlineSearch = @[
-        [filters.widthAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.widthAnchor multiplier:0.54],
-        [self.searchBar.topAnchor constraintEqualToAnchor:filters.topAnchor],
-        [self.searchBar.leadingAnchor constraintEqualToAnchor:filters.trailingAnchor constant:8]
+        [filters.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-12],
+        [self.searchBar.centerYAnchor constraintEqualToAnchor:self.driftCatalogHeader.centerYAnchor],
+        [self.searchBar.leadingAnchor constraintGreaterThanOrEqualToAnchor:self.driftCatalogTitle.trailingAnchor constant:8],
+        [self.searchBar.widthAnchor constraintLessThanOrEqualToConstant:240],
+        [self.searchBar.widthAnchor constraintGreaterThanOrEqualToConstant:100],
+        searchWidth,
+        [self.filterButton.trailingAnchor constraintEqualToAnchor:self.driftDownloadCenterButton.leadingAnchor constant:-8],
+        [self.driftResultsTop.topAnchor constraintEqualToAnchor:filters.bottomAnchor constant:8]
     ];
     [NSLayoutConstraint activateConstraints:self.airStackedSearch];
     [NSLayoutConstraint activateConstraints:@[
@@ -983,7 +1074,6 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
         [self.importModpackButton.heightAnchor constraintEqualToConstant:44],
 
         [self.filterButton.centerYAnchor constraintEqualToAnchor:self.searchBar.centerYAnchor],
-        [self.filterButton.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor constant:-16],
         self.filterButtonWidthConstraint,
         [self.filterButton.heightAnchor constraintEqualToConstant:44]
     ]];
@@ -1017,7 +1107,7 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
 
     [NSLayoutConstraint activateConstraints:@[
         // 版本列表放在搜索框下方，避免与搜索框重合
-        [self.versionCollectionView.topAnchor constraintEqualToAnchor:self.searchBar.bottomAnchor constant:4],
+        [self.versionCollectionView.topAnchor constraintEqualToAnchor:self.driftResultsTop.topAnchor],
         [self.versionCollectionView.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor],
         [self.versionCollectionView.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor],
         [self.versionCollectionView.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor]
@@ -1067,12 +1157,14 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
     UIEdgeInsets safe = self.view.safeAreaInsets;
     CGFloat width = CGRectGetWidth(self.view.bounds) - safe.left - safe.right;
     CGFloat height = CGRectGetHeight(self.view.bounds) - safe.top - safe.bottom;
-    BOOL inlineSearch = PLAirInlineVersionSearch(width, height, index == 0);
+    BOOL inlineSearch = width >= 620 && width > height;
     if (self.airInlineSearch && self.airInlineSearch.firstObject.active != inlineSearch) {
         [NSLayoutConstraint deactivateConstraints:(inlineSearch ? self.airStackedSearch : self.airInlineSearch)];
         [NSLayoutConstraint activateConstraints:(inlineSearch ? self.airInlineSearch : self.airStackedSearch)];
     }
-    CGFloat gap = index == 0 ? 6 : 0;
+    CGFloat gap = index == 0 && !inlineSearch ? 6 : 0;
+    self.versionFilterScrollView.hidden = index != 0 || inlineSearch;
+    self.versionFilterHeightConstraint.constant = (index == 0 && !inlineSearch) ? 44 : 0;
     if (self.airFilterGap.constant != gap) self.airFilterGap.constant = gap;
     CGFloat sidebarWidth = PLAirCatalogSidebarWidth(width, height, index == 0);
     BOOL showSidebar = sidebarWidth > 0;
@@ -1088,14 +1180,15 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
     }
     if (fabs(self.sidebarWidthConstraint.constant - sidebarWidth) > 0.5)
         self.sidebarWidthConstraint.constant = sidebarWidth;
-    BOOL compactFilters = index != 0 && !showSidebar;
+    BOOL compactFilters = (index != 0 || inlineSearch) && !showSidebar;
+    self.filterButton.accessibilityValue = index == 0 && inlineSearch ? [self.versionFilterSegment titleForSegmentAtIndex:MAX(0,self.versionFilterSegment.selectedSegmentIndex)] : nil;
     self.filterButton.hidden = !compactFilters;
     CGFloat filterWidth = compactFilters ? 44 : 0;
     if (self.filterButtonWidthConstraint.constant != filterWidth) self.filterButtonWidthConstraint.constant = filterWidth;
     BOOL importing = index == 5;
     NSString *importTitle = localize(@"i18n_str_156", nil);
     CGFloat importWidth = ceil([importTitle sizeWithAttributes:@{NSFontAttributeName:self.importModpackButton.titleLabel.font}].width) + 52;
-    BOOL iconOnly = width - sidebarWidth - importWidth < 260;
+    BOOL iconOnly = inlineSearch || width - sidebarWidth - importWidth < 260;
     NSString *title = iconOnly ? @"" : importTitle;
     if (![self.importModpackButton.currentTitle isEqualToString:title])
         [self.importModpackButton setTitle:title forState:UIControlStateNormal];
@@ -1127,7 +1220,7 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
     // 侧边栏隐藏时宽度为 0，trailingAnchor 等于 view.leadingAnchor，列表自动铺满
     // leading 加 8pt 间距，避免与左侧筛选栏紧贴（视觉呼吸感，阶段3 UI 调整）
     [NSLayoutConstraint activateConstraints:@[
-        [self.modTableView.topAnchor constraintEqualToAnchor:self.searchBar.bottomAnchor constant:4],
+        [self.modTableView.topAnchor constraintEqualToAnchor:self.driftResultsTop.topAnchor],
         [self.modTableView.leadingAnchor constraintEqualToAnchor:self.filterSidebarContainer.trailingAnchor constant:8],
         [self.modTableView.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor],
         [self.modTableView.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor]
@@ -1153,7 +1246,7 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
 
     // leading 加 8pt 间距，避免与左侧筛选栏紧贴（视觉呼吸感，阶段3 UI 调整）
     [NSLayoutConstraint activateConstraints:@[
-        [self.shaderTableView.topAnchor constraintEqualToAnchor:self.searchBar.bottomAnchor constant:4],
+        [self.shaderTableView.topAnchor constraintEqualToAnchor:self.driftResultsTop.topAnchor],
         [self.shaderTableView.leadingAnchor constraintEqualToAnchor:self.filterSidebarContainer.trailingAnchor constant:8],
         [self.shaderTableView.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor],
         [self.shaderTableView.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor]
@@ -1179,7 +1272,7 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
 
     // leading 加 8pt 间距，避免与左侧筛选栏紧贴（视觉呼吸感，阶段3 UI 调整）
     [NSLayoutConstraint activateConstraints:@[
-        [self.modpackTableView.topAnchor constraintEqualToAnchor:self.searchBar.bottomAnchor constant:4],
+        [self.modpackTableView.topAnchor constraintEqualToAnchor:self.driftResultsTop.topAnchor],
         [self.modpackTableView.leadingAnchor constraintEqualToAnchor:self.filterSidebarContainer.trailingAnchor constant:8],
         [self.modpackTableView.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor],
         [self.modpackTableView.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor]
@@ -1205,7 +1298,7 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
 
     // leading 加 8pt 间距，避免与左侧筛选栏紧贴（视觉呼吸感，阶段3 UI 调整）
     [NSLayoutConstraint activateConstraints:@[
-        [self.resourcepackTableView.topAnchor constraintEqualToAnchor:self.searchBar.bottomAnchor constant:4],
+        [self.resourcepackTableView.topAnchor constraintEqualToAnchor:self.driftResultsTop.topAnchor],
         [self.resourcepackTableView.leadingAnchor constraintEqualToAnchor:self.filterSidebarContainer.trailingAnchor constant:8],
         [self.resourcepackTableView.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor],
         [self.resourcepackTableView.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor]
@@ -1231,7 +1324,7 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
 
     // leading 加 8pt 间距，避免与左侧筛选栏紧贴（视觉呼吸感，阶段3 UI 调整）
     [NSLayoutConstraint activateConstraints:@[
-        [self.datapackTableView.topAnchor constraintEqualToAnchor:self.searchBar.bottomAnchor constant:4],
+        [self.datapackTableView.topAnchor constraintEqualToAnchor:self.driftResultsTop.topAnchor],
         [self.datapackTableView.leadingAnchor constraintEqualToAnchor:self.filterSidebarContainer.trailingAnchor constant:8],
         [self.datapackTableView.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor],
         [self.datapackTableView.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor]
@@ -1258,7 +1351,7 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
     // 世界 tab 不显示侧边栏（强制 CurseForge），列表 leading 直接跟随 view
     // leading 加 8pt 间距，保持与其他 tab 一致的视觉呼吸感（阶段3 UI 调整）
     [NSLayoutConstraint activateConstraints:@[
-        [self.worldTableView.topAnchor constraintEqualToAnchor:self.searchBar.bottomAnchor constant:4],
+        [self.worldTableView.topAnchor constraintEqualToAnchor:self.driftResultsTop.topAnchor],
         [self.worldTableView.leadingAnchor constraintEqualToAnchor:self.filterSidebarContainer.trailingAnchor constant:8],
         [self.worldTableView.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor],
         [self.worldTableView.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor]
@@ -1320,7 +1413,7 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
     self.sliderRightPosConstraint.active = NO; // 初始 Modrinth 在左
 
     [NSLayoutConstraint activateConstraints:@[
-        [self.sourceSwitchContainer.topAnchor constraintEqualToAnchor:self.searchBar.bottomAnchor constant:6],
+        [self.sourceSwitchContainer.topAnchor constraintEqualToAnchor:self.driftResultsTop.topAnchor constant:2],
         [self.sourceSwitchContainer.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
         [self.sourceSwitchContainer.widthAnchor constraintEqualToConstant:220],
         [self.sourceSwitchContainer.heightAnchor constraintEqualToConstant:36],
@@ -1722,7 +1815,7 @@ static CGSize PLCatalogIconSize(void) { return CGSizeMake(26, 26); }
     [NSLayoutConstraint activateConstraints:@[
         [results.leadingAnchor constraintEqualToAnchor:self.filterSidebarContainer.trailingAnchor constant:8],
         [results.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor],
-        [results.topAnchor constraintEqualToAnchor:self.searchBar.bottomAnchor constant:4],
+        [results.topAnchor constraintEqualToAnchor:self.driftResultsTop.topAnchor],
         [results.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor],
         [self.catalogStatusView.centerXAnchor constraintEqualToAnchor:results.centerXAnchor],
         centerY, preferredWidth,

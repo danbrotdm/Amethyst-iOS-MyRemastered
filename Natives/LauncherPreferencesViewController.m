@@ -1560,7 +1560,7 @@
     // ===== Hero 卡片（L3 大卡片：16pt 圆角 + 半透明背景 + 毛玻璃 + 浅边框 + 中阴影）=====
     UIView *heroCard = [[UIView alloc] init];
     heroCard.backgroundColor = [[UIColor whiteColor] colorWithAlphaComponent:0.14]; // surface-bright
-    heroCard.layer.cornerRadius = 16;
+    heroCard.layer.cornerRadius = 22;
     heroCard.layer.cornerCurve = kCACornerCurveContinuous;
     heroCard.layer.borderWidth = 0.5;
     heroCard.layer.borderColor = [[UIColor whiteColor] colorWithAlphaComponent:0.10].CGColor;
@@ -1626,6 +1626,12 @@
 
     // ===== 容器视图：searchBar（上）+ heroCard（下）=====
     UIView *container = [[UIView alloc] init];
+    UILabel *driftTitle = [[UILabel alloc] init];
+    driftTitle.translatesAutoresizingMaskIntoConstraints = NO;
+    driftTitle.text = localize(@"tab.settings", @"Settings");
+    driftTitle.font = [UIFont systemFontOfSize:28 weight:UIFontWeightBold];
+    driftTitle.textColor = UIColor.labelColor;
+    [container addSubview:driftTitle];
     [container addSubview:searchBar];
     [container addSubview:heroCard];
 
@@ -1639,7 +1645,10 @@
 
     [NSLayoutConstraint activateConstraints:@[
         // searchBar：贴顶部、左右贴边
-        [searchBar.topAnchor constraintEqualToAnchor:container.topAnchor],
+        [driftTitle.topAnchor constraintEqualToAnchor:container.topAnchor constant:10],
+        [driftTitle.leadingAnchor constraintEqualToAnchor:container.leadingAnchor constant:16],
+        [driftTitle.trailingAnchor constraintEqualToAnchor:container.trailingAnchor constant:-16],
+        [searchBar.topAnchor constraintEqualToAnchor:driftTitle.bottomAnchor constant:8],
         [searchBar.leadingAnchor constraintEqualToAnchor:container.leadingAnchor],
         [searchBar.trailingAnchor constraintEqualToAnchor:container.trailingAnchor],
 
@@ -1652,21 +1661,21 @@
         // iconView：56x56，左侧 16pt、上下 16pt
         [iconView.leadingAnchor constraintEqualToAnchor:heroCard.leadingAnchor constant:16],
         [iconView.centerYAnchor constraintEqualToAnchor:heroCard.centerYAnchor],
-        [iconView.topAnchor constraintGreaterThanOrEqualToAnchor:heroCard.topAnchor constant:16],
-        [iconView.bottomAnchor constraintLessThanOrEqualToAnchor:heroCard.bottomAnchor constant:-16],
-        [iconView.widthAnchor constraintEqualToConstant:56],
-        [iconView.heightAnchor constraintEqualToConstant:56],
+        [iconView.topAnchor constraintGreaterThanOrEqualToAnchor:heroCard.topAnchor constant:12],
+        [iconView.bottomAnchor constraintLessThanOrEqualToAnchor:heroCard.bottomAnchor constant:-12],
+        [iconView.widthAnchor constraintEqualToConstant:40],
+        [iconView.heightAnchor constraintEqualToConstant:40],
 
         // titleLabel：位于 iconView 右侧 14pt，顶部 18pt
         [titleLabel.leadingAnchor constraintEqualToAnchor:iconView.trailingAnchor constant:14],
-        [titleLabel.topAnchor constraintEqualToAnchor:heroCard.topAnchor constant:18],
+        [titleLabel.topAnchor constraintEqualToAnchor:heroCard.topAnchor constant:12],
         [titleLabel.trailingAnchor constraintEqualToAnchor:chevronView.leadingAnchor constant:-8],
 
         // subtitleLabel：紧跟 titleLabel 下方 2pt
         [subtitleLabel.leadingAnchor constraintEqualToAnchor:iconView.trailingAnchor constant:14],
         [subtitleLabel.topAnchor constraintEqualToAnchor:titleLabel.bottomAnchor constant:2],
         [subtitleLabel.trailingAnchor constraintEqualToAnchor:chevronView.leadingAnchor constant:-8],
-        [subtitleLabel.bottomAnchor constraintEqualToAnchor:heroCard.bottomAnchor constant:-16],
+        [subtitleLabel.bottomAnchor constraintEqualToAnchor:heroCard.bottomAnchor constant:-12],
 
         // chevronView：12x12，右侧 16pt，垂直居中
         [chevronView.trailingAnchor constraintEqualToAnchor:heroCard.trailingAnchor constant:-16],
@@ -1988,11 +1997,11 @@
     BOOL isSectionHeader = (indexPath.row == 0 && self.prefSections && !self.filteredItems);
     if (isSectionHeader) {
         // section header：恢复默认 tint（不加背景），让图标保持系统默认外观
-        iconView.backgroundColor = [UIColor clearColor];
-        iconView.layer.cornerRadius = 0;
-        iconView.layer.masksToBounds = NO;
-        // section header 图标用主题强调色（accentColor），与启动按钮/菜单选中态统一
-        iconView.tintColor = accentColor();
+        iconView.backgroundColor = [[self colorForPreferenceSection:indexPath.section] colorWithAlphaComponent:0.18];
+        iconView.layer.cornerRadius = 10;
+        iconView.layer.cornerCurve = kCACornerCurveContinuous;
+        iconView.layer.masksToBounds = YES;
+        iconView.tintColor = [self colorForPreferenceSection:indexPath.section];
         return;
     }
 

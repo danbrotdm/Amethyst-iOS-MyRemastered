@@ -28,8 +28,8 @@ int main(void) {
             PLAirRefinedGeometry g = PLAirRefinedLayout(w,h,0,21,59,59,PLAirNotchLeft);
             if (g.active) {
                 assert(g.centerWidth > 0 && g.height >= 5 * 44 + 16);
-                assert(g.centerX + g.centerWidth <= w - 59);
-                if (g.showPanel) assert(g.panelX + g.panelWidth <= w - 59);
+                assert(g.centerX + g.centerWidth <= w - 12);
+                if (g.showPanel) assert(g.panelX + g.panelWidth <= w - 12);
             }
         }
     }

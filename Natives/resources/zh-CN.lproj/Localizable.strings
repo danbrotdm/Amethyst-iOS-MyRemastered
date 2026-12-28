@@ -2238,3 +2238,23 @@
 "ai.session_list.title" = "会话列表";  // ★ [AUDIT-DECIDE]
 "ai.system_prompt.title" = "系统提示词";  // ★ [AUDIT-DECIDE]
 "preference.profile.title.lwjgl_version" = "LWJGL 版本";  // ★ [AUDIT-DECIDE]
+
+// Drift V12 presentation
+"drift.play" = "启动";
+"drift.home.tools" = "启动器工具";
+"drift.home.selected" = "已选实例";
+"drift.home.recent" = "最近实例";
+"drift.home.widgets" = "主页组件";
+"drift.home.customize" = "自定义主页";
+"drift.home.news" = "Minecraft 新闻";
+"drift.home.announcements" = "公告";
+"drift.home.empty" = "没有其他已安装实例";
+"drift.manage" = "管理全部";
+"drift.downloads" = "下载";
+"drift.account.settings" = "账户设置";
+"drift.new_instance" = "新建实例";
+"drift.ai.new_chat" = "新建会话";
+
+"drift.use_current" = "设为当前";
+"drift.save_play_prompt" = "保存此实例的更改并启动？";
+"drift.save_play" = "保存并启动";

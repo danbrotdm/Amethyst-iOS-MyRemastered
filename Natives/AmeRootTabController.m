@@ -312,18 +312,39 @@ static UIView *PLAirInstallGlassBacking(UIView *container) {
     [self.panelContainer addSubview:self.launchPanel.view];
     [self.launchPanel didMoveToParentViewController:self];
 
-    NSArray<NSString *> *icons = @[@"house", @"arrow.down.circle", @"sparkles", @"puzzlepiece", @"gearshape"];
+    NSArray<NSString *> *icons = @[@"house", @"arrow.down.to.line", @"sparkles", @"square.stack.3d.up", @"gearshape"];
     NSMutableArray<UIButton *> *buttons = [NSMutableArray arrayWithCapacity:icons.count];
     for (NSUInteger i = 0; i < icons.count; i++) {
         UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
         button.tag = i;
         UIImageSymbolConfiguration *symbol = [UIImageSymbolConfiguration configurationWithPointSize:18 weight:UIImageSymbolWeightRegular scale:UIImageSymbolScaleSmall];
-        button.imageView.contentMode = UIViewContentModeScaleAspectFit;
-        button.contentEdgeInsets = UIEdgeInsetsMake(10, 10, 10, 10);
-        [button setImage:[UIImage systemImageNamed:icons[i] withConfiguration:symbol] forState:UIControlStateNormal];
         UINavigationController *nav = (UINavigationController *)self.tabs.viewControllers[i];
         button.accessibilityLabel = nav.viewControllers.firstObject.tabBarItem.accessibilityLabel ?: nav.tabBarItem.title;
-        button.layer.cornerRadius = 14;
+        UIImageView *glyph = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:icons[i] withConfiguration:symbol]];
+        glyph.contentMode = UIViewContentModeScaleAspectFit;
+        UILabel *caption = [[UILabel alloc] init];
+        caption.text = button.accessibilityLabel;
+        caption.textAlignment = NSTextAlignmentCenter;
+        caption.font = [UIFont systemFontOfSize:10 weight:UIFontWeightSemibold];
+        caption.adjustsFontSizeToFitWidth = YES;
+        caption.minimumScaleFactor = 0.72;
+        caption.tag = 12012;
+        UIStackView *content = [[UIStackView alloc] initWithArrangedSubviews:@[glyph, caption]];
+        content.axis = UILayoutConstraintAxisVertical;
+        content.alignment = UIStackViewAlignmentCenter;
+        content.spacing = 3;
+        content.userInteractionEnabled = NO;
+        content.translatesAutoresizingMaskIntoConstraints = NO;
+        [button addSubview:content];
+        [NSLayoutConstraint activateConstraints:@[
+            [content.centerXAnchor constraintEqualToAnchor:button.centerXAnchor],
+            [content.centerYAnchor constraintEqualToAnchor:button.centerYAnchor],
+            [content.widthAnchor constraintEqualToAnchor:button.widthAnchor constant:-4],
+            [caption.widthAnchor constraintEqualToAnchor:content.widthAnchor],
+            [glyph.widthAnchor constraintEqualToConstant:20],
+            [glyph.heightAnchor constraintEqualToConstant:20]
+        ]];
+        button.layer.cornerRadius = 18;
         button.clipsToBounds = YES;
         button.layer.cornerCurve = kCACornerCurveContinuous;
         [button addTarget:self action:@selector(railTapped:) forControlEvents:UIControlEventTouchUpInside];
@@ -375,6 +396,8 @@ static UIView *PLAirInstallGlassBacking(UIView *container) {
         button.selected = NO; // The rail draws selection with its own tint and background.
         button.tintColor = selected ? accent : [UIColor secondaryLabelColor];
         button.backgroundColor = selected ? [accent colorWithAlphaComponent:0.18] : [UIColor clearColor];
+        UILabel *caption = (UILabel *)[button viewWithTag:12012];
+        caption.textColor = selected ? [UIColor labelColor] : [UIColor secondaryLabelColor];
         button.accessibilityTraits = UIAccessibilityTraitButton | (selected ? UIAccessibilityTraitSelected : 0);
     }
 }
@@ -408,17 +431,16 @@ static UIView *PLAirInstallGlassBacking(UIView *container) {
     UIEdgeInsets sa = self.view.safeAreaInsets;
     CGFloat w = CGRectGetWidth(b), h = CGRectGetHeight(b);
     PLAirNotchSide notch = [self physicalNotchSideForWidth:w];
-    PLAirRefinedGeometry g = PLAirRefinedLayoutForTab(w, h, sa.top, sa.bottom, sa.left, sa.right, notch, index == 0);
+    PLAirRefinedGeometry g = PLAirRefinedLayoutForTab(w, h, sa.top, sa.bottom, sa.left, sa.right, notch, 0); // Drift Home has one integrated launch area.
     // Do not display three panels over a temporarily unresolved scene orientation.
     BOOL active = g.active && self.view.window && UIInterfaceOrientationIsLandscape(self.view.window.windowScene.interfaceOrientation);
     BOOL changed = active != self.tabs.refinedLayoutActive;
-    BOOL compactBar = !active && w > 0 && w - sa.left - sa.right < 500;
     for (UINavigationController *nav in self.tabs.viewControllers) {
         if (![nav isKindOfClass:UINavigationController.class]) continue;
         UITabBarItem *item = nav.viewControllers.firstObject.tabBarItem;
         NSString *label = item.accessibilityLabel;
         if (!label.length) continue;
-        NSString *title = compactBar ? @"" : label;
+        NSString *title = label; // native tab bar owns compact text layout
         if (![item.title isEqualToString:title]) item.title = title;
     }
     if (!active) {
@@ -448,13 +470,15 @@ static UIView *PLAirInstallGlassBacking(UIView *container) {
     self.panelContainer.hidden = !g.showPanel;
     if (changed) {
         self.rail.hidden = NO;
-        self.centerBacking.hidden = NO;
+        self.centerBacking.hidden = index == 0;
         [self.tabs setRefinedLayoutActive:YES];
     }
+    self.centerBacking.hidden = index == 0;
     self.tabs.refinedLaunchPanelVisible = g.showPanel;
-    CGFloat slot = (g.height - 16) / MAX(1, self.railButtons.count);
+    CGFloat slot = (g.height - 12) / MAX(1, self.railButtons.count);
+    CGFloat buttonHeight = MAX(44, MIN(60, slot - 2));
     for (NSUInteger i = 0; i < self.railButtons.count; i++) {
-        self.railButtons[i].frame = CGRectMake((g.railWidth - 44) / 2, 8 + i * slot + (slot - 44) / 2, 44, 44);
+        self.railButtons[i].frame = CGRectMake(4, 6 + i * slot + (slot - buttonHeight) / 2, g.railWidth - 8, buttonHeight);
     }
     [self refreshRailSelection];
 }

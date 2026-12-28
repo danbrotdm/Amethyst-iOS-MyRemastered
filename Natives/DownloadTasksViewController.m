@@ -14,7 +14,7 @@
 static NSString * const kTaskCellReuseIdentifier = @"DownloadTaskCell";
 static NSString * const kEmptyStateReuseIdentifier = @"DownloadTaskEmptyCell";
 
-static const CGFloat kCardCornerRadius = 16.0;
+static const CGFloat kCardCornerRadius = 22.0;
 static const CGFloat kCardSpacing = 12.0;
 static const CGFloat kSectionInset = 16.0;
 
@@ -153,7 +153,7 @@ static const CGFloat kSectionInset = 16.0;
     self.primaryActionButton.translatesAutoresizingMaskIntoConstraints = NO;
     self.primaryActionButton.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
     self.primaryActionButton.contentEdgeInsets = UIEdgeInsetsMake(4, 10, 4, 10);
-    self.primaryActionButton.layer.cornerRadius = 8.0;
+    self.primaryActionButton.layer.cornerRadius = 18.0;
     self.primaryActionButton.layer.cornerCurve = kCACornerCurveContinuous;   // ★ [CORNER-FIX] 连续圆角(与系统卡片一致)
     self.primaryActionButton.layer.masksToBounds = YES;
     [self.primaryActionButton addTarget:self action:@selector(primaryActionTapped) forControlEvents:UIControlEventTouchUpInside];
@@ -164,7 +164,7 @@ static const CGFloat kSectionInset = 16.0;
     self.secondaryActionButton.translatesAutoresizingMaskIntoConstraints = NO;
     self.secondaryActionButton.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
     self.secondaryActionButton.contentEdgeInsets = UIEdgeInsetsMake(4, 10, 4, 10);
-    self.secondaryActionButton.layer.cornerRadius = 8.0;
+    self.secondaryActionButton.layer.cornerRadius = 18.0;
     self.secondaryActionButton.layer.cornerCurve = kCACornerCurveContinuous;   // ★ [CORNER-FIX] 连续圆角(与系统卡片一致)
     self.secondaryActionButton.layer.masksToBounds = YES;
     [self.secondaryActionButton addTarget:self action:@selector(secondaryActionTapped) forControlEvents:UIControlEventTouchUpInside];

@@ -33,8 +33,9 @@ static inline int PLAirInlineVersionSearch(double width, double height, int vers
 }
 
 static inline double PLAirCatalogSidebarWidth(double safeWidth, double safeHeight, int isVersionTab) {
-    if (isVersionTab || safeWidth < 560 || safeHeight < 420) return 0;
-    return PLAirClamp(safeWidth * 0.3, 160, 280);
+    /* Drift keeps categories and compact filters above the vertical results. */
+    (void)safeWidth; (void)safeHeight; (void)isVersionTab;
+    return 0;
 }
 /* Air measurements are logical points. Keep controls inside the visible playfield. */
 enum { PLAirControlEdge = 6, PLAirMenuGutter = 12, PLAirMenuGap = 8 };
@@ -56,8 +57,13 @@ static inline PLAirNotchSide PLAirNotchSideFromFixedSpace(double topX, double bo
 }
 static inline PLAirHorizontalInsets PLAirRefinedInsets(double left, double right, PLAirNotchSide side) {
     PLAirHorizontalInsets insets = { left > 0 ? left : 0, right > 0 ? right : 0 };
-    /* Keep UIKit's safe margins on both sides across every tab. */
-    (void)side;
+    /* UIKit can mirror the island inset. Relax only a known symmetric
+       mirror; retain distinct or uncertain safe areas unchanged. */
+    if (insets.left >= 40 && insets.right >= 40 &&
+        insets.left - insets.right <= 1 && insets.right - insets.left <= 1) {
+        if (side == PLAirNotchLeft) insets.right = 12;
+        if (side == PLAirNotchRight) insets.left = 12;
+    }
     return insets;
 }
 static inline PLAirRefinedGeometry PLAirRefinedLayoutForTab(double width, double height,
@@ -66,18 +72,18 @@ static inline PLAirRefinedGeometry PLAirRefinedLayoutForTab(double width, double
     PLAirHorizontalInsets sa = PLAirRefinedInsets(left, right, side);
     /* The rail already sits inside the safe area. Keep compact landscape
        gutters separate from the in-game control padding. */
-    const double edge = 3, gap = 5;
+    const double edge = 8, gap = 14, verticalEdge = 10;
     const double usableW = width - sa.left - sa.right - 2 * edge;
-    const double usableH = height - top - bottom - 2 * edge;
+    const double usableH = height - top - bottom - 2 * verticalEdge;
     /* A short or narrow landscape window still gets the navigation rail.
        Only Home needs the separate launch panel, and only when all controls fit. */
     if (width <= height || usableW < 446 || usableH < 246) return g;
     g.active = 1;
     g.left = sa.left + edge;
-    g.top = top + edge;
+    g.top = top + verticalEdge;
     g.height = usableH;
-    g.railWidth = 48;
-    g.showPanel = wantsPanel && usableW >= 656 && usableH >= 361;
+    g.railWidth = 64;
+    g.showPanel = wantsPanel && usableW >= 704 && usableH >= 361;
     g.panelWidth = g.showPanel ? PLAirClamp(usableW * 0.23, 164, 190) : 0;
     g.centerX = g.left + g.railWidth + gap;
     g.centerWidth = usableW - g.railWidth - gap - (g.showPanel ? g.panelWidth + gap : 0);

@@ -17,7 +17,7 @@ int main(void) {
     assert(PLAirCatalogSidebarWidth(852, 300, 0) == 0); /* short landscape */
     assert(PLAirCatalogSidebarWidth(393, 700, 0) == 0); /* portrait */
     assert(PLAirCatalogSidebarWidth(600, 342, 0) == 0);
-    assert(PLAirCatalogSidebarWidth(600, 420, 0) == 180);
+    assert(PLAirCatalogSidebarWidth(600, 420, 0) == 0);
     assert(PLAirHomeColumns(320, 15, 10, 190, 4) == 1);
     assert(PLAirHomeColumns(402, 15, 10, 190, 4) == 1);
     assert(PLAirHomeColumns(420, 15, 10, 190, 4) == 2);
@@ -26,7 +26,7 @@ int main(void) {
         assert(columns >= 1 && columns <= 4);
         assert((width - 30 - (columns - 1) * 10) / (double)columns >= 190);
     }
-    assert(PLAirCatalogSidebarWidth(1024, 600, 0) == 280);
+    assert(PLAirCatalogSidebarWidth(1024, 600, 0) == 0);
     assert(PLAirCatalogSidebarWidth(1024, 600, 1) == 0); /* official versions */
     return 0;
 }

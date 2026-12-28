@@ -2292,3 +2292,23 @@
 "Not enough available memory to safely start Java. Close other apps or restart Air and try again." = "Not enough available memory to safely start Java. Close other apps or restart Air and try again.";
 "Insufficient contiguous virtual memory. Lower the RAM allocation and try again. Extended virtual addressing and increased memory limit are separate entitlements." = "Insufficient contiguous virtual memory. Lower the RAM allocation and try again. Extended virtual addressing and increased memory limit are separate entitlements.";
 "Available virtual memory is limited. RAM reduced from %d MB to %d MB for this launch." = "Available virtual memory is limited. RAM reduced from %d MB to %d MB for this launch.";
+
+// Drift V12 presentation
+"drift.play" = "Play";
+"drift.home.tools" = "Launcher tools";
+"drift.home.selected" = "SELECTED INSTANCE";
+"drift.home.recent" = "Recent instances";
+"drift.home.widgets" = "Home widgets";
+"drift.home.customize" = "Home customization";
+"drift.home.news" = "Minecraft news";
+"drift.home.announcements" = "Announcements";
+"drift.home.empty" = "No other instances installed";
+"drift.manage" = "Manage all";
+"drift.downloads" = "Downloads";
+"drift.account.settings" = "Account settings";
+"drift.new_instance" = "New instance";
+"drift.ai.new_chat" = "New chat";
+
+"drift.use_current" = "Set as current";
+"drift.save_play_prompt" = "Save this instance's changes and launch it?";
+"drift.save_play" = "Save & Play";

@@ -1408,6 +1408,22 @@ static NSString *festivalGreeting(void) {
 - (void)homeEditRebuildAllConfigsFromVisibleOrder;
 - (void)homeEditPersistLayout;
 
+// Drift is a presentation of the existing home controller and launch service.
+@property(nonatomic,strong) UIView *driftSurface;
+@property(nonatomic,strong) UIImageView *driftBackdrop;
+@property(nonatomic,strong) CAGradientLayer *driftGradient;
+@property(nonatomic,strong) UIButton *driftProfileButton, *driftPlayButton, *driftAvatarButton, *driftMenuButton;
+@property(nonatomic,strong) UILabel *driftBrandLabel, *driftJITLabel, *driftHeroCaption, *driftHeroTitle, *driftHeroSubtitle, *driftRecentsTitle;
+@property(nonatomic,strong) UIStackView *driftColumns, *driftLaunchStack, *driftRecents, *driftRecentsCard;
+@property(nonatomic,strong) UIView *driftSpacer;
+@property(nonatomic,strong) NSLayoutConstraint *driftSpacerHeight;
+@property(nonatomic,copy) NSArray<NSString *> *driftRecentProfiles;
+- (void)setupDriftHome;
+- (void)driftUpdateLayout;
+- (void)driftApplyAppearance;
+- (void)driftUpdateVisibility;
+- (void)driftRefreshProfiles;
+
 @end
 
 @implementation LauncherNewsViewController
@@ -1441,22 +1457,14 @@ static NSString *festivalGreeting(void) {
     self.view.backgroundColor = [UIColor clearColor];
     self.navigationController.navigationBarHidden = YES;
     
-    // 加载磁贴配置
-    self.allTileConfigs = [[HomeTileConfig loadSavedConfigs] mutableCopy];
-    // ★ [HOME6] 按 ameHomeCardLayout(顺序 + 尺寸)重排;未存过则写回默认(等价 home6.html 默认布局)。
-    self.allTileConfigs = [[self configsByApplyingStoredBentoLayout:self.allTileConfigs] mutableCopy];
-    [self rebuildDisplaySections];
-    
-    [self setupHeader];
-    [self setupCollectionView];
+    // Drift is the sole visible Home. Legacy widget preferences are left intact.
+    [self setupDriftHome];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(refinedLayoutChanged:)
         name:PLAirRefinedLayoutDidChangeNotification object:nil];
     [self applyHomeSafeAreaInsets];   // ★ [HOME6] 首次按实时安全区铺一次(竖/横通用)
     [self updateSkinDisplay];
     [self checkMinecraftVersions];
     [self checkForUpdate];
-    [self loadLatestNewsForTile];
-    [self loadAnnouncementsForTile];
 
     // 适配自定义启动器背景：将当前视图控制器透明化，让全局背景（图片/视频）能够透出显示。
     // 本控制器为 UIViewController 子类，其 collectionView 为手动创建，
@@ -1480,10 +1488,6 @@ static NSString *festivalGreeting(void) {
                                                object:nil];
 
     // ★ [HOMEWIRE] 自定义面板保存 ⇒ 主页立即重排(面板已把顺序/尺寸写入 ameHomeCardLayout)
-    [[NSNotificationCenter defaultCenter] addObserver:self
-                                             selector:@selector(handleHomeCardLayoutChanged:)
-                                                 name:AmeHomeCardLayoutChangedNotification
-                                               object:nil];
 
     // ★ [NORIGHT] 右栏状态广播 ⇒ 欢迎卡版本号 / 顶栏 JIT pill / 底部启动胶囊文案保持一致
     [[NSNotificationCenter defaultCenter] addObserver:self
@@ -1505,6 +1509,8 @@ static NSString *festivalGreeting(void) {
     // ★ [NORIGHT] 右栏 viewDidLoad 可能早于本页注册监听 ⇒ 这里主动索取一次,保证首屏就有值。
     [[NSNotificationCenter defaultCenter] postNotificationName:AmeRightPanelRequestStateNotification object:nil];
     [self norightRefreshCapsuleAppearance];
+    [self driftRefreshProfiles];
+    [self driftApplyAppearance];
 }
 
 /// 右栏广播的状态 → 欢迎卡版本号 / 顶栏 JIT pill / 底部启动胶囊。
@@ -1523,6 +1529,7 @@ static NSString *festivalGreeting(void) {
                              [jit isEqualToString:localize(@"i18n_str_422", nil)] ? @"○" : @"…";
             self.norightJITPill.text = [NSString stringWithFormat:@"  %@ JIT  ", mark];
             self.norightJITPill.accessibilityLabel = jit;
+            self.driftJITLabel.text = jit;
         }
         UIColor *jitColor = info[@"jitColor"];
         if ([jitColor isKindOfClass:[UIColor class]]) {
@@ -1532,11 +1539,14 @@ static NSString *festivalGreeting(void) {
         NSString *launchTitle = info[@"launchTitle"];
         if ([launchTitle isKindOfClass:[NSString class]] && launchTitle.length > 0) {
             [self.norightLaunchCapsule setTitle:launchTitle forState:UIControlStateNormal];
+            [self.driftPlayButton setTitle:([launchTitle isEqualToString:localize(@"i18n_str_412",nil)] ? localize(@"drift.play",@"Play") : launchTitle) forState:UIControlStateNormal];
         }
         NSNumber *launchEnabled = info[@"launchEnabled"];
         if ([launchEnabled isKindOfClass:[NSNumber class]]) {
             // 与右栏按钮**完全同口径**(同一份 enabled 值)⇒ 可用性判断不变
             self.norightLaunchCapsule.enabled = launchEnabled.boolValue;
+            self.driftPlayButton.enabled = launchEnabled.boolValue;
+            self.driftPlayButton.alpha = launchEnabled.boolValue ? 1 : 0.6;
             self.norightLaunchCapsule.alpha = launchEnabled.boolValue ? 1.0 : 0.6;
         }
         // ★ [TOPBAR2] 下载中心:角标(进行中任务数) + 百分比/状态，全部来自右栏原按钮的计算结果
@@ -1567,6 +1577,7 @@ static NSString *festivalGreeting(void) {
     self.norightLaunchCapsule.backgroundColor = [accent colorWithAlphaComponent:0.15];
     self.norightLaunchCapsule.layer.borderColor = accent.CGColor;
     self.norightLaunchCapsule.tintColor = accent;
+    [self driftApplyAppearance];
 }
 
 /// 点击底部启动胶囊 —— 只转发,不在本页复制任何启动逻辑。
@@ -1913,11 +1924,12 @@ static NSString *festivalGreeting(void) {
 
 - (void)updateHomeHeaderFit {
     if (!self.headerRows) return;
+    [self driftUpdateVisibility];
     BOOL refined = [self hasRefinedLaunchPanel];
     self.lastRefinedLayout = refined;
     self.norightJITPill.hidden = refined || self.homeEditing;
     self.headerActionRow.hidden = refined || self.homeEditing;
-    self.norightLaunchCapsule.hidden = refined || self.homeEditing;
+    self.norightLaunchCapsule.hidden = refined || self.homeEditing || self.driftSurface != nil;
     CGFloat bottomRoom = (refined || self.homeEditing) ? 0 : kNoRightCapsuleHeight + 10.0;
     if (self.airGridBottom.constant != -bottomRoom) self.airGridBottom.constant = -bottomRoom;
     self.headerTitleLabel.font = [UIFont systemFontOfSize:(refined ? 21 : kHome6HeaderTitleSize) weight:UIFontWeightBold];
@@ -1929,9 +1941,8 @@ static NSString *festivalGreeting(void) {
     NSString *version = localize(@"i18n_str_38", nil);
     NSString *downloads = localize(@"i18n_str_136", nil);
     NSString *progress = self.topbarDownloadActive ? (self.topbarDownloadProgressText ?: @"") : @"";
-    NSString *downloadTitle = progress.length ? [downloads stringByAppendingFormat:@" %@", progress] : downloads;
-    NSArray<UIButton *> *buttons = @[self.topbarExecuteJarPill, self.topbarVersionPickerPill, self.topbarDownloadCenterPill];
-    NSArray<NSString *> *titles = @[jar, version, downloadTitle];
+    NSArray<UIButton *> *buttons = @[self.topbarExecuteJarPill, self.topbarVersionPickerPill];
+    NSArray<NSString *> *titles = @[jar, version];
     CGFloat required = MAX(64.0, self.headerTitleLabel.intrinsicContentSize.width) +
                        self.norightJITPill.intrinsicContentSize.width +
                        [self fitWidthForHomeButton:self.customizeButton title:custom] + 5 * kTopBar2PillGap;
@@ -1951,9 +1962,9 @@ static NSString *festivalGreeting(void) {
     NSString *customTitle = (refined || twoRows) ? @"" : custom;
     if (![self.customizeButton.currentTitle isEqualToString:customTitle])
         [self.customizeButton setTitle:customTitle forState:UIControlStateNormal];
-    CGFloat actionWidth = (width - 2 * kTopBar2PillGap) / 3.0;
-    NSArray *symbols = @[@"doc.badge.arrow.up", @"square.stack.3d.up.fill", @"arrow.down.circle"];
-    NSArray *compactTitles = @[@"JAR", version, downloads];
+    CGFloat actionWidth = (width - kTopBar2PillGap) / 2.0;
+    NSArray *symbols = @[@"doc.badge.arrow.up", @"square.stack.3d.up.fill"];
+    NSArray *compactTitles = @[@"JAR", version];
     BOOL iconsOnly = NO;
     for (NSString *caption in compactTitles) {
         if ([caption sizeWithAttributes:@{NSFontAttributeName:buttons.firstObject.titleLabel.font}].width > actionWidth - 42)
@@ -1984,6 +1995,7 @@ static NSString *festivalGreeting(void) {
     self.topbarVersionPickerPill.accessibilityLabel = version;
     self.topbarDownloadCenterPill.accessibilityLabel = downloads;
     self.topbarDownloadCenterPill.accessibilityValue = progress;
+    self.topbarDownloadCenterPill.hidden = YES;
     self.lastHeaderSafeWidth = safeWidth;
     if (self.norightCapsuleWidth) {
         CGFloat launchWidth = PLAirHomeLaunchWidth(safeWidth);
@@ -1995,7 +2007,7 @@ static NSString *festivalGreeting(void) {
     if (!self.topbarDownloadCenterPill) return;
     NSString *badge = self.topbarDownloadBadgeText ?: @"";
     self.topbarDownloadBadgeLabel.text = badge;
-    self.topbarDownloadBadgeLabel.hidden = self.homeEditing || (badge.length == 0);
+    self.topbarDownloadBadgeLabel.hidden = YES;
     [self updateHomeHeaderFit];
 }
 
@@ -2903,6 +2915,14 @@ static NSString *festivalGreeting(void) {
 }
 
 - (void)reloadProfileSection {
+    UIImage *avatar = self.currentAvatar;
+    if (avatar && avatar.size.width > 0 && avatar.size.height > 0) {
+        UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(36,36)];
+        avatar = [renderer imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
+            [avatar drawInRect:CGRectMake(0,0,36,36)];
+        }];
+    }
+    [self.driftAvatarButton setImage:(avatar ?: [UIImage systemImageNamed:@"person.crop.circle"]) forState:UIControlStateNormal];
     // 找到 Profile 类型的 section 并刷新
     for (NSInteger s = 0; s < self.displaySections.count; s++) {
         for (HomeTileConfig *tile in self.displaySections[s]) {
@@ -3261,6 +3281,7 @@ static NSString *festivalGreeting(void) {
 /// ★ [HOME6] 激活 / 停用两套头部约束集(横屏激活横屏那套、竖屏激活竖屏那套,先停另一套)。
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
+    [self driftUpdateLayout];
     CGFloat safeWidth = CGRectGetWidth(self.view.bounds) - self.view.safeAreaInsets.left - self.view.safeAreaInsets.right;
     if (self.lastRefinedLayout != [self hasRefinedLaunchPanel]) {
         [self applyHomeSafeAreaInsets];
@@ -3325,6 +3346,325 @@ static NSString *festivalGreeting(void) {
     }
 }
 
+#pragma mark - Drift native home
+// All controls are projections of PLProfiles and the existing launch panel, not
+// of the sample data inside the HTML design reference.
+- (UILabel *)driftLabel:(NSString *)text size:(CGFloat)size weight:(UIFontWeight)weight {
+    UILabel *label = [[UILabel alloc] init];
+    label.text = text;
+    label.font = [UIFont systemFontOfSize:size weight:weight];
+    label.numberOfLines = 0;
+    label.textColor = UIColor.whiteColor;
+    return label;
+}
+
+- (UIButton *)driftIconButton:(NSString *)symbol label:(NSString *)label action:(SEL)action {
+    UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+    [button setImage:[UIImage systemImageNamed:symbol] forState:UIControlStateNormal];
+    button.accessibilityLabel = label;
+    button.tintColor = UIColor.whiteColor;
+    if (action) [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+    [NSLayoutConstraint activateConstraints:@[
+        [button.widthAnchor constraintEqualToConstant:44],
+        [button.heightAnchor constraintEqualToConstant:44]
+    ]];
+    AmeApplyGlassChipStyle(button, 22, NO);
+    return button;
+}
+
+- (void)setupDriftHome {
+    self.driftSurface = [[UIView alloc] init];
+    self.driftSurface.translatesAutoresizingMaskIntoConstraints = NO;
+    self.driftSurface.clipsToBounds = YES;
+    [self.view addSubview:self.driftSurface];
+    [NSLayoutConstraint activateConstraints:@[
+        [self.driftSurface.topAnchor constraintEqualToAnchor:self.view.topAnchor],
+        [self.driftSurface.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
+        [self.driftSurface.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [self.driftSurface.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor]
+    ]];
+    NSString *path = [NSBundle.mainBundle pathForResource:@"DriftLandscape" ofType:@"jpg"];
+    self.driftBackdrop = [[UIImageView alloc] initWithImage:(path ? [UIImage imageWithContentsOfFile:path] : nil)];
+    self.driftBackdrop.translatesAutoresizingMaskIntoConstraints = NO;
+    self.driftBackdrop.contentMode = UIViewContentModeScaleAspectFill;
+    self.driftBackdrop.clipsToBounds = YES;
+    [self.driftSurface addSubview:self.driftBackdrop];
+    [NSLayoutConstraint activateConstraints:@[
+        [self.driftBackdrop.topAnchor constraintEqualToAnchor:self.driftSurface.topAnchor],
+        [self.driftBackdrop.bottomAnchor constraintEqualToAnchor:self.driftSurface.bottomAnchor],
+        [self.driftBackdrop.leadingAnchor constraintEqualToAnchor:self.driftSurface.leadingAnchor],
+        [self.driftBackdrop.trailingAnchor constraintEqualToAnchor:self.driftSurface.trailingAnchor]
+    ]];
+    self.driftGradient = [CAGradientLayer layer];
+    [self.driftBackdrop.layer addSublayer:self.driftGradient];
+
+    UIScrollView *scroll = [[UIScrollView alloc] init];
+    scroll.translatesAutoresizingMaskIntoConstraints = NO;
+    scroll.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+    scroll.alwaysBounceVertical = YES;
+    scroll.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
+    [self.driftSurface addSubview:scroll];
+    UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [scroll.topAnchor constraintEqualToAnchor:safe.topAnchor constant:10],
+        [scroll.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-8],
+        [scroll.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:12],
+        [scroll.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-12]
+    ]];
+
+    UILabel *brand = [self driftLabel:@"air" size:28 weight:UIFontWeightBold];
+    self.driftBrandLabel = brand;
+    UIView *space = [[UIView alloc] init];
+    [space setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+    self.driftMenuButton = [self driftIconButton:@"ellipsis" label:localize(@"drift.home.tools", @"Launcher tools") action:NULL];
+    self.driftAvatarButton = [self driftIconButton:@"person.crop.circle" label:localize(@"login.title", @"Accounts") action:@selector(driftAccountTapped)];
+    self.driftAvatarButton.imageView.contentMode = UIViewContentModeScaleAspectFit;
+    self.driftAvatarButton.contentEdgeInsets = UIEdgeInsetsMake(4,4,4,4);
+    self.driftAvatarButton.imageView.layer.cornerRadius = 18;
+    self.driftAvatarButton.imageView.clipsToBounds = YES;
+    UIStackView *header = [[UIStackView alloc] initWithArrangedSubviews:@[brand, space, self.driftMenuButton, self.driftAvatarButton]];
+    header.axis = UILayoutConstraintAxisHorizontal;
+    header.alignment = UIStackViewAlignmentCenter;
+    header.spacing = 8;
+
+    __weak typeof(self) weakSelf = self;
+    UIAction *jar = [UIAction actionWithTitle:localize(@"i18n_str_414", @"Execute JAR") image:[UIImage systemImageNamed:@"doc.badge.arrow.up"] identifier:nil handler:^(__kindof UIAction *action) {
+        [LauncherRightPanelViewController norightPostAction:@"executeJar"];
+    }];
+    UIAction *customize = [UIAction actionWithTitle:localize(@"drift.home.customize", @"Home customization") image:[UIImage systemImageNamed:@"slider.horizontal.3"] identifier:nil handler:^(__kindof UIAction *action) {
+        [weakSelf handleShortcutAction:kShortcutActionBackground];
+    }];
+    UIAction *multi = [UIAction actionWithTitle:localize(@"game.menu.multiplayer", @"Multiplayer") image:[UIImage systemImageNamed:@"network"] identifier:nil handler:^(__kindof UIAction *action) {
+        [weakSelf handleShortcutAction:kShortcutActionMultiplayer];
+    }];
+    UIAction *news = [UIAction actionWithTitle:localize(@"drift.home.news", @"Minecraft news") image:[UIImage systemImageNamed:@"newspaper"] identifier:nil handler:^(__kindof UIAction *action) {
+        UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:[[MinecraftNewsViewController alloc] init]];
+        nav.modalPresentationStyle = UIModalPresentationPageSheet;
+        [weakSelf presentViewController:nav animated:YES completion:nil];
+    }];
+    UIAction *announcements = [UIAction actionWithTitle:localize(@"drift.home.announcements", @"Announcements") image:[UIImage systemImageNamed:@"megaphone"] identifier:nil handler:^(__kindof UIAction *action) {
+        UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:[[AnnouncementListViewController alloc] init]];
+        nav.modalPresentationStyle = UIModalPresentationPageSheet;
+        [weakSelf presentViewController:nav animated:YES completion:nil];
+    }];
+    self.driftMenuButton.menu = [UIMenu menuWithChildren:@[jar, customize, news, announcements, multi]];
+    self.driftMenuButton.showsMenuAsPrimaryAction = YES;
+
+    self.driftHeroCaption = [self driftLabel:localize(@"drift.home.selected", @"SELECTED INSTANCE") size:11 weight:UIFontWeightBold];
+    self.driftHeroTitle = [self driftLabel:@"Minecraft" size:36 weight:UIFontWeightBold];
+    self.driftHeroSubtitle = [self driftLabel:@"Java Edition" size:18 weight:UIFontWeightRegular];
+    UIStackView *titleStack = [[UIStackView alloc] initWithArrangedSubviews:@[self.driftHeroCaption, self.driftHeroTitle, self.driftHeroSubtitle]];
+    titleStack.axis = UILayoutConstraintAxisVertical;
+    titleStack.spacing = 4;
+    self.driftProfileButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    self.driftProfileButton.tintColor = UIColor.whiteColor;
+    self.driftProfileButton.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
+    self.driftProfileButton.titleLabel.numberOfLines = 2;
+    self.driftProfileButton.titleLabel.lineBreakMode = NSLineBreakByWordWrapping;
+    self.driftProfileButton.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeading;
+    self.driftProfileButton.contentEdgeInsets = UIEdgeInsetsMake(8, 14, 8, 14);
+    [self.driftProfileButton setImage:[UIImage systemImageNamed:@"cube.fill"] forState:UIControlStateNormal];
+    [self.driftProfileButton addTarget:self action:@selector(driftProfileTapped) forControlEvents:UIControlEventTouchUpInside];
+    [self.driftProfileButton.heightAnchor constraintGreaterThanOrEqualToConstant:60].active = YES;
+    AmeApplyGlassChipStyle(self.driftProfileButton, 22, NO);
+    self.driftPlayButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    self.driftPlayButton.titleLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightBold];
+    self.driftPlayButton.titleLabel.numberOfLines = 2;
+    self.driftPlayButton.titleLabel.adjustsFontSizeToFitWidth = YES;
+    self.driftPlayButton.titleLabel.minimumScaleFactor = 0.85;
+    [self.driftPlayButton setImage:[UIImage systemImageNamed:@"play.fill"] forState:UIControlStateNormal];
+    [self.driftPlayButton setTitle:localize(@"drift.play", @"Play") forState:UIControlStateNormal];
+    [self.driftPlayButton addTarget:self action:@selector(norightLaunchTapped) forControlEvents:UIControlEventTouchUpInside];
+    self.driftPlayButton.contentEdgeInsets = UIEdgeInsetsMake(8,14,8,14);
+    [self.driftPlayButton.heightAnchor constraintGreaterThanOrEqualToConstant:52].active = YES;
+    self.driftPlayButton.layer.cornerRadius = 26;
+    self.driftPlayButton.layer.cornerCurve = kCACornerCurveContinuous;
+
+    self.driftJITLabel = [self driftLabel:localize(@"i18n_str_413", @"JIT: Detecting…") size:12 weight:UIFontWeightSemibold];
+    self.driftLaunchStack = [[UIStackView alloc] initWithArrangedSubviews:@[titleStack, self.driftProfileButton, self.driftPlayButton, self.driftJITLabel]];
+    self.driftLaunchStack.axis = UILayoutConstraintAxisVertical;
+    self.driftLaunchStack.alignment = UIStackViewAlignmentFill;
+    self.driftLaunchStack.spacing = 12;
+
+    self.driftRecentsTitle = [self driftLabel:localize(@"tab.instances", @"Instances") size:16 weight:UIFontWeightBold];
+    UIButton *manage = [UIButton buttonWithType:UIButtonTypeSystem];
+    [manage setTitle:localize(@"drift.manage", @"Manage all") forState:UIControlStateNormal];
+    manage.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
+    [manage.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
+    [manage setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+    [manage addTarget:self action:@selector(driftManageTapped) forControlEvents:UIControlEventTouchUpInside];
+    UIStackView *recentHeader = [[UIStackView alloc] initWithArrangedSubviews:@[self.driftRecentsTitle, manage]];
+    recentHeader.axis = UILayoutConstraintAxisHorizontal;
+    recentHeader.alignment = UIStackViewAlignmentCenter;
+    recentHeader.spacing = 8;
+    self.driftRecents = [[UIStackView alloc] init];
+    self.driftRecents.axis = UILayoutConstraintAxisVertical;
+    self.driftRecents.spacing = 4;
+    self.driftRecentsCard = [[UIStackView alloc] initWithArrangedSubviews:@[recentHeader, self.driftRecents]];
+    self.driftRecentsCard.axis = UILayoutConstraintAxisVertical;
+    self.driftRecentsCard.spacing = 4;
+    self.driftRecentsCard.layoutMarginsRelativeArrangement = YES;
+    self.driftRecentsCard.layoutMargins = UIEdgeInsetsMake(8,12,8,12);
+    self.driftRecentsCard.layer.cornerRadius = 22;
+    self.driftRecentsCard.layer.cornerCurve = kCACornerCurveContinuous;
+
+    self.driftColumns = [[UIStackView alloc] initWithArrangedSubviews:@[self.driftLaunchStack, self.driftRecentsCard]];
+    self.driftColumns.axis = UILayoutConstraintAxisVertical;
+    self.driftColumns.spacing = 16;
+    self.driftColumns.distribution = UIStackViewDistributionFill;
+    self.driftSpacer = [[UIView alloc] init];
+    self.driftSpacerHeight = [self.driftSpacer.heightAnchor constraintEqualToConstant:24];
+    self.driftSpacerHeight.active = YES;
+    UIStackView *body = [[UIStackView alloc] initWithArrangedSubviews:@[header,self.driftSpacer,self.driftColumns]];
+    body.translatesAutoresizingMaskIntoConstraints = NO;
+    body.axis = UILayoutConstraintAxisVertical;
+    body.spacing = 12;
+    [scroll addSubview:body];
+    [NSLayoutConstraint activateConstraints:@[
+        [body.leadingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.leadingAnchor],
+        [body.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor],
+        [body.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor],
+        [body.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor constant:-16],
+        [body.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor]
+    ]];
+
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(driftProfileChanged:) name:@"SelectedProfileChanged" object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(driftProfileChanged:) name:@"ReloadProfileList" object:nil];
+    [self driftRefreshProfiles];
+    [self driftApplyAppearance];
+    [self driftUpdateVisibility];
+}
+
+- (void)driftUpdateVisibility {
+    self.driftSurface.hidden = NO;
+    self.headerView.hidden = YES;
+    self.collectionView.hidden = YES;
+    self.topbarDownloadCenterPill.hidden = YES;
+    self.norightLaunchCapsule.hidden = YES;
+}
+
+- (void)driftAccountTapped { [LauncherRightPanelViewController norightPostAction:@"accountManager"]; }
+- (void)driftProfileTapped { [LauncherRightPanelViewController norightPostAction:@"versionPicker"]; }
+- (void)driftManageTapped { [[NSNotificationCenter defaultCenter] postNotificationName:@"ShowVersionManager" object:nil]; }
+
+- (void)driftProfileChanged:(NSNotification *)note {
+    if (!NSThread.isMainThread) {
+        dispatch_async(dispatch_get_main_queue(), ^{ [self driftProfileChanged:note]; });
+        return;
+    }
+    [self driftRefreshProfiles];
+}
+
+- (void)driftRefreshProfiles {
+    if (!self.driftProfileButton) return;
+    NSDictionary *profiles = PLProfiles.current.profiles;
+    NSString *name = PLProfiles.current.selectedProfileName ?: @"";
+    NSString *version = [profiles[name][@"lastVersionId"] isKindOfClass:NSString.class] ? profiles[name][@"lastVersionId"] : @"";
+    NSString *display = name.length && profiles[name] ? name : localize(@"i18n_str_411", @"No version selected");
+    [self.driftProfileButton setTitle:[NSString stringWithFormat:@"%@\n%@", display, version] forState:UIControlStateNormal];
+    self.driftProfileButton.accessibilityLabel = [NSString stringWithFormat:@"%@: %@ %@", localize(@"i18n_str_38", @"Choose version"),display,version];
+    NSArray *sorted = [[profiles allKeys] sortedArrayUsingComparator:^NSComparisonResult(NSString *a, NSString *b) {
+        id av = profiles[a][@"lastPlayed"], bv = profiles[b][@"lastPlayed"];
+        double at = [av respondsToSelector:@selector(doubleValue)] ? [av doubleValue] : 0;
+        double bt = [bv respondsToSelector:@selector(doubleValue)] ? [bv doubleValue] : 0;
+        if (at != bt) return at > bt ? NSOrderedAscending : NSOrderedDescending;
+        return [a localizedCaseInsensitiveCompare:b];
+    }];
+    NSMutableArray<NSString *> *recent = [NSMutableArray array];
+    BOOL hasHistory = NO;
+    for (NSString *entry in sorted) {
+        if ([entry isEqual:name]) continue;
+        id played = profiles[entry][@"lastPlayed"];
+        BOOL playedBefore = [played respondsToSelector:@selector(doubleValue)] && [played doubleValue] > 0;
+        if (playedBefore) { hasHistory = YES; [recent addObject:entry]; }
+    }
+    if (!hasHistory) for (NSString *entry in sorted) if (![entry isEqual:name]) [recent addObject:entry];
+    self.driftRecentsTitle.text = hasHistory ? localize(@"drift.home.recent", @"Recent instances") : localize(@"tab.instances", @"Instances");
+    if (recent.count > 3) [recent removeObjectsInRange:NSMakeRange(3, recent.count-3)];
+    self.driftRecentProfiles = recent.copy;
+    for (UIView *child in self.driftRecents.arrangedSubviews.copy) { [self.driftRecents removeArrangedSubview:child]; [child removeFromSuperview]; }
+    for (NSUInteger i=0; i<recent.count; i++) {
+        NSString *entry = recent[i];
+        NSString *v = [profiles[entry][@"lastVersionId"] isKindOfClass:NSString.class] ? profiles[entry][@"lastVersionId"] : @"";
+        UIButton *row = [UIButton buttonWithType:UIButtonTypeSystem];
+        row.tag = (NSInteger)i;
+        row.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeading;
+        row.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
+        row.titleLabel.numberOfLines = 2;
+        row.titleLabel.lineBreakMode = NSLineBreakByWordWrapping;
+        row.tintColor = UIColor.whiteColor;
+        row.contentEdgeInsets = UIEdgeInsetsMake(8, 4, 8, 4);
+        [row setImage:[UIImage systemImageNamed:@"cube"] forState:UIControlStateNormal];
+        [row setTitle:[NSString stringWithFormat:@" %@\n %@",entry,v] forState:UIControlStateNormal];
+        [row.heightAnchor constraintGreaterThanOrEqualToConstant:56].active = YES;
+        [row addTarget:self action:@selector(driftRecentTapped:) forControlEvents:UIControlEventTouchUpInside];
+        [self.driftRecents addArrangedSubview:row];
+    }
+    if (!recent.count) {
+        UILabel *empty = [self driftLabel:localize(@"drift.home.empty", @"No other instances installed") size:13 weight:UIFontWeightRegular];
+        [self.driftRecents addArrangedSubview:empty];
+    }
+}
+
+- (void)driftRecentTapped:(UIButton *)sender {
+    if (sender.tag < 0 || sender.tag >= self.driftRecentProfiles.count) return;
+    NSString *name = self.driftRecentProfiles[sender.tag];
+    if (!PLProfiles.current.profiles[name]) return;
+    // The existing setter saves and broadcasts SelectedProfileChanged.
+    PLProfiles.current.selectedProfileName = name;
+}
+
+- (void)driftApplyAppearance {
+    if (!self.driftSurface) return;
+    BOOL custom = [[BackgroundManager sharedManager] hasBackground];
+    BOOL landscape = [self homeIsLandscape];
+    self.driftBackdrop.hidden = custom;
+    self.driftGradient.frame = self.driftBackdrop.bounds;
+    self.driftGradient.startPoint = CGPointZero;
+    self.driftGradient.endPoint = landscape ? CGPointMake(1,0.2) : CGPointMake(0,1);
+    self.driftGradient.colors = landscape ?
+      @[(id)[UIColor colorWithWhite:0 alpha:0.82].CGColor,(id)[UIColor colorWithWhite:0 alpha:0.42].CGColor,(id)[UIColor colorWithWhite:0 alpha:0.12].CGColor] :
+      @[(id)[UIColor colorWithWhite:0 alpha:0.18].CGColor,(id)[UIColor colorWithWhite:0 alpha:0.58].CGColor,(id)[UIColor colorWithWhite:0 alpha:0.92].CGColor];
+    self.driftGradient.locations = @[@0,@0.33,@1];
+    UIColor *ink = custom ? AmeTextPrimaryColor() : UIColor.whiteColor;
+    UIColor *sub = custom ? AmeTextSecondaryColor() : [UIColor colorWithWhite:0.84 alpha:1];
+    self.driftBrandLabel.textColor = ink;
+    self.driftHeroTitle.textColor = ink;
+    self.driftHeroCaption.textColor = sub;
+    self.driftHeroSubtitle.textColor = sub;
+    self.driftProfileButton.tintColor = ink;
+    self.driftMenuButton.tintColor = ink;
+    self.driftAvatarButton.tintColor = ink;
+    AmeApplyGlassChipStyle(self.driftProfileButton,22,NO);
+    AmeApplyGlassChipStyle(self.driftMenuButton,22,NO);
+    AmeApplyGlassChipStyle(self.driftAvatarButton,22,NO);
+    AmeApplyGlassChipStyle(self.driftPlayButton,26,YES);
+    self.driftPlayButton.backgroundColor = custom ? (accentColor() ?: UIColor.systemBlueColor) : [UIColor colorWithRed:0.86 green:0.94 blue:0.97 alpha:1];
+    UIColor *playInk = custom ? UIColor.whiteColor : [UIColor colorWithRed:0.06 green:0.17 blue:0.22 alpha:1];
+    self.driftPlayButton.tintColor = playInk;
+    [self.driftPlayButton setTitleColor:playInk forState:UIControlStateNormal];
+    self.driftRecentsCard.backgroundColor = [UIColor colorWithRed:0.06 green:0.14 blue:0.18 alpha:0.92];
+}
+
+- (void)driftUpdateLayout {
+    if (!self.driftSurface) return;
+    CGFloat width = CGRectGetWidth(self.view.bounds) - self.view.safeAreaInsets.left - self.view.safeAreaInsets.right;
+    CGFloat height = CGRectGetHeight(self.view.bounds) - self.view.safeAreaInsets.top - self.view.safeAreaInsets.bottom;
+    BOOL split = [self homeIsLandscape] && width >= 560;
+    if ((self.driftColumns.axis == UILayoutConstraintAxisHorizontal) != split) {
+        self.driftColumns.axis = split ? UILayoutConstraintAxisHorizontal : UILayoutConstraintAxisVertical;
+        self.driftColumns.distribution = split ? UIStackViewDistributionFillEqually : UIStackViewDistributionFill;
+        self.driftColumns.alignment = split ? UIStackViewAlignmentCenter : UIStackViewAlignmentFill;
+    }
+    CGFloat spacer = [self homeIsLandscape] ? 12 : (height >= 630 ? 120 : 14);
+    if (self.driftSpacerHeight.constant != spacer) self.driftSpacerHeight.constant = spacer;
+    self.driftHeroTitle.font = [UIFont systemFontOfSize:(split ? 38 : (height < 630 ? 29 : 35)) weight:UIFontWeightBold];
+    self.driftGradient.frame = self.driftBackdrop.bounds;
+    CGPoint endpoint = [self homeIsLandscape] ? CGPointMake(1,0.2) : CGPointMake(0,1);
+    if (!CGPointEqualToPoint(self.driftGradient.endPoint, endpoint)) [self driftApplyAppearance];
+}
+
+
 // MARK: - Orientation
 
 - (BOOL)shouldAutorotate {
@@ -3345,6 +3685,7 @@ static NSString *festivalGreeting(void) {
 - (void)reapplyBackgroundEffect {
     [[BackgroundManager sharedManager] makeViewControllerTransparent:self];
     self.collectionView.backgroundColor = [UIColor clearColor];
+    [self driftApplyAppearance];
 }
 
 @end

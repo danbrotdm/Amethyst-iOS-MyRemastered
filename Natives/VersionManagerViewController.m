@@ -1,5 +1,6 @@
 #import "AirScrollViews.h"
 #import "VersionManagerViewController.h"
+#import "LauncherRightPanelViewController.h"
 // ★ [GLASS-LIQUID] 材质统一走风格层(AmeGlassEffect):iOS≥26 ⇒ 系统 UIGlassEffect
 #import "UIKit+GlassSurface.h"
 #import "BackgroundManager.h"
@@ -57,7 +58,7 @@ static NSInteger const kSectionVersions    = 1;
     self.contentContainer = [[UIView alloc] initWithFrame:self.contentView.bounds];
     self.contentContainer.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     // 规范 5.1：L2 标准卡片 12pt 圆角 + 连续圆角
-    self.contentContainer.layer.cornerRadius = 12;
+    self.contentContainer.layer.cornerRadius = 22;
     self.contentContainer.layer.cornerCurve = kCACornerCurveContinuous;
     self.contentContainer.layer.masksToBounds = YES;
     // ★ [CORNER-FIX] 圆角裁剪必须【同时】落在 contentView 这一层:
@@ -65,7 +66,7 @@ static NSInteger const kSectionVersions    = 1;
     //   铺满整个 cell 的;只把圆角挂在内层 contentContainer 上时 contentView 圆角为 0
     //   ⇒ 材质(material)是一整块直角矩形,在卡片圆角外沿露出一圈方角
     //   (用户实测:「长方形的尖尖角没有消掉」)。外阴影仍留在外层 cell(masksToBounds=NO)。
-    self.contentView.layer.cornerRadius = 12;
+    self.contentView.layer.cornerRadius = 22;
     self.contentView.layer.cornerCurve = kCACornerCurveContinuous;   // ★ [CORNER-FIX] 与系统卡片一致
     self.contentView.layer.masksToBounds = YES;
     // 规范 6.2：第 1 层浅色半透明基底
@@ -811,6 +812,11 @@ static NSInteger const kSectionVersions    = 1;
     UIImageSymbolConfiguration *plusConfig = [UIImageSymbolConfiguration configurationWithPointSize:18 weight:UIFontWeightBold];
     UIImage *plusImg = [UIImage systemImageNamed:@"plus" withConfiguration:plusConfig];
     [fab setImage:plusImg forState:UIControlStateNormal];
+    [fab setTitle:localize(@"drift.new_instance", @"New instance") forState:UIControlStateNormal];
+    fab.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
+    fab.titleLabel.adjustsFontSizeToFitWidth = YES;
+    fab.titleLabel.minimumScaleFactor = 0.75;
+    fab.contentEdgeInsets = UIEdgeInsetsMake(0,12,0,12);
     fab.tintColor = [UIColor whiteColor];
     // 规范 2.6：使用 accentColor() 而非 systemBlueColor
     fab.backgroundColor = accentColor();
@@ -825,16 +831,29 @@ static NSInteger const kSectionVersions    = 1;
     // 注意：不能用 masksToBounds=YES，否则会裁掉阴影
     fab.layer.masksToBounds = NO;
     fab.translatesAutoresizingMaskIntoConstraints = NO;
-    fab.accessibilityLabel = localize(@"i18n_str_2027", nil);
+    fab.accessibilityLabel = localize(@"drift.new_instance", @"New instance");
     [fab addTarget:self action:@selector(fabTouchDown) forControlEvents:UIControlEventTouchDown];
     [fab addTarget:self action:@selector(fabTouchUp) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
     [fab addTarget:self action:@selector(createNewVersion) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:fab];
     [self.view bringSubviewToFront:fab];
 
+    UILabel *title = [[UILabel alloc] init];
+    title.translatesAutoresizingMaskIntoConstraints = NO;
+    title.text = localize(@"tab.instances", @"Instances");
+    title.font = [UIFont systemFontOfSize:26 weight:UIFontWeightBold];
+    title.textColor = UIColor.labelColor;
+    title.adjustsFontSizeToFitWidth = YES;
+    title.minimumScaleFactor = 0.75;
+    [self.view addSubview:title];
+
     [NSLayoutConstraint activateConstraints:@[
         // 规范 4.1：FAB 44x44（更好的触控目标，符合 iOS HIG）
-        [fab.widthAnchor constraintEqualToConstant:44],
+        [fab.widthAnchor constraintGreaterThanOrEqualToConstant:44],
+        [fab.widthAnchor constraintLessThanOrEqualToAnchor:self.view.safeAreaLayoutGuide.widthAnchor multiplier:0.48],
+        [title.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor constant:16],
+        [title.centerYAnchor constraintEqualToAnchor:fab.centerYAnchor],
+        [title.trailingAnchor constraintLessThanOrEqualToAnchor:fab.leadingAnchor constant:-8],
         [fab.heightAnchor constraintEqualToConstant:44],
         [fab.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:8],
         [fab.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor constant:-16],
@@ -875,7 +894,7 @@ static NSInteger const kSectionVersions    = 1;
 /// 找到视图中的 FAB 按钮
 - (UIButton *)findFabButton {
     for (UIView *v in self.view.subviews) {
-        if ([v isKindOfClass:[UIButton class]] && [v.accessibilityLabel isEqualToString:@"新建版本"]) {
+        if ([v isKindOfClass:[UIButton class]] && [v.accessibilityLabel isEqualToString:localize(@"drift.new_instance", @"New instance")]) {
             return (UIButton *)v;
         }
     }
@@ -952,28 +971,6 @@ static NSInteger const kSectionVersions    = 1;
     subtitleLabel.numberOfLines = 0;
     [self.emptyStateView addSubview:subtitleLabel];
 
-    // 规范 9.2：CTA 按钮（accentColor 背景 + 白字 + 圆角）
-    UIButton *ctaButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    ctaButton.translatesAutoresizingMaskIntoConstraints = NO;
-    UIImageSymbolConfiguration *btnIconConfig = [UIImageSymbolConfiguration configurationWithPointSize:14 weight:UIFontWeightBold];
-    UIImage *btnIcon = [UIImage systemImageNamed:@"arrow.down.circle.fill" withConfiguration:btnIconConfig];
-    [ctaButton setImage:btnIcon forState:UIControlStateNormal];
-    [ctaButton setTitle:[@"  " stringByAppendingString:localize(@"i18n_str_2028", nil)] forState:UIControlStateNormal];
-    ctaButton.titleLabel.font = [UIFont systemFontOfSize:[ScreenUtils sp:15] weight:UIFontWeightSemibold];
-    [ctaButton setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-    ctaButton.tintColor = [UIColor whiteColor];
-    ctaButton.backgroundColor = accentColor();
-    ctaButton.layer.cornerRadius = 22;
-    ctaButton.layer.cornerCurve = kCACornerCurveContinuous;
-    ctaButton.layer.shadowColor = [UIColor blackColor].CGColor;
-    ctaButton.layer.shadowOffset = CGSizeMake(0, 3);
-    ctaButton.layer.shadowOpacity = 0.15;
-    ctaButton.layer.shadowRadius = 6;
-    ctaButton.layer.masksToBounds = NO;
-    ctaButton.contentEdgeInsets = UIEdgeInsetsMake(0, 20, 0, 20);
-    [ctaButton addTarget:self action:@selector(createNewVersion) forControlEvents:UIControlEventTouchUpInside];
-    [self.emptyStateView addSubview:ctaButton];
-
     [NSLayoutConstraint activateConstraints:@[
         // 空状态视图居中
         [self.emptyStateView.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
@@ -997,11 +994,7 @@ static NSInteger const kSectionVersions    = 1;
         [subtitleLabel.topAnchor constraintEqualToAnchor:titleLabel.bottomAnchor constant:6],
         [subtitleLabel.leadingAnchor constraintEqualToAnchor:self.emptyStateView.leadingAnchor],
         [subtitleLabel.trailingAnchor constraintEqualToAnchor:self.emptyStateView.trailingAnchor],
-        // CTA 按钮：副标题下方 24pt
-        [ctaButton.topAnchor constraintEqualToAnchor:subtitleLabel.bottomAnchor constant:24],
-        [ctaButton.centerXAnchor constraintEqualToAnchor:self.emptyStateView.centerXAnchor],
-        [ctaButton.heightAnchor constraintEqualToConstant:44],
-        [ctaButton.bottomAnchor constraintEqualToAnchor:self.emptyStateView.bottomAnchor]
+        [subtitleLabel.bottomAnchor constraintEqualToAnchor:self.emptyStateView.bottomAnchor]
     ]];
 }
 
@@ -1861,6 +1854,12 @@ static NSInteger const kSectionVersions    = 1;
                                                                    message:profile[@"lastVersionId"]
                                                             preferredStyle:UIAlertControllerStyleActionSheet];
 
+    [alert addAction:[UIAlertAction actionWithTitle:localize(@"drift.play", @"Play") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        if (!PLProfiles.current.profiles[profileName]) return;
+        PLProfiles.current.selectedProfileName = profileName;
+        [[NSNotificationCenter defaultCenter] postNotificationName:@"ShowHomePage" object:nil];
+        [LauncherRightPanelViewController norightPostAction:@"launch"];
+    }]];
     if (!isSelected) {
         [alert addAction:[UIAlertAction actionWithTitle:localize(@"i18n_str_1090", nil) style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
             PLProfiles.current.selectedProfileName = profileName;
@@ -1890,19 +1889,8 @@ static NSInteger const kSectionVersions    = 1;
 }
 
 - (void)editProfile:(NSString *)profileName {
-    // 关键修复（实例渲染器不生效）：点击版本卡片进入其实例设置时，
-    // 必须把该 profile 同步为"当前选中实例"。否则用户在实例设置里切换的渲染器
-    // 保存在被点击的 profile 上，而启动游戏时 JavaLauncher 只读取
-    // PLProfiles.current.selectedProfileName（当前选中实例）的 renderer，
-    // 两者不一致时启动会回退到全局 video.renderer（表现为"实例设置改了渲染器，启动却用全局"）。
-    // setSelectedProfileName: 内部会保存并发送 SelectedProfileChanged 通知。
-    if (![PLProfiles.current.selectedProfileName isEqualToString:profileName]) {
-        PLProfiles.current.selectedProfileName = profileName;
-        [self loadProfiles];
-        [self.collectionView reloadData];
-        [self updateEmptyState];
-    }
-
+    // Browsing is not selecting. ProfileSettings applies explicit Save/Use/Play;
+    // JavaLauncher still reads the selected profile at launch time.
     // 使用 ProfileSettingsViewController（合并后的统一 Edit Profile 页面，新 UI）
     ProfileSettingsViewController *vc = [[ProfileSettingsViewController alloc] init];
     vc.profileName = profileName;

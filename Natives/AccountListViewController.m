@@ -21,7 +21,6 @@
 @property(nonatomic, strong) NSMutableArray *accountList;
 @property(nonatomic) ASWebAuthenticationSession *authVC;
 // ★ [ADDBTN-INSET] 底部「添加账户」按钮的底边约束:单独持有,交由布局期按【实际遮挡量】调整。
-@property(nonatomic, strong) NSLayoutConstraint *ameAddAccountBottomConstraint;
 // ★ [ACCT-DUP] 登录/选号重入守卫：同一时刻只允许一条登录流程在飞。
 @property(nonatomic) BOOL ameLoginInFlight;
 // ★ [ACCT-DUP] 登录「代数」:每次发起登录自增;回调携带旧代数时被判定过期并丢弃,
@@ -33,6 +32,7 @@
 //   避免把后来的一次新登录误解锁。
 @property(nonatomic) NSUInteger ameLoginInFlightToken;
 
+@property(nonatomic,strong) UIBarButtonItem *driftAccountAddItem;
 @end
 
 @implementation AccountListViewController
@@ -60,7 +60,7 @@
     self.tableView.estimatedRowHeight = 88;
     self.tableView.rowHeight = UITableViewAutomaticDimension;
     // 底部内边距避免最后一个 cell 被浮动按钮遮挡
-    self.tableView.contentInset = UIEdgeInsetsMake(8, 0, 80, 0);
+    self.tableView.contentInset = UIEdgeInsetsMake(10, 0, 12, 0);
     self.tableView.scrollIndicatorInsets = self.tableView.contentInset;
     // 注册卡片 cell
     [self.tableView registerClass:UITableViewCell.class forCellReuseIdentifier:@"accountCardCell"];
@@ -118,46 +118,6 @@
     [self ameAccountEnsureBackItemIfNeeded];
 }
 
-#pragma mark - ★ [ADDBTN-INSET] 底部「添加账户」按钮避开底栏
-
-- (void)viewDidLayoutSubviews {
-    [super viewDidLayoutSubviews];
-    [self ame_updateAddAccountButtonInset];
-}
-
-- (void)viewSafeAreaInsetsDidChange {
-    [super viewSafeAreaInsetsDidChange];
-    [self ame_updateAddAccountButtonInset];
-}
-
-/// 把按钮顶到底栏之上:inset = max(自身 safeArea 底, 底栏与本页底部的【实际重叠】高度)。
-///   这样在"有/无底栏、底栏显示/隐藏、横竖屏、底栏半透明与否"下都成立;
-///   找不到底栏时退化为 safeAreaInsets.bottom(与系统一致)。
-- (void)ame_updateAddAccountButtonInset {
-    if (!self.ameAddAccountBottomConstraint) { return; }
-
-    CGFloat inset = self.view.safeAreaInsets.bottom;
-
-    UITabBarController *tbc = self.tabBarController;
-    if (!tbc) {
-        // 本页挂在主页的「内容容器」里,不一定是 tabBarController 的直接子 VC ⇒ 再往上找一层
-        UIViewController *root = self.view.window.rootViewController;
-        if ([root isKindOfClass:[UITabBarController class]]) {
-            tbc = (UITabBarController *)root;
-        }
-    }
-    UIView *bar = tbc.tabBar;
-    if (tbc && bar && !bar.hidden && bar.window) {
-        CGRect barRect = [self.view convertRect:bar.bounds fromView:bar];
-        CGFloat overlap = CGRectGetMaxY(self.view.bounds) - CGRectGetMinY(barRect);
-        // 只在"确实被压住"且量值合理时采纳(防异常值)
-        if (overlap > 0 && overlap < CGRectGetHeight(self.view.bounds) * 0.5) {
-            inset = MAX(inset, overlap);
-        }
-    }
-    self.ameAddAccountBottomConstraint.constant = -(inset + 16.0);
-}
-
 /// ★ [ACCOUNTBACK] 见 viewWillAppear 注释。
 - (void)ameAccountEnsureBackItemIfNeeded {
     UINavigationController *nav = self.navigationController;
@@ -183,15 +143,9 @@
     //   裁剪保存链路一律不动;本页不复制任何头像逻辑。
     //   幂等:已注入过就不再注入。按钮挂在本 VC 的 navigationItem 上 ⇒ 只有本页可见,
     //   push 出去的登录页用的是它自己的 navigationItem,不受影响。
-    if (!self.navigationItem.rightBarButtonItem) {
-        UIBarButtonItem *avatarItem = [[UIBarButtonItem alloc] initWithTitle:localize(@"i18n_str_416", @"自定义头像")
-                                                                      style:UIBarButtonItemStylePlain
-                                                                     target:self
-                                                                     action:@selector(ameAccountAvatarSettingsTapped)];
-        avatarItem.tintColor = [UIColor labelColor];
-        avatarItem.accessibilityLabel = localize(@"i18n_str_416", @"自定义头像");
-        self.navigationItem.rightBarButtonItem = avatarItem;
-    }
+    // Add account is the single corner action; avatar settings live below the accounts.
+    if (self.driftAccountAddItem && self.navigationItem.rightBarButtonItem != self.driftAccountAddItem)
+        self.navigationItem.rightBarButtonItem = self.driftAccountAddItem;
 
     // ② 只在“栈里没有再上一级(没有系统返回键)”时注入;已被 push 的页面保留系统返回键原样。
     if (nav.viewControllers.count > 1) return;
@@ -223,37 +177,62 @@
 - (void)setupAddAccountButton {
     UIButton *addBtn = [UIButton buttonWithType:UIButtonTypeSystem];
     addBtn.translatesAutoresizingMaskIntoConstraints = NO;
-    [addBtn setTitle:localize(@"login.option.add", @"添加账户") forState:UIControlStateNormal];
-    addBtn.titleLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
+    NSString *title = localize(@"login.option.add", @"Add account");
+    [addBtn setTitle:title forState:UIControlStateNormal];
     [addBtn setImage:[UIImage systemImageNamed:@"plus"] forState:UIControlStateNormal];
-    addBtn.tintColor = [UIColor whiteColor];
-    addBtn.backgroundColor = accentColor();
-    addBtn.layer.cornerRadius = 24;
+    addBtn.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+    addBtn.titleLabel.adjustsFontSizeToFitWidth = YES;
+    addBtn.titleLabel.minimumScaleFactor = 0.75;
+    addBtn.titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+    addBtn.accessibilityLabel = title;
+    addBtn.tintColor = UIColor.labelColor;
+    addBtn.backgroundColor = UIColor.secondarySystemFillColor;
+    addBtn.layer.cornerRadius = 20;
     addBtn.layer.cornerCurve = kCACornerCurveContinuous;
-    addBtn.titleEdgeInsets = UIEdgeInsetsMake(0, 6, 0, 0);
-    addBtn.imageEdgeInsets = UIEdgeInsetsMake(0, -6, 0, 0);
-    // 投影增强浮动感（FCL 风格）
-    addBtn.layer.shadowColor = [UIColor blackColor].CGColor;
-    addBtn.layer.shadowOpacity = 0.35;
-    addBtn.layer.shadowOffset = CGSizeMake(0, 4);
-    addBtn.layer.shadowRadius = 10;
+    addBtn.contentEdgeInsets = UIEdgeInsetsMake(0,10,0,10);
     [addBtn addTarget:self action:@selector(addAccountTapped) forControlEvents:UIControlEventTouchUpInside];
-    [self.view addSubview:addBtn];
-    // 使用 frameLayoutGuide（UITableView 的可见区域锚点）而非 safeAreaLayoutGuide，
-    // 确保按钮随可见区域底部浮动，不会跟随 cell 滚动
-    // ★ [ADDBTN-INSET] 底边约束【单独持有】:底栏(UITabBarController 的 tabBar)是半透明悬浮的,
-    //   本页内容区延伸到底栏之下 ⇒ 写死 -16 会让按钮被底栏压住(用户实测:新旧系统都被挡)。
-    //   改为交给 ame_updateAddAccountButtonInset 按实际遮挡量设置 constant。
-    self.ameAddAccountBottomConstraint =
-        [addBtn.bottomAnchor constraintEqualToAnchor:self.tableView.frameLayoutGuide.bottomAnchor constant:-16];
     [NSLayoutConstraint activateConstraints:@[
-        self.ameAddAccountBottomConstraint,
-        [addBtn.centerXAnchor constraintEqualToAnchor:self.tableView.frameLayoutGuide.centerXAnchor],
-        [addBtn.heightAnchor constraintEqualToConstant:48],
-        [addBtn.widthAnchor constraintGreaterThanOrEqualToConstant:160]
+        [addBtn.heightAnchor constraintEqualToConstant:44],
+        [addBtn.widthAnchor constraintGreaterThanOrEqualToConstant:44],
+        [addBtn.widthAnchor constraintLessThanOrEqualToConstant:142]
     ]];
     self.addAccountButton = addBtn;
-    [self ame_updateAddAccountButtonInset];
+    self.driftAccountAddItem = [[UIBarButtonItem alloc] initWithCustomView:addBtn];
+    self.navigationItem.rightBarButtonItem = self.driftAccountAddItem;
+
+    // Keep the existing avatar action in its own account settings section.
+    UIView *footer = [[UIView alloc] initWithFrame:CGRectMake(0,0,MAX(1,self.tableView.bounds.size.width),92)];
+    UILabel *heading = [[UILabel alloc] init];
+    heading.translatesAutoresizingMaskIntoConstraints = NO;
+    heading.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
+    heading.text = localize(@"drift.account.settings", @"Account settings");
+    heading.textColor = UIColor.secondaryLabelColor;
+    [footer addSubview:heading];
+    UIButton *avatarItem = [UIButton buttonWithType:UIButtonTypeSystem];
+    avatarItem.translatesAutoresizingMaskIntoConstraints = NO;
+    avatarItem.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeading;
+    avatarItem.contentEdgeInsets = UIEdgeInsetsMake(0,12,0,12);
+    avatarItem.titleLabel.adjustsFontSizeToFitWidth = YES;
+    avatarItem.titleLabel.minimumScaleFactor = 0.75;
+    [avatarItem setImage:[UIImage systemImageNamed:@"person.crop.circle"] forState:UIControlStateNormal];
+    [avatarItem setTitle:[@" " stringByAppendingString:localize(@"i18n_str_416", @"Customize avatar")] forState:UIControlStateNormal];
+    avatarItem.tintColor = UIColor.labelColor;
+    avatarItem.backgroundColor = UIColor.secondarySystemBackgroundColor;
+    avatarItem.layer.cornerRadius = 22;
+    avatarItem.layer.cornerCurve = kCACornerCurveContinuous;
+    [avatarItem addTarget:self action:@selector(ameAccountAvatarSettingsTapped) forControlEvents:UIControlEventTouchUpInside];
+    [footer addSubview:avatarItem];
+    [NSLayoutConstraint activateConstraints:@[
+        [heading.topAnchor constraintEqualToAnchor:footer.topAnchor constant:8],
+        [heading.leadingAnchor constraintEqualToAnchor:footer.leadingAnchor constant:20],
+        [heading.trailingAnchor constraintLessThanOrEqualToAnchor:footer.trailingAnchor constant:-20],
+        [avatarItem.topAnchor constraintEqualToAnchor:heading.bottomAnchor constant:8],
+        [avatarItem.leadingAnchor constraintEqualToAnchor:footer.leadingAnchor constant:16],
+        [avatarItem.trailingAnchor constraintEqualToAnchor:footer.trailingAnchor constant:-16],
+        [avatarItem.heightAnchor constraintEqualToConstant:50],
+        [avatarItem.bottomAnchor constraintLessThanOrEqualToAnchor:footer.bottomAnchor constant:-8]
+    ]];
+    self.tableView.tableFooterView = footer;
 }
 
 - (void)addAccountTapped {

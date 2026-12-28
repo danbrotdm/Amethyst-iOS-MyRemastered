@@ -29,7 +29,7 @@ for child in ('self.tabs','self.launchPanel'):
 assert 'self.tabs.selectedIndex = index' in shell and 'setSelectedIndex:' in shell
 assert 'ShowHomePage' in shell
 assert 'UIAccessibilityTraitSelected' in shell
-assert 'self.railButtons[i].frame = CGRectMake' in shell and ', 44, 44)' in shell
+assert 'self.railButtons[i].frame = CGRectMake' in shell and 'g.railWidth - 8, buttonHeight' in shell and 'MAX(44, MIN(60, slot - 2))' in shell
 assert '[self.tabs setRefinedLayoutActive:NO]' in shell
 assert '[self.launchPanel setRefinedPanelVisible:NO]' in shell
 assert shell.index('self.launchPanel.view.frame = self.panelContainer.bounds;', shell.index('- (void)viewWillLayoutSubviews')) < shell.index('[self.launchPanel setRefinedPanelVisible:YES]')
@@ -58,7 +58,7 @@ assert '[selectedValue isEqual:pickKeys[i]]' in prefs
 assert 'MIN(pickKeys.count, pickList.count)' in prefs
 assert 'UIView *anchor = cell ?: self.tableView;' in prefs
 assert 'refinedLaunchPanelVisible' in shell and 'refinedLaunchPanelVisible' in home
-assert 'layoutForTabIndex:self.tabs.selectedIndex' in shell and 'notch, index == 0' in shell
+assert 'layoutForTabIndex:self.tabs.selectedIndex' in shell and 'notch, 0)' in shell
 assert shell.index('[self.refinedHost layoutForTabIndex:selectedIndex]') < shell.index('[super setSelectedIndex:selectedIndex]')
 assert 'configurationWithPointSize:18' in shell
 assert 'self.refinedLauncherPanel ? self.executeJarBtn.topAnchor' in panel

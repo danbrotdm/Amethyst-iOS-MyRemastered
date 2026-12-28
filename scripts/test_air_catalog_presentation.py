@@ -12,7 +12,9 @@ status = method("- (void)setupEmptyLabel {", "- (void)retryVisibleCatalog {")
 assert "UIButtonTypeSystem" in status and "heightAnchor constraintGreaterThanOrEqualToConstant:44" in status
 assert "@selector(retryVisibleCatalog)" in status
 assert "filterSidebarContainer.trailingAnchor" in status
-assert "searchBar.bottomAnchor" in status
+assert "driftResultsTop.topAnchor" in status
+assert "driftResultsTop.topAnchor constraintEqualToAnchor:self.searchBar.bottomAnchor" in source
+assert "driftResultsTop.topAnchor constraintEqualToAnchor:filters.bottomAnchor" in source
 assert "adjustsFontForContentSizeCategory = YES" in status
 assert "UITapGestureRecognizer" not in status
 assert "UIAccessibilityIsReduceMotionEnabled()" in source

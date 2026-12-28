@@ -32,19 +32,6 @@
     self.view.backgroundColor = [[UIColor labelColor] colorWithAlphaComponent:0.04];
     [[BackgroundManager sharedManager] makeViewControllerTransparent:self];
 
-    // 左上角「新建会话」按钮
-    UIBarButtonItem *newItem = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"plus"]
-                                                                style:UIBarButtonItemStylePlain
-                                                               target:self
-                                                               action:@selector(newSessionAction)];
-    self.navigationItem.leftBarButtonItem = newItem;
-
-    // ★ [LAND-BUG] 本页除「从 AI 会话内 push」外，还会被 LauncherMenuViewController.showAI
-    //   以 UIModalPresentationFullScreen 模态整页弹出；FullScreen 模态不支持下滑关闭，
-    //   而本页原先只有左上「+」、没有任何返回/关闭入口 ⇒ 进入后「退不出去」。
-    //   关闭按钮在 viewWillAppear 里按“是否模态呈现”补上（push 进入时保持用导航返回键），
-    //   见下方 viewWillAppear: / landBugCloseTapped。
-
     [self setupTable];
     [self setupSearch];
     [self setupEmptyState];
@@ -87,11 +74,31 @@
     self.tableView.delegate = self;
     self.tableView.backgroundColor = [UIColor clearColor];
     self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
-    self.tableView.estimatedRowHeight = 88;
+    self.tableView.estimatedRowHeight = 64;
     self.tableView.rowHeight = UITableViewAutomaticDimension;
-    self.tableView.contentInset = UIEdgeInsetsMake(8, 0, 40, 0);
+    self.tableView.contentInset = UIEdgeInsetsMake(10, 0, 20, 0);
     self.tableView.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
     [self.tableView registerClass:[UITableViewCell class] forCellReuseIdentifier:@"AiSessionCell"];
+    UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0,0,MAX(1,CGRectGetWidth(self.view.bounds)),62)];
+    header.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    UIButton *create = [UIButton buttonWithType:UIButtonTypeSystem];
+    create.translatesAutoresizingMaskIntoConstraints = NO;
+    [create setTitle:localize(@"ai.session.new", @"New chat") forState:UIControlStateNormal];
+    [create setImage:[UIImage systemImageNamed:@"plus"] forState:UIControlStateNormal];
+    create.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
+    create.tintColor = UIColor.labelColor;
+    create.backgroundColor = UIColor.secondarySystemFillColor;
+    create.layer.cornerRadius = 24;
+    create.layer.cornerCurve = kCACornerCurveContinuous;
+    [create addTarget:self action:@selector(newSessionAction) forControlEvents:UIControlEventTouchUpInside];
+    [header addSubview:create];
+    [NSLayoutConstraint activateConstraints:@[
+        [create.topAnchor constraintEqualToAnchor:header.topAnchor constant:6],
+        [create.bottomAnchor constraintEqualToAnchor:header.bottomAnchor constant:-6],
+        [create.leadingAnchor constraintEqualToAnchor:header.leadingAnchor constant:16],
+        [create.trailingAnchor constraintEqualToAnchor:header.trailingAnchor constant:-16]
+    ]];
+    self.tableView.tableHeaderView = header;
     [self.view addSubview:self.tableView];
 
     [NSLayoutConstraint activateConstraints:@[

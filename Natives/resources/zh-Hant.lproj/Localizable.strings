@@ -2246,3 +2246,23 @@
 "multiplayer.unavailable.title" = "連線功能無法使用";  // ★ [AUDIT-DECIDE]
 "multiplayer.unavailable.message" = "libterracotta 函式庫未連結。請依 README 中「陶瓦聯機整合」章節下載 xcframework 後重新建置。";  // ★ [AUDIT-DECIDE]
 "preference.profile.title.lwjgl_version" = "LWJGL 版本";  // ★ [AUDIT-DECIDE]
+
+// Drift V12 presentation
+"drift.play" = "啟動";
+"drift.home.tools" = "啟動器工具";
+"drift.home.selected" = "已選實例";
+"drift.home.recent" = "最近實例";
+"drift.home.widgets" = "主頁組件";
+"drift.home.customize" = "自訂主頁";
+"drift.home.news" = "Minecraft 新聞";
+"drift.home.announcements" = "公告";
+"drift.home.empty" = "沒有其他已安裝實例";
+"drift.manage" = "管理全部";
+"drift.downloads" = "下載";
+"drift.account.settings" = "帳號設定";
+"drift.new_instance" = "新增實例";
+"drift.ai.new_chat" = "新增對話";
+
+"drift.use_current" = "設為目前";
+"drift.save_play_prompt" = "儲存此實例的變更並啟動？";
+"drift.save_play" = "儲存並啟動";

@@ -1,6 +1,7 @@
 #import "PLAirLayoutPolicy.h"
 #import "AirScrollViews.h"
 #import "ProfileSettingsViewController.h"
+#import "LauncherRightPanelViewController.h"
 // ★ [GLASS-LIQUID] 材质统一走风格层(AmeGlassEffect):iOS≥26 ⇒ 系统 UIGlassEffect
 #import "UIKit+GlassSurface.h"
 #import "ModsManagerViewController.h"
@@ -51,6 +52,8 @@
 // 原始名称，用于重命名检测
 @property (nonatomic, copy) NSString *originalName;
 // Hero 卡片（顶部 Profile 信息卡片）
+@property(nonatomic,strong) UIButton *driftUseButton;
+- (BOOL)driftSaveProfile;
 @property (nonatomic, strong, nullable) UIView *heroCard;
 
 // 双列 tableView（横屏双列布局）
@@ -336,7 +339,7 @@ static NSString * localizeProfileTitle(NSString *title) {
     // ===== Hero 卡片容器（L3：16pt 圆角 + 半透明背景 + 毛玻璃 + 浅边框 + 中阴影）=====
     UIView *heroCard = [[UIView alloc] init];
     heroCard.backgroundColor = [[UIColor whiteColor] colorWithAlphaComponent:0.14]; // surface-bright
-    heroCard.layer.cornerRadius = 16;
+    heroCard.layer.cornerRadius = 22;
     heroCard.layer.cornerCurve = kCACornerCurveContinuous;
     heroCard.layer.borderWidth = 0.5;
     heroCard.layer.borderColor = [[UIColor whiteColor] colorWithAlphaComponent:0.10].CGColor;
@@ -400,6 +403,42 @@ static NSString * localizeProfileTitle(NSString *title) {
     subtitleLabel.minimumScaleFactor = 0.7;
     [heroCard addSubview:subtitleLabel];
 
+    BOOL existingProfile = self.profileName.length && PLProfiles.current.profiles[self.profileName] != nil;
+    UIStackView *instanceActions = nil;
+    if (existingProfile) {
+        UIButton *play = [UIButton buttonWithType:UIButtonTypeSystem];
+        [play setTitle:localize(@"drift.play", @"Play") forState:UIControlStateNormal];
+        [play setImage:[UIImage systemImageNamed:@"play.fill"] forState:UIControlStateNormal];
+        play.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightBold];
+        UIColor *playColor = [UIColor colorWithRed:0.86 green:0.94 blue:0.97 alpha:1];
+        play.backgroundColor = playColor;
+        play.tintColor = [UIColor colorWithRed:0.06 green:0.17 blue:0.22 alpha:1];
+        play.layer.cornerRadius = 24;
+        play.layer.cornerCurve = kCACornerCurveContinuous;
+        [play.heightAnchor constraintGreaterThanOrEqualToConstant:48].active = YES;
+        [play.widthAnchor constraintGreaterThanOrEqualToConstant:104].active = YES;
+        [play addTarget:self action:@selector(driftPlayProfile) forControlEvents:UIControlEventTouchUpInside];
+        self.driftUseButton = [UIButton buttonWithType:UIButtonTypeSystem];
+        [self.driftUseButton setTitle:localize(@"drift.use_current", @"Set as current") forState:UIControlStateNormal];
+        self.driftUseButton.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+        self.driftUseButton.titleLabel.numberOfLines = 2;
+        [self.driftUseButton.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
+        [self.driftUseButton addTarget:self action:@selector(driftUseCurrent) forControlEvents:UIControlEventTouchUpInside];
+        self.driftUseButton.hidden = [self.originalName isEqualToString:PLProfiles.current.selectedProfileName];
+        instanceActions = [[UIStackView alloc] initWithArrangedSubviews:@[play,self.driftUseButton]];
+        instanceActions.translatesAutoresizingMaskIntoConstraints = NO;
+        instanceActions.axis = UILayoutConstraintAxisHorizontal;
+        instanceActions.distribution = UIStackViewDistributionFill;
+        NSLayoutConstraint *playWidth = [play.widthAnchor constraintEqualToConstant:140];
+        playWidth.priority = UILayoutPriorityDefaultHigh;
+        playWidth.active = YES;
+        UIView *actionSpacer = [[UIView alloc] init];
+        [actionSpacer setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+        [self.driftUseButton setContentHuggingPriority:UILayoutPriorityDefaultHigh forAxis:UILayoutConstraintAxisHorizontal];
+        [instanceActions addArrangedSubview:actionSpacer];
+        instanceActions.spacing = 8;
+        [heroCard addSubview:instanceActions];
+    }
     self.heroCard = heroCard;
 
     // ===== 布局：使用 container 包装，设置为 tableHeaderView =====
@@ -424,7 +463,7 @@ static NSString * localizeProfileTitle(NSString *title) {
         // iconView：56x56，左侧 16pt，上下 16pt
         [iconView.leadingAnchor constraintEqualToAnchor:heroCard.leadingAnchor constant:16],
         [iconView.topAnchor constraintEqualToAnchor:heroCard.topAnchor constant:16],
-        [iconView.bottomAnchor constraintEqualToAnchor:heroCard.bottomAnchor constant:-16],
+        [iconView.bottomAnchor constraintLessThanOrEqualToAnchor:heroCard.bottomAnchor constant:-16],
         [iconView.widthAnchor constraintEqualToConstant:56],
         [iconView.heightAnchor constraintEqualToConstant:56],
 
@@ -437,6 +476,7 @@ static NSString * localizeProfileTitle(NSString *title) {
         [versionPill.leadingAnchor constraintEqualToAnchor:titleLabel.leadingAnchor],
         [versionPill.topAnchor constraintEqualToAnchor:titleLabel.bottomAnchor constant:4],
         [versionPill.heightAnchor constraintEqualToConstant:18],
+        [versionPill.trailingAnchor constraintLessThanOrEqualToAnchor:heroCard.trailingAnchor constant:-16],
 
         // pillIcon：8x8，左侧 6pt，垂直居中
         [pillIcon.leadingAnchor constraintEqualToAnchor:versionPill.leadingAnchor constant:6],
@@ -453,8 +493,19 @@ static NSString * localizeProfileTitle(NSString *title) {
         [subtitleLabel.leadingAnchor constraintEqualToAnchor:titleLabel.leadingAnchor],
         [subtitleLabel.topAnchor constraintEqualToAnchor:versionPill.bottomAnchor constant:4],
         [subtitleLabel.trailingAnchor constraintLessThanOrEqualToAnchor:heroCard.trailingAnchor constant:-16],
-        [subtitleLabel.bottomAnchor constraintEqualToAnchor:heroCard.bottomAnchor constant:-16],
+        [subtitleLabel.bottomAnchor constraintLessThanOrEqualToAnchor:heroCard.bottomAnchor constant:-16],
     ]];
+    if (instanceActions) {
+        [NSLayoutConstraint activateConstraints:@[
+            [instanceActions.topAnchor constraintEqualToAnchor:subtitleLabel.bottomAnchor constant:12],
+            [instanceActions.leadingAnchor constraintEqualToAnchor:heroCard.leadingAnchor constant:12],
+            [instanceActions.trailingAnchor constraintEqualToAnchor:heroCard.trailingAnchor constant:-12],
+            [instanceActions.bottomAnchor constraintEqualToAnchor:heroCard.bottomAnchor constant:-12],
+            [instanceActions.topAnchor constraintGreaterThanOrEqualToAnchor:iconView.bottomAnchor constant:10]
+        ]];
+    } else {
+        [subtitleLabel.bottomAnchor constraintEqualToAnchor:heroCard.bottomAnchor constant:-16].active = YES;
+    }
 
     // 手动计算 container 高度并设置 tableHeaderView
     CGFloat width = self.leftTableView.bounds.size.width;
@@ -2761,7 +2812,7 @@ static NSString * localizeProfileTitle(NSString *title) {
     }
 }
 
-- (void)actionDone {
+- (BOOL)driftSaveProfile {
     // 收起键盘，触发 EditingDidEnd
     [self.view endEditing:YES];
 
@@ -2778,7 +2829,7 @@ static NSString * localizeProfileTitle(NSString *title) {
         if (PLProfiles.current.profiles[newName]) {
             // 重名，提示并取消
             showDialog(localize(@"i18n_str_42", nil), localize(@"i18n_str_1289", nil));
-            return;
+            return NO;
         }
         // 删除旧名，添加新名
         if (self.originalName.length > 0) {
@@ -2799,8 +2850,45 @@ static NSString * localizeProfileTitle(NSString *title) {
     // 发送通知刷新配置文件列表
     [[NSNotificationCenter defaultCenter] postNotificationName:@"SelectedProfileChanged" object:newName];
 
-    // 关闭
-    [self actionClose];
+    return YES;
+}
+
+- (void)actionDone {
+    if ([self driftSaveProfile]) [self actionClose];
+}
+
+- (void)driftUseCurrent {
+    if (!PLProfiles.current.profiles[self.originalName]) return;
+    PLProfiles.current.selectedProfileName = self.originalName;
+    self.driftUseButton.hidden = YES;
+    [self.view setNeedsLayout];
+}
+
+- (void)driftPlayProfile {
+    UIAlertController *confirm = [UIAlertController alertControllerWithTitle:localize(@"drift.play", @"Play")
+        message:localize(@"drift.save_play_prompt", @"Save this instance's changes and launch it?")
+        preferredStyle:UIAlertControllerStyleAlert];
+    [confirm addAction:[UIAlertAction actionWithTitle:localize(@"resman.common.cancel", nil) style:UIAlertActionStyleCancel handler:nil]];
+    __weak typeof(self) weakSelf = self;
+    [confirm addAction:[UIAlertAction actionWithTitle:localize(@"drift.save_play", @"Save & Play") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        __strong typeof(weakSelf) owner = weakSelf;
+        if (!owner || ![owner driftSaveProfile]) return;
+        NSString *name = owner.profile[@"name"];
+        if (!name.length || !PLProfiles.current.profiles[name]) return;
+        PLProfiles.current.selectedProfileName = name;
+        void (^launch)(void) = ^{
+            [[NSNotificationCenter defaultCenter] postNotificationName:@"ShowHomePage" object:nil];
+            [LauncherRightPanelViewController norightPostAction:@"launch"];
+        };
+        UINavigationController *nav = owner.navigationController;
+        if (nav && nav.viewControllers.firstObject != owner) {
+            [nav popViewControllerAnimated:NO];
+            launch();
+        } else {
+            [owner dismissViewControllerAnimated:NO completion:launch];
+        }
+    }]];
+    [self presentViewController:confirm animated:YES completion:nil];
 }
 
 #pragma mark - Orientation

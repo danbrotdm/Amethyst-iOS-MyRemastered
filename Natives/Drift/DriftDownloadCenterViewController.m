@@ -8,7 +8,7 @@
 }
 @end
 
-typedef NS_ENUM(NSInteger,DriftDownloadPage){DriftDownloadCenter,DriftDownloadHistory,DriftDownloadDetail};
+typedef NS_ENUM(NSInteger,DriftDownloadPage){DriftDownloadCenter,DriftDownloadHistory,DriftDownloadDetail,DriftDownloadQueue};
 
 static UILabel *Label(NSString *text, CGFloat size, UIFontWeight weight, UIColor *color){
     UILabel *l=[UILabel new];l.text=text;l.font=[UIFont systemFontOfSize:size weight:weight];l.textColor=color;l.numberOfLines=0;return l;
@@ -57,6 +57,25 @@ static NSString *Nonempty(NSString *value,NSString *fallback){return value.lengt
 }
 @end
 
+// V12 uses side-by-side meter/actions on wide screens and a vertical
+// stack on compact screens. The same views survive rotation.
+@interface DriftTransferBottom : UIStackView
+@property(nonatomic,strong) UIStackView *controls;
+@property(nonatomic,copy) NSArray<NSLayoutConstraint *> *wideWidths;
+- (void)adaptToWidth:(CGFloat)width;
+@end
+@implementation DriftTransferBottom
+- (void)adaptToWidth:(CGFloat)width{
+    BOOL wide=width>=600;
+    UILayoutConstraintAxis axis=wide?UILayoutConstraintAxisHorizontal:UILayoutConstraintAxisVertical;
+    if(self.axis==axis)return;
+    self.axis=axis;self.alignment=wide?UIStackViewAlignmentCenter:UIStackViewAlignmentFill;self.spacing=wide?14:8;
+    for(UIView *button in self.controls.arrangedSubviews)
+        [button setContentHuggingPriority:wide?UILayoutPriorityDefaultHigh+1:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+    if(wide)[NSLayoutConstraint activateConstraints:self.wideWidths];else [NSLayoutConstraint deactivateConstraints:self.wideWidths];
+}
+@end
+
 @interface DriftDownloadCenterViewController ()
 @property(nonatomic) BOOL dark;
 @property(nonatomic) DriftDownloadPage page,detailReturnPage;
@@ -93,24 +112,50 @@ static NSString *Nonempty(NSString *value,NSString *fallback){return value.lengt
     }
     if(self.isViewLoaded)[self render];
 }
+- (void)viewDidLayoutSubviews{
+    [super viewDidLayoutSubviews];
+    for(UIView *v in self.stack.arrangedSubviews)if([v isKindOfClass:UIStackView.class]){
+        for(UIView *child in ((UIStackView *)v).arrangedSubviews)if([child isKindOfClass:DriftTransferBottom.class])
+            [(DriftTransferBottom *)child adaptToWidth:self.stack.bounds.size.width];
+    }
+}
 - (void)addSection:(NSString *)title action:(BOOL)historyAction{
+    [self addSection:title buttonTitle:historyAction?NSLocalizedString(@"View all",nil):nil selector:@selector(showHistory)];
+}
+- (void)addSection:(NSString *)title buttonTitle:(NSString *)buttonTitle selector:(SEL)selector{
     UILabel *l=Label(title,16,UIFontWeightBold,DriftColor(DriftText,self.dark,NO));
-    if(historyAction){
-        UIButton *b=Button(NSLocalizedString(@"View all",nil),DriftColor(DriftAccent,self.dark,NO));[b addTarget:self action:@selector(showHistory) forControlEvents:UIControlEventTouchUpInside];
+    if(buttonTitle.length){
+        UIButton *b=Button(buttonTitle,DriftColor(DriftAccent,self.dark,NO));[b addTarget:self action:selector forControlEvents:UIControlEventTouchUpInside];
         [b setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+        [b setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+        [l setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
         [self.stack addArrangedSubview:Stack(@[l,b],UILayoutConstraintAxisHorizontal,8)];
     }else [self.stack addArrangedSubview:l];
 }
 - (void)addRecord:(DriftDownloadRecord *)record history:(BOOL)history{
+    [self addRecord:record history:history fromHistory:history];
+}
+- (void)addRecord:(DriftDownloadRecord *)record history:(BOOL)history fromHistory:(BOOL)fromHistory{
     DriftDownloadRow *row=[[DriftDownloadRow alloc]initWithRecord:record dark:self.dark history:history];
+    row.history=fromHistory;
     [row addTarget:self action:@selector(showRecord:) forControlEvents:UIControlEventTouchUpInside];
     if(history){[self.stack addArrangedSubview:row];return;}
-    NSMutableArray<UIView *> *contents=[NSMutableArray arrayWithObject:row];
+    NSMutableArray<UIView *> *contents=[NSMutableArray arrayWithObject:row],*meterViews=[NSMutableArray array];
     UIColor *muted=DriftColor(DriftMuted,self.dark,NO);
-    if(record.detail.length){UILabel *detail=Label(record.detail,12,UIFontWeightRegular,muted);detail.accessibilityIdentifier=@"drift.download.progress-description";[contents addObject:detail];}
-    if(record.progress>=0&&record.active){UIProgressView *meter=[UIProgressView new];meter.progress=MAX(0,MIN(1,record.progress));meter.progressTintColor=DriftColor(DriftAccent,self.dark,NO);[contents addObject:meter];}
-    else if(record.active&&record.progress<0){UIActivityIndicatorView *spinner=[[UIActivityIndicatorView alloc]initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];[spinner startAnimating];[contents addObject:spinner];}
-    UIStackView *controls=[self controlsForRecord:record];if(controls)[contents addObject:controls];
+    if(record.progress>=0&&record.active){UIProgressView *meter=[UIProgressView new];meter.progress=MAX(0,MIN(1,record.progress));meter.progressTintColor=DriftColor(DriftAccent,self.dark,NO);[meter.heightAnchor constraintEqualToConstant:6].active=YES;[meterViews addObject:meter];}
+    else if(record.active&&record.progress<0){UIActivityIndicatorView *spinner=[[UIActivityIndicatorView alloc]initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];[spinner startAnimating];[meterViews addObject:spinner];}
+    if(record.detail.length){UILabel *detail=Label(record.detail,12,UIFontWeightRegular,muted);detail.accessibilityIdentifier=@"drift.download.progress-description";[meterViews addObject:detail];}
+    UIStackView *controls=[self controlsForRecord:record];
+    if(meterViews.count&&controls){
+        UIStackView *meter=Stack(meterViews,UILayoutConstraintAxisVertical,6);
+        DriftTransferBottom *bottom=[[DriftTransferBottom alloc]initWithArrangedSubviews:@[meter,controls]];
+        bottom.axis=UILayoutConstraintAxisVertical;bottom.alignment=UIStackViewAlignmentFill;bottom.spacing=8;bottom.controls=controls;
+        NSMutableArray *widths=[NSMutableArray array];for(UIView *b in controls.arrangedSubviews)[widths addObject:[b.widthAnchor constraintGreaterThanOrEqualToConstant:92]];bottom.wideWidths=widths;
+        [bottom adaptToWidth:self.view.bounds.size.width];[contents addObject:bottom];
+    }else{
+        if(meterViews.count)[contents addObject:Stack(meterViews,UILayoutConstraintAxisVertical,6)];
+        if(controls)[contents addObject:controls];
+    }
     UIStackView *card=Stack(contents,UILayoutConstraintAxisVertical,8);card.layoutMarginsRelativeArrangement=YES;card.layoutMargins=UIEdgeInsetsMake(4,8,10,8);card.backgroundColor=DriftColor(DriftSurface,self.dark,NO);card.layer.cornerCurve=kCACornerCurveContinuous;card.layer.cornerRadius=22;card.layer.borderWidth=1;card.layer.borderColor=DriftColor(DriftBorder,self.dark,NO).CGColor;
     card.accessibilityIdentifier=@"drift.download.transfer-card";[self.stack addArrangedSubview:card];
 }
@@ -143,7 +188,7 @@ static NSString *Nonempty(NSString *value,NSString *fallback){return value.lengt
 - (void)render{
     CGFloat oldY=self.scroll.contentOffset.y;
     for(UIView *v in self.stack.arrangedSubviews.copy){[self.stack removeArrangedSubview:v];[v removeFromSuperview];}
-    self.heading.text=self.page==DriftDownloadHistory?NSLocalizedString(@"Download history",nil):self.page==DriftDownloadDetail?NSLocalizedString(@"Download task",nil):NSLocalizedString(@"Download center",nil);
+    self.heading.text=self.page==DriftDownloadHistory?NSLocalizedString(@"Download history",nil):self.page==DriftDownloadDetail?NSLocalizedString(@"Download task",nil):self.page==DriftDownloadQueue?NSLocalizedString(@"All transfers",nil):NSLocalizedString(@"Download center",nil);
     if(self.page==DriftDownloadDetail&&self.detail){
         DriftDownloadRecord *r=self.detail;[self addRecord:r history:NO];
         if(r.source.length)[self.stack addArrangedSubview:Label(r.source,12,UIFontWeightRegular,DriftColor(DriftMuted,self.dark,NO))];
@@ -152,23 +197,36 @@ static NSString *Nonempty(NSString *value,NSString *fallback){return value.lengt
     }else if(self.page==DriftDownloadHistory){
         if(!self.history.count)[self.stack addArrangedSubview:Label(NSLocalizedString(@"No completed downloads",nil),14,UIFontWeightRegular,DriftColor(DriftMuted,self.dark,NO))];
         for(DriftDownloadRecord *r in self.history)[self addRecord:r history:YES];
-    }else{
-        BOOL active=NO;for(DriftDownloadRecord *r in self.transfers)active|=r.active;
-        [self addSection:active?NSLocalizedString(@"Current transfers",nil):NSLocalizedString(@"Last transfer",nil) action:NO];
-        if(!self.transfers.count)[self.stack addArrangedSubview:Label(NSLocalizedString(@"No active transfers",nil),14,UIFontWeightRegular,DriftColor(DriftMuted,self.dark,NO))];
+    }else if(self.page==DriftDownloadQueue){
+        if(!self.transfers.count)[self.stack addArrangedSubview:Label(NSLocalizedString(@"No transfers",nil),14,UIFontWeightRegular,DriftColor(DriftMuted,self.dark,NO))];
         for(DriftDownloadRecord *r in self.transfers)[self addRecord:r history:NO];
+    }else{
+        DriftDownloadRecord *summary=nil;
+        for(DriftDownloadRecord *r in self.transfers)if(r.active){summary=r;break;}
+        if(!summary)summary=self.transfers.firstObject;
+        BOOL fromHistory=summary==nil;
+        if(fromHistory)summary=self.history.firstObject;
+        [self addSection:summary.active?NSLocalizedString(@"Current transfer",nil):NSLocalizedString(@"Last transfer",nil) buttonTitle:self.transfers.count>1?NSLocalizedString(@"All transfers",nil):nil selector:@selector(showQueue)];
+        if(summary)[self addRecord:summary history:NO fromHistory:fromHistory];
+        else [self.stack addArrangedSubview:Label(NSLocalizedString(@"No active transfers",nil),14,UIFontWeightRegular,DriftColor(DriftMuted,self.dark,NO))];
         [self addSection:NSLocalizedString(@"Recent downloads",nil) action:YES];
-        NSUInteger count=MIN(self.history.count,2);for(NSUInteger i=0;i<count;i++)[self addRecord:self.history[i] history:YES];
-        if(!count)[self.stack addArrangedSubview:Label(NSLocalizedString(@"No completed downloads",nil),14,UIFontWeightRegular,DriftColor(DriftMuted,self.dark,NO))];
+        NSUInteger count=0;
+        for(DriftDownloadRecord *r in self.history){
+            if(summary.identifier.length&&[r.identifier isEqualToString:summary.identifier])continue;
+            if(fromHistory&&r==summary)continue;
+            [self addRecord:r history:YES];if(++count==2)break;
+        }
+        if(!count)[self.stack addArrangedSubview:Label(NSLocalizedString(@"No other downloads",nil),14,UIFontWeightRegular,DriftColor(DriftMuted,self.dark,NO))];
     }
     [self.view layoutIfNeeded];
     self.scroll.contentOffset=CGPointMake(0,MIN(oldY,MAX(0,self.scroll.contentSize.height-self.scroll.bounds.size.height)));
 }
+- (void)showQueue{self.page=DriftDownloadQueue;self.scroll.contentOffset=CGPointZero;[self render];}
 - (void)showHistory{self.page=DriftDownloadHistory;self.scroll.contentOffset=CGPointZero;[self render];}
 - (void)showRecord:(DriftDownloadRow *)row{if(self.page==DriftDownloadDetail)return;self.detailReturnPage=self.page;self.detail=row.record;self.detailIsTransfer=!row.history;self.page=DriftDownloadDetail;self.scroll.contentOffset=CGPointZero;[self render];}
 - (void)goBack{
     if(self.page==DriftDownloadDetail){self.page=self.detailReturnPage;self.detail=nil;}
-    else if(self.page==DriftDownloadHistory)self.page=DriftDownloadCenter;
+    else if(self.page==DriftDownloadHistory||self.page==DriftDownloadQueue)self.page=DriftDownloadCenter;
     else{if(self.didRequestBack)self.didRequestBack();return;}
     self.scroll.contentOffset=CGPointZero;[self render];
 }

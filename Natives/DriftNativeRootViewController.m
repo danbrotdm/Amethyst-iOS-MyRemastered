@@ -22,6 +22,8 @@
 extern NSMutableArray<NSDictionary *> *remoteVersionList;
 #import "AvatarManager.h"
 #import "LauncherPreferences.h"
+#import "VersionDataMigration.h"
+extern NSString *amePCLVersionGameDirAbsolute(NSDictionary *,NSString *);
 #import "AMEGlassStyle.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <PhotosUI/PhotosUI.h>
@@ -47,7 +49,7 @@ static NSString *DriftRootDirectory(void){const char *p=getenv("POJAV_GAME_DIR")
 }
 @end
 @interface DriftNativeRootViewController ()<UIDocumentPickerDelegate,PHPickerViewControllerDelegate,UIAdaptivePresentationControllerDelegate>
-@property(nonatomic) BOOL themeDark,themeLiquid;
+@property(nonatomic) BOOL themeDark,themeLiquid,profileActionBusy;
 @property(nonatomic,strong) DriftRouteStack *routes;
 @property(nonatomic,strong) UIViewController *homeController;
 @property(nonatomic,strong) DriftHomeView *home;
@@ -95,10 +97,10 @@ static NSString *DriftRootDirectory(void){const char *p=getenv("POJAV_GAME_DIR")
 - (void)viewDidAppear:(BOOL)animated{[super viewDidAppear:animated];[self.launch hostDidAppear];[self refresh];}
 - (void)viewDidDisappear:(BOOL)animated{[super viewDidDisappear:animated];[self.launch hostDidDisappear];}
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations{return AmeGameLandscapeLockActive()?UIInterfaceOrientationMaskLandscape:UIInterfaceOrientationMaskAllButUpsideDown;}
-- (BOOL)busy{return self.launch.busy||self.accountService.busy||self.creationService.busy||self.aiService.busy||self.resourceService.busy||self.profileConfig.busy||self.storageService.busy||self.avatarEditToken.length;}
+- (BOOL)busy{return self.launch.busy||self.accountService.busy||self.creationService.busy||self.aiService.busy||self.resourceService.busy||self.profileConfig.busy||self.storageService.busy||self.profileActionBusy||self.avatarEditToken.length;}
 - (void)bindRoutes{
     __weak typeof(self) weak=self;
-    self.canSelectTab=^BOOL(NSInteger index){if(weak.accountService.busy||weak.avatarEditToken.length)return index==0;if(weak.resourceService.busy||weak.profileConfig.busy||weak.storageService.busy)return index==3;if(weak.launch.busy)return index==0||index==1;return YES;};
+    self.canSelectTab=^BOOL(NSInteger index){if(weak.accountService.busy||weak.avatarEditToken.length)return index==0;if(weak.resourceService.busy||weak.profileConfig.busy||weak.storageService.busy||weak.profileActionBusy)return index==3;if(weak.launch.busy)return index==0||index==1;return YES;};
     self.didSelectTab=^(NSInteger index){[weak refresh];if(weak.launch.busy&&index==1)[weak.downloads showDownloadCenter];if(weak.launchPage&&!weak.launch.busy&&index==0&&[weak.routes topOfTab:0]==weak.launchPage){weak.launchPage=nil;[weak.routes popTab:0];}};
     self.home.didAct=^(DriftHomeAction action,NSString *identifier){[weak homeAction:action identifier:identifier];};
     self.instances.didAct=^(DriftInstanceAction action,NSString *identifier,NSString *route){[weak instanceAction:action identifier:identifier route:route];};
@@ -166,6 +168,7 @@ static NSString *DriftRootDirectory(void){const char *p=getenv("POJAV_GAME_DIR")
     }
 }
 - (void)openInstanceRoute:(NSString *)route identifier:(NSString *)identifier{
+    if([route isEqual:@"instance-actions"]){[self showInstanceActions:identifier];return;}
     if([@[@"files",@"modpack-export"] containsObject:route]){
         DriftLiveInstanceStorage*service=[DriftLiveInstanceStorage new];DriftProfileConfigViewController*page=[service pageForProfile:identifier export:[route isEqual:@"modpack-export"] dark:self.themeDark];if(!page){[self alert:@"The exact instance directory is unavailable."];return;}
         self.storageService=service;__weak typeof(self) weak=self;service.canMutate=^BOOL{return !weak.launch.busy&&!weak.creationService.busy&&!weak.accountService.busy&&!weak.aiService.busy&&!weak.resourceService.busy&&!weak.profileConfig.busy;};
@@ -185,6 +188,43 @@ static NSString *DriftRootDirectory(void){const char *p=getenv("POJAV_GAME_DIR")
     self.resourceService=service;__weak typeof(self) weak=self;service.canMutate=^BOOL{return !weak.launch.busy&&!weak.creationService.busy&&!weak.accountService.busy&&!weak.aiService.busy;};
     page.didBrowse=^{[weak.routes resetTab:1];[weak.downloads showCategory:kind preferredProfile:identifier];};
     page.didReturn=^{weak.resourceService=nil;[weak.routes popTab:3];[weak refresh];};[self.routes push:page tab:3];
+}
+- (void)showInstanceActions:(NSString *)identifier{
+    NSDictionary *profile=[PLProfiles.current.profiles[identifier] copy];if(!profile)return;
+    NSString *store=PLProfiles.current.profilePath,*root=DriftRootDirectory();__weak typeof(self) weak=self;
+    BOOL (^current)(void)=^BOOL{return [PLProfiles.current.profilePath isEqual:store]&&[DriftRootDirectory() isEqual:root]&&[PLProfiles.current.profiles[identifier] isEqual:profile];};
+    UIAlertController*a=[UIAlertController alertControllerWithTitle:profile[@"name"]?:identifier message:@"Instance actions" preferredStyle:UIAlertControllerStyleAlert];
+    [a addAction:[UIAlertAction actionWithTitle:@"Rename instance" style:UIAlertActionStyleDefault handler:^(UIAlertAction*x){if(current())[weak openInstanceRoute:@"profile-version" identifier:identifier];}]];
+    [a addAction:[UIAlertAction actionWithTitle:@"Duplicate instance…" style:UIAlertActionStyleDefault handler:^(UIAlertAction*x){if(current())[weak duplicateProfile:identifier expected:profile store:store root:root];}]];
+    [a addAction:[UIAlertAction actionWithTitle:@"Delete instance…" style:UIAlertActionStyleDestructive handler:^(UIAlertAction*x){if(!current())return;UIAlertController*confirm=[UIAlertController alertControllerWithTitle:@"Remove instance?" message:@"Remove this profile from Air. Its existing files and world saves will remain on disk." preferredStyle:UIAlertControllerStyleAlert];[confirm addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];[confirm addAction:[UIAlertAction actionWithTitle:@"Remove profile" style:UIAlertActionStyleDestructive handler:^(UIAlertAction*y){if(!current()||weak.busy)return;NSError*e=nil;if(![PLProfiles.current removeProfileNamed:identifier expected:profile error:&e]){[weak alert:e.localizedDescription];return;}[weak refresh];[weak.routes resetTab:3];[weak.instances showProfileIdentifier:PLProfiles.current.selectedProfileName];}]];[weak presentViewController:confirm animated:YES completion:nil];}]];
+    [a addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];[self presentViewController:a animated:YES completion:nil];
+}
+- (void)duplicateProfile:(NSString *)identifier expected:(NSDictionary *)profile store:(NSString*)store root:(NSString*)root{
+    UIAlertController*a=[UIAlertController alertControllerWithTitle:@"Duplicate instance" message:@"Create an independent instance with its own directory. Copy game data (mods, configurations, worlds, packs and server list), or start with only the same launcher settings." preferredStyle:UIAlertControllerStyleAlert];[a addTextFieldWithConfigurationHandler:^(UITextField*f){f.text=[NSString stringWithFormat:@"%@ copy",profile[@"name"]?:identifier];}];__weak typeof(self) weak=self;
+    __weak UIAlertController*weakAlert=a;void(^duplicate)(BOOL)=^(BOOL copyData){NSString*name=[weakAlert.textFields.firstObject.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];[weak createDuplicate:name profile:profile identifier:identifier store:store root:root copyData:copyData];};
+    [a addAction:[UIAlertAction actionWithTitle:@"Settings only" style:UIAlertActionStyleDefault handler:^(UIAlertAction*x){duplicate(NO);}]];[a addAction:[UIAlertAction actionWithTitle:@"Copy game data" style:UIAlertActionStyleDefault handler:^(UIAlertAction*x){duplicate(YES);}]];[a addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];[self presentViewController:a animated:YES completion:nil];
+}
+- (void)createDuplicate:(NSString*)name profile:(NSDictionary*)profile identifier:(NSString*)identifier store:(NSString*)store root:(NSString*)root copyData:(BOOL)copyData{
+    BOOL(^valid)(void)=^BOOL{return [PLProfiles.current.profilePath isEqual:store]&&[DriftRootDirectory() isEqual:root]&&[PLProfiles.current.profiles[identifier] isEqual:profile]&&!PLProfiles.current.profiles[name];};
+    if(self.busy||!name.length||name.length>100||!root.length||!valid()){[self alert:@"The instance changed or the new name is unavailable."];return;}
+    NSString*source=amePCLVersionGameDirAbsolute(profile,nil).stringByResolvingSymlinksInPath;
+    if(copyData&&(!source.length||(![source isEqual:root]&&![source hasPrefix:[root stringByAppendingString:@"/"]])||![[NSFileManager.defaultManager attributesOfItemAtPath:source error:nil][NSFileType] isEqual:NSFileTypeDirectory])){[self alert:@"The source directory is outside the active game root."];return;}
+    self.profileActionBusy=YES;[self refresh];
+    NSString*relative=[@"custom_gamedir" stringByAppendingPathComponent:NSUUID.UUID.UUIDString],*target=[root stringByAppendingPathComponent:relative];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
+        NSFileManager*fm=NSFileManager.defaultManager;NSError*error=nil;
+        BOOL created=![fm fileExistsAtPath:target]&&[target.stringByResolvingSymlinksInPath isEqual:target]&&[fm createDirectoryAtPath:target withIntermediateDirectories:YES attributes:nil error:&error],ok=created;
+        if(ok&&copyData){
+            NSArray*names=@[@"mods",@"config",@"defaultconfigs",@"saves",@"resourcepacks",@"shaderpacks",@"datapacks",@"kubejs",@"scripts",@"localization",@"patchouli_books",@"options.txt",@"optionsof.txt",@"optionsshaders.txt",@"hotbar.nbt",@"servers.dat",@"servers.dat_old"];
+            // Copy only explicit game-data paths. Never clone the launcher root or its account/settings stores.
+            for(NSString*entry in names){NSString*p=[source stringByAppendingPathComponent:entry];if(![fm fileExistsAtPath:p])continue;if(![p.stringByResolvingSymlinksInPath isEqual:p]){ok=NO;break;}NSDirectoryEnumerator*enumerator=[fm enumeratorAtPath:p];for(NSString*child in enumerator){NSString*file=[p stringByAppendingPathComponent:child];if(![file.stringByResolvingSymlinksInPath isEqual:file]){ok=NO;break;}}if(!ok)break;if(![fm copyItemAtPath:p toPath:[target stringByAppendingPathComponent:entry] error:&error]){ok=NO;break;}}
+        }
+        dispatch_async(dispatch_get_main_queue(),^{self.profileActionBusy=NO;
+            if(!ok||!valid()){[self refresh];[self alert:error.localizedDescription?:@"The copy failed or the original instance changed. Nothing was published; original files remain intact."];return;}
+            NSMutableDictionary*copy=[profile mutableCopy];copy[@"name"]=name;copy[@"gameDir"]=[@"./" stringByAppendingString:relative];copy[@"versionIsolation"]=@"1";copy[@"created"]=[NSDate date].description;[copy removeObjectForKey:@"lastPlayed"];
+            NSError*saveError=nil;if(![PLProfiles.current insertNewProfile:copy withName:name error:&saveError]){[self refresh];[self alert:saveError.localizedDescription?:@"The copied files were retained but the profile was not published."];return;}[self refresh];[self.routes resetTab:3];[self.instances showProfileIdentifier:name];
+        });
+    });
 }
 - (void)showCreate:(DriftCatalogRecord *)record{
     DriftCreateInstanceViewController *vc=[self.creationService createControllerWithDark:self.themeDark version:record];__weak typeof(self) weak=self;

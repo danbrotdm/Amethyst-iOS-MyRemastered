@@ -29,5 +29,9 @@ void DriftCheckProfilePublication(void){
         Require(![store replaceProfileNamed:@"new" expected:profile replacement:renamed newName:@"renamed" error:&error]&&store.profiles[@"new"]&&!store.profiles[@"renamed"],@"Failed edit must preserve old profile");
         Require([store replaceProfileNamed:@"new" expected:profile replacement:renamed newName:@"renamed" error:nil],@"Verified rename should write exact key");
         disk=parseJSONFromFile(store.profilePath);Require([disk[@"profiles"][@"renamed"][@"lastVersionId"] isEqual:profile[@"lastVersionId"]]&&!disk[@"profiles"][@"new"],@"Renamed profile must reopen under exact key");
+        failNextWrite=YES;Require(![store removeProfileNamed:@"existing" expected:store.profiles[@"existing"] error:&error]&&store.profiles[@"existing"]&&[store.selectedProfileName isEqual:@"existing"],@"Failed removal must preserve selected profile and files");
+        Require([store removeProfileNamed:@"existing" expected:store.profiles[@"existing"] error:nil]&&[store.selectedProfileName isEqual:@"renamed"],@"Remove selected profile must atomically switch to remaining profile");
+        disk=parseJSONFromFile(store.profilePath);Require(!disk[@"profiles"][@"existing"]&&[disk[@"selectedProfile"] isEqual:@"renamed"],@"Profile removal must reopen with valid selection");
+        Require(![store removeProfileNamed:@"renamed" expected:renamed error:nil],@"Last profile must remain");
     }@finally{[NSFileManager.defaultManager removeItemAtPath:folder error:nil];}
 }

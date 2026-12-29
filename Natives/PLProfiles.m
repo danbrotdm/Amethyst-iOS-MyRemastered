@@ -196,6 +196,18 @@ static PLProfiles* current;
     }
 }
 
+- (BOOL)removeProfileNamed:(NSString *)name expected:(NSDictionary *)expected error:(NSError **)error {
+    @synchronized(self){
+        if(!name.length||!expected||!self.profilePath.length||self.profiles.count<=1||![self.profiles[name] isEqual:expected]){
+            if(error)*error=[NSError errorWithDomain:@"PLProfiles" code:5 userInfo:@{NSLocalizedDescriptionKey:@"The instance changed or it is the last remaining instance."}];return NO;
+        }
+        NSMutableDictionary*candidate=[self.profileDict mutableCopy],*profiles=[self.profiles mutableCopy];[profiles removeObjectForKey:name];candidate[@"profiles"]=profiles;
+        if([candidate[@"selectedProfile"] isEqual:name])candidate[@"selectedProfile"]=[profiles.allKeys sortedArrayUsingSelector:@selector(localizedStandardCompare:)].firstObject;
+        id sanitized=[self jsonSanitizedObject:candidate];NSError*failure=[NSJSONSerialization isValidJSONObject:sanitized]?saveJSONToFile(sanitized,self.profilePath):[NSError errorWithDomain:@"PLProfiles" code:6 userInfo:@{NSLocalizedDescriptionKey:@"Could not save instance removal."}];
+        if(failure){if(error)*error=failure;return NO;}self.profileDict=candidate;return YES;
+    }
+}
+
 - (void)saveProfile:(NSMutableDictionary<NSString *, NSString *> *)profile withName:(NSString *)name {
     if (!self.profileDict[@"profiles"]) {
         self.profileDict[@"profiles"] = [NSMutableDictionary dictionary];

@@ -20,6 +20,7 @@
 - (void)save;
 // Atomic new-profile publication: prior profiles stay untouched on save failure.
 - (BOOL)insertNewProfile:(NSMutableDictionary *)profile withName:(NSString *)name error:(NSError **)error;
+- (BOOL)removeProfileNamed:(NSString *)name expected:(NSDictionary *)expected error:(NSError **)error;
 - (BOOL)replaceProfileNamed:(NSString *)name expected:(NSDictionary *)expected replacement:(NSMutableDictionary *)replacement newName:(NSString *)newName error:(NSError **)error;
 
 // 新增：修复构建错误 - 添加缺失的方法声明

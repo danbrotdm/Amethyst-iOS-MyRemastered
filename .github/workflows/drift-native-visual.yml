@@ -14,6 +14,10 @@ jobs:
         with:
           sparse-checkout: |
             Natives/Drift
+            Natives/DriftLive*.h
+            Natives/DriftLive*.m
+            Natives/ModpackExportService.h
+            Natives/ModpackExportService.m
             Natives/DriftLiveLoader.h
             Natives/DriftLiveLoader.m
             Natives/installer/FabricUtils.h

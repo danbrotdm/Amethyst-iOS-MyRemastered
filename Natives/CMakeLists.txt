@@ -693,6 +693,10 @@ add_executable(AngelAuraAmethyst
   Drift/DriftSettingsSchema.m
   Drift/DriftSettingsViewController.m
   DriftLiveSettings.m
+  Drift/DriftAccountsViewController.m
+  DriftLiveAccounts.m
+  Drift/DriftAIViewController.m
+  DriftLiveAI.m
   DriftLiveInstanceCreation.m
   DriftLiveAssetInstaller.m
   Drift/DriftDownloadTabViewController.m

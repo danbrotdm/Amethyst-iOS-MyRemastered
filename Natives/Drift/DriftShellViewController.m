@@ -7,6 +7,8 @@
 #import "DriftCatalogViewController.h"
 #import "DriftDownloadTabViewController.h"
 #import "DriftSettingsViewController.h"
+#import "DriftAccountsViewController.h"
+#import "DriftAIViewController.h"
 
 @interface DriftShellViewController ()
 @property(nonatomic,strong) NSMutableDictionary<NSNumber *,UIViewController *> *destinations;
@@ -86,7 +88,7 @@
 - (void)viewDidLayoutSubviews{
     [super viewDidLayoutSubviews];
     CGRect b=self.view.bounds;UIEdgeInsets s=self.view.safeAreaInsets;
-    BOOL home=self.selectedIndex==0;
+    BOOL home=self.selectedIndex==0&&[self.activeController.view isKindOfClass:DriftHomeView.class];
     DriftLayout layout=DriftMakeLayout(b.size.width,b.size.height,(DriftInsets){s.top,s.left,s.bottom,s.right},[self cutoutForWidth:b.size.width],home);
     self.currentLayout=layout;
     self.view.backgroundColor=DriftColor(DriftBackground,self.dark,home);
@@ -118,6 +120,12 @@
             [v layoutIfNeeded];
         }else if([self.activeController isKindOfClass:DriftDownloadTabViewController.class]){
             [(DriftDownloadTabViewController *)self.activeController setDriftContentWidth:r.w];
+            [v layoutIfNeeded];
+        }else if([self.activeController isKindOfClass:DriftAIViewController.class]){
+            [(DriftAIViewController *)self.activeController setDriftContentWidth:r.w];
+            [v layoutIfNeeded];
+        }else if([self.activeController isKindOfClass:DriftAccountsViewController.class]){
+            [(DriftAccountsViewController *)self.activeController setDriftContentWidth:r.w];
             [v layoutIfNeeded];
         }else if([self.activeController isKindOfClass:DriftSettingsViewController.class]){
             [(DriftSettingsViewController *)self.activeController setDriftContentWidth:r.w];

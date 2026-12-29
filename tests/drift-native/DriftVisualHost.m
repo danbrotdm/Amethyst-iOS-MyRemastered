@@ -10,6 +10,8 @@
 #import "../../Natives/Drift/DriftDownloadTabViewController.h"
 #import "../../Natives/Drift/DriftCreateInstanceViewController.h"
 #import "../../Natives/Drift/DriftSettingsViewController.h"
+#import "../../Natives/Drift/DriftAccountsViewController.h"
+#import "../../Natives/Drift/DriftAIViewController.h"
 
 void DriftCheckNavigation(DriftNavigationView *,DriftLayout);
 void DriftCheckHome(DriftHomeView *,DriftLayout);
@@ -25,6 +27,10 @@ void DriftCheckCreation(DriftCreateInstanceViewController *);
 void DriftCheckModpackReview(DriftModpackReviewViewController *);
 DriftSettingsViewController *DriftSettingsFixture(void);
 void DriftCheckSettings(DriftSettingsViewController *);
+DriftAccountsViewController *DriftAccountsFixture(void);
+void DriftCheckAccounts(DriftAccountsViewController *,BOOL);
+DriftAIViewController *DriftAIFixture(void);
+void DriftCheckAI(DriftAIViewController *,NSString *);
 void DriftCheckCatalogNavigation(DriftDownloadTabViewController *,DriftCatalogViewController *,DriftDownloadCenterViewController *);
 static DriftNavigationView *FindNav(UIView *view){
     if([view isKindOfClass:DriftNavigationView.class])return (DriftNavigationView *)view;
@@ -67,7 +73,10 @@ static void WriteTestFile(NSString *name, NSString *value) {
 @property(nonatomic,strong) DriftCreateInstanceViewController *creation;
 @property(nonatomic,strong) DriftModpackReviewViewController *modpack;
 @property(nonatomic,strong) DriftSettingsViewController *settings;
-@property(nonatomic) BOOL showDownloads,showInstances,showInstanceDetail,showCatalog,showAssetReview,showCreate,showModpack,showSettings,showSettingsPanel;
+@property(nonatomic,strong) DriftAccountsViewController *accounts;
+@property(nonatomic,strong) DriftAIViewController *ai;
+@property(nonatomic,copy) NSString *aiScreen;
+@property(nonatomic) BOOL showDownloads,showInstances,showInstanceDetail,showCatalog,showAssetReview,showCreate,showModpack,showSettings,showSettingsPanel,showAccounts,showAccountsAdd;
 @property(nonatomic) NSInteger attempts;
 @property(nonatomic) UIInterfaceOrientation desired;
 @end
@@ -86,7 +95,8 @@ static void WriteTestFile(NSString *name, NSString *value) {
     state.recents=@[Profile(@"Fabric",@"1.21.1 · Fabric · Yesterday",@"weave"),Profile(@"Vanilla 1.20.4",@"1.20.4 · Vanilla · Earlier",@"grassblock")];
     state.launchTitle=@"Play";state.launchEnabled=YES;state.jitTitle=@"JIT ready";state.jitReady=YES;state.runtime=@"Java 21";
     [self.home applyState:state];
-    UIViewController *vc=[UIViewController new];vc.view=self.home;[self.shell registerDestination:vc atIndex:0];
+    NSString *mode=NSProcessInfo.processInfo.environment[@"DRIFT_TEST_SCREEN"];self.showAccountsAdd=[mode isEqual:@"accounts-add"];self.showAccounts=self.showAccountsAdd||[mode isEqual:@"accounts"];
+    UIViewController *vc=[UIViewController new];vc.view=self.home;if(self.showAccounts){self.accounts=DriftAccountsFixture();[self.shell registerDestination:self.accounts atIndex:0];}else [self.shell registerDestination:vc atIndex:0];
     self.downloads=[[DriftDownloadCenterViewController alloc]initWithDark:YES];
     DriftDownloadRecord *transfer=[DriftDownloadRecord new];transfer.identifier=@"fixture-transfer";transfer.name=@"Minecraft 26.4";transfer.status=@"Downloading";transfer.detail=@"65 MB / 100 MB";transfer.progress=.65;transfer.active=YES;transfer.canPause=YES;transfer.canCancel=YES;
     NSMutableArray *history=[NSMutableArray array];for(NSString *name in @[@"Java 21",@"Fabric Loader",@"Resource pack"]){DriftDownloadRecord *r=[DriftDownloadRecord new];r.identifier=name;r.name=name;r.status=@"Completed";r.successful=YES;[history addObject:r];}
@@ -116,6 +126,7 @@ static void WriteTestFile(NSString *name, NSString *value) {
     else [self.shell registerDestination:self.instances atIndex:3];
     self.showInstanceDetail=[testScreen isEqualToString:@"instance-detail"];
     self.showInstances=self.showInstanceDetail||[testScreen isEqualToString:@"instances"];
+    if([@[@"ai",@"ai-chat",@"ai-provider"] containsObject:testScreen]){self.aiScreen=testScreen;self.ai=DriftAIFixture();[self.shell registerDestination:self.ai atIndex:2];[self.shell selectDestination:2];}
     self.showSettingsPanel=[testScreen isEqual:@"settings-panel"];self.showSettings=self.showSettingsPanel||[testScreen isEqual:@"settings"];
     if(self.showSettings){self.settings=DriftSettingsFixture();[self.shell registerDestination:self.settings atIndex:4];[self.shell selectDestination:4];}
     else if(self.showInstances||self.showCreate||self.showModpack)[self.shell selectDestination:3];
@@ -144,6 +155,8 @@ static void WriteTestFile(NSString *name, NSString *value) {
         DriftCheckNavigation(FindNav(self.shell.view),layout);
         DriftCheckProfileLibrary();DriftCheckCatalogData();
         if(self.showDownloads){if(self.shell.selectedIndex!=1)@throw [NSException exceptionWithName:@"DownloadRoute" reason:@"Destination not selected" userInfo:nil];DriftCheckDownloads(self.downloads);}
+        else if(self.aiScreen){DriftCheckAI(self.ai,self.aiScreen);[self.ai.view layoutIfNeeded];}
+        else if(self.showAccounts){DriftCheckAccounts(self.accounts,self.showAccountsAdd);[self.accounts.view layoutIfNeeded];}
         else if(self.showSettings){DriftCheckSettings(self.settings);if(self.showSettingsPanel)[self.settings showSettingsRoute:@"settings-video"];[self.settings.view layoutIfNeeded];}
         else if(self.showCreate)DriftCheckCreation(self.creation);
         else if(self.showModpack)DriftCheckModpackReview(self.modpack);

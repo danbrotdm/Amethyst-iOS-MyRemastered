@@ -14,6 +14,24 @@ jobs:
         with:
           sparse-checkout: |
             Natives/Drift
+            Natives/DriftLiveAI.h
+            Natives/DriftLiveAI.m
+            Natives/AI/AiAgent.h
+            Natives/AI/AiAgent.m
+            Natives/AI/AiSessionStore.h
+            Natives/AI/AiSession.h
+            Natives/AI/AiMessage.h
+            Natives/AI/AiProviderStore.h
+            Natives/AI/AiProvider.h
+            Natives/AI/AiAPIClient.h
+            Natives/AI/AiToolRegistry.h
+            Natives/AI/AiSafetyManager.h
+            Natives/MarkdownParser.h
+            Natives/DriftLiveAccounts.h
+            Natives/DriftLiveAccounts.m
+            Natives/AvatarManager.h
+            Natives/authenticator/BaseAuthenticator.h
+            Natives/authenticator/ThirdPartyAuthenticator.h
             Natives/DriftLiveSettings.h
             Natives/DriftLiveSettings.m
             Natives/AMEGlassStyle.h

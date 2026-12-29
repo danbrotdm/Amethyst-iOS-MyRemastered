@@ -327,8 +327,7 @@ static NSError *AmeStepError(NSString *stepName, NSString *hint, NSInteger code,
 - (void)refreshTokenWithCallback:(Callback)callback {
     // Move tokens to keychain if we haven't
     if (!self.tokenData) {
-        showDialog(localize(@"Error", nil), @"Failed to load account tokens from keychain");
-        callback(nil, YES);
+        callback([NSError errorWithDomain:@"MicrosoftAuthenticator" code:2007 userInfo:@{NSLocalizedDescriptionKey:@"Failed to load account tokens from keychain"}], NO);
         return;
     }
 

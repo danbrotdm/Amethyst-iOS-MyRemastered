@@ -24,6 +24,8 @@ static NSString * const kAiSessionMessagesDidChangeNotification = @"AiSessionMes
 
 // 工具循环运行时状态（一次 sendUserMessage 生命周期内有效）
 @property (nonatomic, assign) BOOL running;
+@property (nonatomic) NSUInteger flowGeneration;
+@property (nonatomic, copy) dispatch_block_t closePendingToolResults;
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NSNumber *> *attempts; // toolCallID -> 已尝试次数
 @property (nonatomic, assign) NSInteger toolRound;                                   // 当前工具轮数
 @end
@@ -140,6 +142,7 @@ static NSString * const kAiSessionMessagesDidChangeNotification = @"AiSessionMes
     }
 
     // 初始化循环状态
+    self.flowGeneration++;
     self.running = YES;
     self.toolRound = 0;
     [self.attempts removeAllObjects];
@@ -304,6 +307,7 @@ static NSString * const kAiSessionMessagesDidChangeNotification = @"AiSessionMes
     [self saveSession:session];
     [self notifyMessagesChanged:session];
 
+    const NSUInteger generation = self.flowGeneration;
     const NSUInteger total = orderedCalls.count;
     if (total == 0) {
         [self startRoundInSession:session provider:provider chunkHandler:chunkHandler completionHandler:completionHandler];
@@ -322,7 +326,7 @@ static NSString * const kAiSessionMessagesDidChangeNotification = @"AiSessionMes
     // 填槽并从 appendCursor 起连续 append（保序且尽量即时）
     void (^storeResult)(NSUInteger, AiMessage *) = ^(NSUInteger idx, AiMessage *msg) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
-        if (!strongSelf) return;
+        if (!strongSelf || strongSelf.flowGeneration != generation) return;
         if (idx < slots.count) slots[idx] = msg;
         while (appendCursor < total &&
                ![[slots objectAtIndex:appendCursor] isKindOfClass:[NSNull class]]) {
@@ -333,10 +337,26 @@ static NSString * const kAiSessionMessagesDidChangeNotification = @"AiSessionMes
         [strongSelf notifyMessagesChanged:session];
     };
 
+    // Stop closes missing tool responses in their original conversation, so a new
+    // request cannot inherit an unpaired tool_call or resume an older confirmation.
+    self.closePendingToolResults = ^{
+        for (NSUInteger idx = 0; idx < total; idx++) {
+            if (![slots[idx] isKindOfClass:NSNull.class]) continue;
+            NSDictionary *call = orderedCalls[idx];
+            NSString *cid = call[@"id"];
+            if (!cid.length) cid = [NSString stringWithFormat:@"call_%ld", (long)[call[@"index"] integerValue]];
+            AiMessage *result = [AiMessage toolResultMessageWithContent:@"Stopped waiting for this tool. An action already approved may finish independently." toolCallID:cid];
+            result.toolName = call[@"name"] ?: @"";
+            result.toolSucceeded = NO;
+            storeResult(idx, result);
+        }
+    };
+
     // 该轮全部工具执行完毕
     void (^finishRound)(void) = ^{
         __strong typeof(weakSelf) strongSelf = weakSelf;
-        if (!strongSelf || !strongSelf.running) return;
+        if (!strongSelf || !strongSelf.running || strongSelf.flowGeneration != generation) return;
+        strongSelf.closePendingToolResults = nil;
         if (terminalError) {
             // 达到重试上限，以最终错误结束本轮
             strongSelf.running = NO;
@@ -360,7 +380,7 @@ static NSString * const kAiSessionMessagesDidChangeNotification = @"AiSessionMes
     // 执行第 idx 个调用（完成后调用 done；done 可为 nil）
     void (^executeCallAt)(NSUInteger, dispatch_block_t) = ^(NSUInteger idx, dispatch_block_t done) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
-        if (!strongSelf || !strongSelf.running) { if (done) done(); return; }
+        if (!strongSelf || !strongSelf.running || strongSelf.flowGeneration != generation) { if (done) done(); return; }
 
         NSDictionary *call = orderedCalls[idx];
         NSString *callID = call[@"id"];
@@ -397,12 +417,12 @@ static NSString * const kAiSessionMessagesDidChangeNotification = @"AiSessionMes
 
         void (^proceed)(void) = ^{
             __strong typeof(weakSelf) ss2 = weakSelf;
-            if (!ss2 || !ss2.running) { if (done) done(); return; }
+            if (!ss2 || !ss2.running || ss2.flowGeneration != generation) { if (done) done(); return; }
             [[AiToolRegistry sharedRegistry] executeToolNamed:name ?: @""
                                                        params:normalizedParams
                                                    completion:^(NSString * _Nullable result, NSError * _Nullable error) {
                 __strong typeof(weakSelf) ss3 = weakSelf;
-                if (!ss3) { if (done) done(); return; }
+                if (!ss3 || ss3.flowGeneration != generation) { if (done) done(); return; }
                 NSString *content = result;
                 if (content.length == 0 && error) content = error.localizedDescription;
                 if (content.length == 0) content = @"(No result)";
@@ -420,7 +440,7 @@ static NSString * const kAiSessionMessagesDidChangeNotification = @"AiSessionMes
                                                                   message:[NSString stringWithFormat:@"Review the arguments before continuing:\n%@", arguments]
                                                               completion:^(BOOL approved) {
                 __strong typeof(weakSelf) ss4 = weakSelf;
-                if (!ss4 || !ss4.running) { if (done) done(); return; }
+                if (!ss4 || !ss4.running || ss4.flowGeneration != generation) { if (done) done(); return; }
                 if (!approved) {
                     AiMessage *cancelMsg = [AiMessage toolResultMessageWithContent:@"You cancelled this action." toolCallID:callID];
                     cancelMsg.toolName = name ?: @"";
@@ -469,6 +489,9 @@ static NSString * const kAiSessionMessagesDidChangeNotification = @"AiSessionMes
 #pragma mark - 停止
 
 - (void)stopCurrent {
+    if (self.closePendingToolResults) self.closePendingToolResults();
+    self.closePendingToolResults = nil;
+    self.flowGeneration++;
     if (self.client) [self.client stop];
     self.running = NO;
 }

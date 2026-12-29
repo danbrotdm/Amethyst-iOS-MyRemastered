@@ -26,6 +26,9 @@ with tempfile.TemporaryDirectory(prefix='drift-visual-') as tmp:
     subprocess.run(['xcrun','--sdk','iphonesimulator','clang','-target',platform.machine()+'-apple-ios14.0-simulator','-isysroot',sdk,'-fobjc-arc','-fblocks','-I',str(root/'Natives'),'-I',str(root/'Natives/external/UnzipKit'),'-fsyntax-only',str(root/'Natives/DriftLiveAssetInstaller.m')],check=True)
     subprocess.run(['xcrun','--sdk','iphonesimulator','clang','-target',platform.machine()+'-apple-ios14.0-simulator','-isysroot',sdk,'-fobjc-arc','-fblocks','-I',str(root/'Natives'),'-fsyntax-only',str(root/'Natives/DriftLiveInstanceCreation.m')],check=True)
     subprocess.run(['xcrun','--sdk','iphonesimulator','clang','-target',platform.machine()+'-apple-ios14.0-simulator','-isysroot',sdk,'-fobjc-arc','-fblocks','-I',str(root/'Natives'),'-fsyntax-only',str(root/'Natives/DriftLiveSettings.m')],check=True)
+    subprocess.run(['xcrun','--sdk','iphonesimulator','clang','-target',platform.machine()+'-apple-ios14.0-simulator','-isysroot',sdk,'-fobjc-arc','-fblocks','-I',str(root/'Natives'),'-fsyntax-only',str(root/'Natives/DriftLiveAccounts.m')],check=True)
+    for adapter in ('DriftLiveAI.m','AI/AiAgent.m'):
+        subprocess.run(['xcrun','--sdk','iphonesimulator','clang','-target',platform.machine()+'-apple-ios14.0-simulator','-isysroot',sdk,'-fobjc-arc','-fblocks','-I',str(root/'Natives'),'-fsyntax-only',str(root/'Natives'/adapter)],check=True)
     plist={'CFBundleIdentifier':bundle,'CFBundleName':'DriftVisual','CFBundleExecutable':'DriftVisual','CFBundlePackageType':'APPL','CFBundleVersion':'1','CFBundleShortVersionString':'1.0','UIDeviceFamily':[1],'CFBundleSupportedPlatforms':['iPhoneSimulator'],'MinimumOSVersion':'14.0',
            'UISupportedInterfaceOrientations':['UIInterfaceOrientationPortrait','UIInterfaceOrientationLandscapeLeft','UIInterfaceOrientationLandscapeRight'],
            'UILaunchScreen':{},'UIApplicationSceneManifest':{'UIApplicationSupportsMultipleScenes':False,'UISceneConfigurations':{'UIWindowSceneSessionRoleApplication':[{'UISceneConfigurationName':'Default Configuration','UISceneDelegateClassName':'DriftTestScene'}]}}}
@@ -39,7 +42,8 @@ with tempfile.TemporaryDirectory(prefix='drift-visual-') as tmp:
         sim('boot',device);sim('bootstatus',device,'-b');sim('install',device,str(app))
         print('Simulator booted and test host installed',flush=True)
         data=Path(sim('get_app_container',device,bundle,'data'))/'Documents'
-        for screen,orientation in [(screen,o) for screen in ['home','downloads','instances','instance-detail','catalog','asset-review','settings'] for o in ['portrait','landscape-left','landscape-right']]+[(screen,o) for screen in ['create-review','modpack-review','settings-panel'] for o in ['portrait','landscape-left']]:
+        results={}
+        for screen,orientation in [(screen,o) for screen in ['home','downloads','instances','instance-detail','catalog','asset-review','settings','accounts','ai','ai-chat'] for o in ['portrait','landscape-left','landscape-right']]+[(screen,o) for screen in ['create-review','modpack-review','settings-panel','accounts-add','ai-provider'] for o in ['portrait','landscape-left']]:
             capture=orientation if screen=='home' else screen+'-'+orientation
             for name in ('result.txt','stage.txt'):(data/name).unlink(missing_ok=True)
             print(f'Launching {screen} {orientation}',flush=True)
@@ -63,7 +67,10 @@ with tempfile.TemporaryDirectory(prefix='drift-visual-') as tmp:
                     result=(data/'result.txt').read_text()
                     if result!='ok':
                         subprocess.run(['xcrun','simctl','io',device,'screenshot',str(dest/(capture+'-failed.png'))],check=False)
-                        raise RuntimeError(f'{orientation}: {result}')
+                        results[capture]=result
+                        (dest/'results.json').write_text(json.dumps(results,indent=2))
+                        print(f'{capture}: FAILED: {result}',flush=True)
+                        continue
                     time.sleep(1)
                     sim('io',device,'screenshot',str(dest/(capture+'.png')))
                 finally:
@@ -73,7 +80,11 @@ with tempfile.TemporaryDirectory(prefix='drift-visual-') as tmp:
                         try:host.wait(timeout=10)
                         except subprocess.TimeoutExpired:host.kill();host.wait()
 
+            results[capture]='ok'
+            (dest/'results.json').write_text(json.dumps(results,indent=2))
             print(f'{capture}: native geometry, labels and screenshot captured',flush=True)
+        failures={k:v for k,v in results.items() if v!='ok'}
+        if failures: raise RuntimeError(f'Native visual assertions failed: {failures}')
         print('Native Home/dock/rail checks passed; inspect screenshots against V12 before calling visual fidelity complete.')
     finally:
         subprocess.run(['xcrun','simctl','shutdown',device],check=False)

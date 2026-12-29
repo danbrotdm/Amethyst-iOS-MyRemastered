@@ -12,7 +12,10 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic,copy,nullable) void (^didRequestNewInstance)(DriftCatalogRecord *record,DriftAssetRelease *release);
 - (instancetype)initWithCatalog:(DriftCatalogViewController *)catalog center:(DriftDownloadCenterViewController *)center;
 - (void)showDownloadCenter;
+- (BOOL)showTransferIdentifier:(NSString *)identifier;
+@property(nonatomic,copy,nullable) BOOL (^canLeaveCenter)(void);
 - (void)showCatalog;
+- (void)showCategory:(NSString *)category preferredProfile:(nullable NSString *)identifier;
 - (BOOL)showAssetRecord:(DriftCatalogRecord *)record;
 - (void)setDriftContentWidth:(CGFloat)width;
 @property(nonatomic,copy,nullable) void (^didOpenRoute)(NSString *route);

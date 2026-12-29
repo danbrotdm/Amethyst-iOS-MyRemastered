@@ -575,8 +575,8 @@ void init_loadDefaultEnv() {
     NSLog(@"[JavaLauncher]   UIScreen.maximumFramesPerSecond=%d", (int)UIScreen.mainScreen.maximumFramesPerSecond);
 }
 
-void init_loadCustomEnv() {
-    NSString *envvars = getPrefObject(@"java.env_variables");
+void init_loadCustomEnv(BOOL useProfile) {
+    NSString *envvars = useProfile?[PLProfiles resolveKeyForCurrentProfile:@"envVariables"]:getPrefObject(@"java.env_variables");
     if (envvars == nil) return;
     NSLog(@"[JavaLauncher] Reading custom environment variables");
     for (NSString *line in [envvars componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceCharacterSet]) {
@@ -588,7 +588,7 @@ void init_loadCustomEnv() {
         NSString *key = [line substringToIndex:range.location];
         NSString *value = [line substringFromIndex:range.location+range.length];
         setenv(key.UTF8String, value.UTF8String, 1);
-        NSLog(@"[JavaLauncher] Added custom env variable: %@", line);
+        NSLog(@"[JavaLauncher] Added custom env variable: %@", key);
     }
 }
 
@@ -1312,7 +1312,7 @@ int launchJVM(NSString *accountId, id launchTarget, int width, int height, int m
     }
 
     init_loadDefaultEnv();
-    init_loadCustomEnv();
+    init_loadCustomEnv([launchTarget isKindOfClass:NSDictionary.class]);
 
     // 武装崩溃捕获：游戏闪退时 latestlog.txt 会随进程一起消失，只有这里写的
     // native-crash.log 能留下崩溃栈。
@@ -3173,7 +3173,7 @@ int launchHeadlessJVM(NSString *mainClass, NSArray<NSString *> *args, int minJav
     }
 
     init_loadDefaultEnv();
-    init_loadCustomEnv();
+    init_loadCustomEnv(NO);
 
     // 安装器阶段同样可能崩（Forge/NeoForge processors），一并捕获。
     // 位置同 launchJVM：必须在 init_loadCustomEnv() 之后才能读到开关。

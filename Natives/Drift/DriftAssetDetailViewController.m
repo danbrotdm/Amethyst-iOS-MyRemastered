@@ -100,7 +100,8 @@ static UIStackView *DriftAssetStack(NSArray *views,UILayoutConstraintAxis axis,C
         }
     }else if(self.page==DriftAssetTargets){
         [self addRow:NSLocalizedString(@"Selected file",nil) text:self.selectedRelease.name identifier:nil handler:nil];
-        for(DriftInstanceSummary *p in self.targets.profiles){
+        NSArray *ordered=[self.targets.profiles sortedArrayUsingComparator:^NSComparisonResult(DriftInstanceSummary *a,DriftInstanceSummary *b){BOOL ap=[a.identifier isEqual:self.preferredProfileIdentifier],bp=[b.identifier isEqual:self.preferredProfileIdentifier];return ap==bp?NSOrderedSame:ap?NSOrderedAscending:NSOrderedDescending;}];
+        for(DriftInstanceSummary *p in ordered){
             BOOL compatible=[self.selectedRelease compatibleWithProfile:p category:self.record.category];
             NSString *text=[NSString stringWithFormat:@"%@ · %@%@",p.displayVersion,p.loader,compatible?@"":NSLocalizedString(@" · Incompatible",nil)];
             void (^choose)(void)=nil;if(compatible)choose=^{[weakSelf chooseTarget:p];};

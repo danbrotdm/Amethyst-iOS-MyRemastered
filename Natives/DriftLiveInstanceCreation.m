@@ -1,5 +1,7 @@
 #import "DriftLiveInstanceCreation.h"
 #import "PLProfiles.h"
+#import "LauncherPreferences.h"
+extern NSMutableArray<NSDictionary *> *remoteVersionList;
 #import "MinecraftResourceDownloadTask.h"
 #import "DownloadTaskItem.h"
 #import "DownloadTaskManager.h"
@@ -54,6 +56,7 @@ static BOOL DriftCreationNameValid(NSString *value){return value.length&&value.l
         __strong typeof(weakSelf) s=weakSelf;if(!s)return;
         NSDictionary *entry=nil;for(id v in [manifest[@"versions"] isKindOfClass:NSArray.class]?manifest[@"versions"]:@[])if([v isKindOfClass:NSDictionary.class]&&[v[@"id"] isEqual:version.identifier]){entry=v;break;}
         if(!entry||![root isEqual:DriftCreationRoot()]||![storePath isEqual:PLProfiles.current.profilePath.stringByResolvingSymlinksInPath]){s.busy=NO;completion(nil,error?:DriftCreateError(NSLocalizedString(@"Minecraft version or active game directory changed.",nil)));return;}
+        remoteVersionList=[manifest[@"versions"] mutableCopy];if([manifest[@"latest"] isKindOfClass:NSDictionary.class])setPrefObject(@"internal.latest_version",manifest[@"latest"]);
         // The manifest-backed JSON and all libraries/assets use the existing
         // resource downloader and manager-owned verification state.
         MinecraftResourceDownloadTask *task=[MinecraftResourceDownloadTask new];task.maxRetryCount=3;s.activeTask=task;
@@ -70,13 +73,13 @@ static BOOL DriftCreationNameValid(NSString *value){return value.length&&value.l
                 NSError *dirError=nil;NSFileManager *fm=NSFileManager.defaultManager;NSString *parent=[folder stringByDeletingLastPathComponent];
                 if(![fm createDirectoryAtPath:parent withIntermediateDirectories:YES attributes:nil error:&dirError]||[fm fileExistsAtPath:folder]||![fm createDirectoryAtPath:folder withIntermediateDirectories:NO attributes:nil error:&dirError]){completion(nil,dirError?:DriftCreateError(NSLocalizedString(@"Could not create a new isolated directory.",nil)));return;}
                 NSMutableDictionary *profile=[@{@"name":name,@"lastVersionId":version.identifier,@"gameDir":[@"./" stringByAppendingString:relative],@"versionIsolation":@"1",@"type":@"custom",@"created":[NSDate date].description} mutableCopy];
-                [fresh saveProfile:profile withName:name];
+                NSError *saveError=nil;if(![fresh insertNewProfile:profile withName:name error:&saveError]){if([fm contentsOfDirectoryAtPath:folder error:nil].count==0)[fm removeItemAtPath:folder error:nil];completion(nil,saveError?:DriftCreateError(@"Could not save profile."));return;}
                 NSData *data=[NSData dataWithContentsOfFile:fresh.profilePath];
                 id saved=data?[NSJSONSerialization JSONObjectWithData:data options:0 error:nil]:nil;
                 id savedProfiles=[saved isKindOfClass:NSDictionary.class]?saved[@"profiles"]:nil;
                 id savedProfile=[savedProfiles isKindOfClass:NSDictionary.class]?savedProfiles[name]:nil;
                 if(![savedProfile isKindOfClass:NSDictionary.class]||![savedProfile[@"gameDir"] isEqual:profile[@"gameDir"]]||![savedProfile[@"lastVersionId"] isEqual:version.identifier]){
-                    if([fresh.profiles[name] isEqual:profile])[fresh.profiles removeObjectForKey:name];completion(nil,DriftCreateError(NSLocalizedString(@"Could not verify the saved profile.",nil)));return;
+                    completion(nil,DriftCreateError(NSLocalizedString(@"The profile was written but could not be reopened. Its data was preserved.",nil)));return;
                 }
                 [[NSNotificationCenter defaultCenter] postNotificationName:@"ReloadProfileList" object:nil];completion(name,nil);
             });

@@ -9,6 +9,7 @@
 #import "DriftSettingsViewController.h"
 #import "DriftAccountsViewController.h"
 #import "DriftAIViewController.h"
+#import "DriftResourceManagerViewController.h"
 
 @interface DriftShellViewController ()
 @property(nonatomic,strong) NSMutableDictionary<NSNumber *,UIViewController *> *destinations;
@@ -41,7 +42,7 @@
     [self.view addSubview:self.backdrop];
     self.gradient=[CAGradientLayer layer];[self.view.layer addSublayer:self.gradient];
     self.navigation=[[DriftNavigationView alloc] initWithTitles:self.titles liquid:self.liquid dark:YES];
-    __weak typeof(self) weakSelf=self;self.navigation.didSelect=^(NSInteger index){[weakSelf selectDestination:index];};
+    __weak typeof(self) weakSelf=self;self.navigation.didSelect=^(NSInteger index){if(!weakSelf.canSelectTab||weakSelf.canSelectTab(index))[weakSelf selectDestination:index];else weakSelf.navigation.selectedIndex=weakSelf.selectedIndex;};
     [self.view addSubview:self.navigation];
     [self selectDestination:self.selectedIndex];
 }
@@ -53,6 +54,12 @@
     self.destinations[@(index)]=controller;
     if(self.isViewLoaded && index==self.selectedIndex) [self selectDestination:index];
 }
+- (UIViewController *)visibleDestination{return self.activeController;}
+- (BOOL)replaceDestination:(UIViewController *)controller atIndex:(NSInteger)index{
+    if(!controller||index<0||index>=5||!self.destinations[@(index)]|| (controller.parentViewController&&controller!=self.activeController))return NO;
+    for(NSNumber *key in self.destinations)if(key.integerValue!=index&&self.destinations[key]==controller)return NO;
+    self.destinations[@(index)]=controller;if(self.isViewLoaded&&index==self.selectedIndex)return [self selectDestination:index];return YES;
+}
 - (BOOL)selectDestination:(NSInteger)index{
     UIViewController *next=self.destinations[@(index)];if(!next)return NO;
     if(!self.isViewLoaded){self.selectedIndex=index;return YES;}
@@ -63,14 +70,17 @@
         [next didMoveToParentViewController:self];self.activeController=next;
     }
     self.selectedIndex=index;self.navigation.selectedIndex=index;
-    self.overrideUserInterfaceStyle=(self.dark||index==0)?UIUserInterfaceStyleDark:UIUserInterfaceStyleLight;
-    [self.navigation setLiquid:self.liquid dark:self.dark||index==0];[self.view setNeedsLayout];
+    BOOL home=index==0&&[next.view isKindOfClass:DriftHomeView.class];
+    self.overrideUserInterfaceStyle=(self.dark||home)?UIUserInterfaceStyleDark:UIUserInterfaceStyleLight;
+    [self.navigation setLiquid:self.liquid dark:self.dark||home];[self.view setNeedsLayout];
+    if(self.didSelectTab)self.didSelectTab(index);
     return YES;
 }
 - (void)applyLiquid:(BOOL)liquid dark:(BOOL)dark{
     self.liquid=liquid;self.dark=dark;
-    self.overrideUserInterfaceStyle=(dark||self.selectedIndex==0)?UIUserInterfaceStyleDark:UIUserInterfaceStyleLight;
-    [self.navigation setLiquid:liquid dark:dark||self.selectedIndex==0];
+    BOOL home=self.selectedIndex==0&&[self.activeController.view isKindOfClass:DriftHomeView.class];
+    self.overrideUserInterfaceStyle=(dark||home)?UIUserInterfaceStyleDark:UIUserInterfaceStyleLight;
+    [self.navigation setLiquid:liquid dark:dark||home];
     [self.view setNeedsLayout];
 }
 - (void)setScenicImage:(UIImage *)image{[self loadViewIfNeeded];self.backdrop.image=image;}
@@ -121,6 +131,9 @@
         }else if([self.activeController isKindOfClass:DriftDownloadTabViewController.class]){
             [(DriftDownloadTabViewController *)self.activeController setDriftContentWidth:r.w];
             [v layoutIfNeeded];
+        }else if([self.activeController isKindOfClass:DriftResourceManagerViewController.class]){
+            [(DriftResourceManagerViewController *)self.activeController setDriftContentWidth:r.w];
+            [v layoutIfNeeded];
         }else if([self.activeController isKindOfClass:DriftAIViewController.class]){
             [(DriftAIViewController *)self.activeController setDriftContentWidth:r.w];
             [v layoutIfNeeded];
@@ -135,6 +148,6 @@
     [self.view bringSubviewToFront:self.navigation];
 }
 - (BOOL)shouldAutorotate{return YES;}
-- (UIStatusBarStyle)preferredStatusBarStyle{return self.selectedIndex==0||self.dark?UIStatusBarStyleLightContent:UIStatusBarStyleDarkContent;}
+- (UIStatusBarStyle)preferredStatusBarStyle{return (self.selectedIndex==0&&[self.activeController.view isKindOfClass:DriftHomeView.class])||self.dark?UIStatusBarStyleLightContent:UIStatusBarStyleDarkContent;}
 - (BOOL)prefersStatusBarHidden{return self.currentLayout.landscape;}
 @end

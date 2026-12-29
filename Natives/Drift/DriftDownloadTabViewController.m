@@ -6,6 +6,7 @@
 @property(nonatomic,readwrite) BOOL showingCenter;
 @property(nonatomic,strong,readwrite,nullable) DriftAssetDetailViewController *assetDetail;
 @property(nonatomic) CGFloat width;
+@property(nonatomic,copy) NSString *preferredProfile;
 @end
 @implementation DriftDownloadTabViewController
 - (instancetype)initWithCatalog:(DriftCatalogViewController *)catalog center:(DriftDownloadCenterViewController *)center{
@@ -13,15 +14,17 @@
         _catalog=catalog;_center=center;__weak typeof(self) weakSelf=self;
         _catalog.didOpenRoute=^(NSString *route){if([route isEqual:@"tasks"])[weakSelf showDownloadCenter];else if(weakSelf.didOpenRoute)weakSelf.didOpenRoute(route);};
         _catalog.didOpenRecord=^(DriftCatalogRecord *record){if(![weakSelf showAssetRecord:record]&&weakSelf.didOpenRecord)weakSelf.didOpenRecord(record);};
-        _center.didRequestBack=^{weakSelf.showingCenter=NO;[weakSelf displayCurrent];};
+        _center.didRequestBack=^{if(!weakSelf.canLeaveCenter||weakSelf.canLeaveCenter()){weakSelf.showingCenter=NO;[weakSelf displayCurrent];}};
     }return self;
 }
 - (void)viewDidLoad{[super viewDidLoad];self.view.backgroundColor=UIColor.clearColor;[self displayCurrent];}
 - (void)showDownloadCenter{self.showingCenter=YES;if(self.isViewLoaded)[self displayCurrent];}
+- (BOOL)showTransferIdentifier:(NSString *)identifier{[self showDownloadCenter];[self loadViewIfNeeded];return [self.center showTransferIdentifier:identifier];}
 - (void)showCatalog{self.showingCenter=NO;self.assetDetail=nil;if(self.isViewLoaded)[self displayCurrent];}
+- (void)showCategory:(NSString *)category preferredProfile:(NSString *)identifier{self.preferredProfile=identifier;[self showCatalog];[self.catalog loadViewIfNeeded];[self.catalog selectCategory:category];}
 - (BOOL)showAssetRecord:(DriftCatalogRecord *)record{
     if(record.source==DriftCatalogMinecraft||!self.makeAssetDetail)return NO;
-    DriftAssetDetailViewController *detail=self.makeAssetDetail(record);if(!detail)return NO;
+    DriftAssetDetailViewController *detail=self.makeAssetDetail(record);if(!detail)return NO;detail.preferredProfileIdentifier=self.preferredProfile;
     __weak typeof(self) weakSelf=self;detail.didRequestBack=^{[weakSelf showCatalog];};
     detail.didOpenTransfers=^{[weakSelf showDownloadCenter];};
     detail.didRequestNewInstance=^(DriftCatalogRecord *r,DriftAssetRelease *release){if(weakSelf.didRequestNewInstance)weakSelf.didRequestNewInstance(r,release);};

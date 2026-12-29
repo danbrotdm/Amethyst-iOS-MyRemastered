@@ -59,11 +59,20 @@ static NSString *DriftSafeFilename(NSDictionary *file){
 }
 static BOOL DriftFileValid(DriftAssetRelease *release){return release.downloadURL.length&&DriftSafeFilename(release.primaryFile).length>0;}
 static void DriftFinishOnMain(void (^reply)(NSError *),NSError *error){if(NSThread.isMainThread)reply(error);else dispatch_async(dispatch_get_main_queue(),^{reply(error);});}
+static BOOL DriftEnsureTargetFolder(DriftLiveAssetPlan *plan,NSString *category,NSError **error){
+    NSString *folderName=@{@"mod":@"mods",@"shader":@"shaderpacks",@"resourcepack":@"resourcepacks",@"datapack":@"datapacks",@"world":@"saves"}[category];
+    NSString *root=plan.targetStamp[@"directory"];if(!root.length||!folderName.length)return NO;
+    NSString *folder=[root stringByAppendingPathComponent:folderName];NSFileManager *fm=NSFileManager.defaultManager;
+    if(![folder isEqual:folder.stringByResolvingSymlinksInPath]){if(error)*error=DriftInstallError(@"The target resource folder is a symbolic link.");return NO;}
+    BOOL isDir=NO;if([fm fileExistsAtPath:folder isDirectory:&isDir]){if(!isDir&&error)*error=DriftInstallError(@"The target resource path is not a directory.");return isDir;}
+    return [fm createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:error];
+}
 static void DriftInstallMainFile(DriftAssetReview *review,DriftLiveAssetPlan *plan,void (^reply)(NSError *)){
     if(!DriftTargetCurrent(review,plan)){reply(DriftInstallError(NSLocalizedString(@"The target instance changed. Review it again before installing.",nil)));return;}
     DriftAssetRelease *release=review.assetRelease;DriftCatalogRecord *record=review.record;NSString *target=review.target.identifier;
     NSString *filename=DriftSafeFilename(release.primaryFile),*url=release.downloadURL,*sha1=release.fileSHA1;
     if(![release matchesRecord:record]||!filename.length||!url.length){reply(DriftInstallError(NSLocalizedString(@"Selected file is no longer valid.",nil)));return;}
+    NSError *folderError=nil;if(!DriftEnsureTargetFolder(plan,record.category,&folderError)){reply(folderError?:DriftInstallError(@"Could not prepare the exact target resource directory."));return;}
     if([record.category isEqual:@"mod"]){
         ModItem *item=[[ModItem alloc]initWithOnlineData:record.raw];item.selectedVersionDownloadURL=url;item.fileName=filename;item.fileSHA1=sha1;
         [ModService.sharedService downloadMod:item toProfile:target expectedSHA1:sha1 progress:nil completion:^(NSError *error){DriftFinishOnMain(reply,error);}];return;
@@ -92,6 +101,7 @@ static void DriftInstallRequired(DriftAssetReview *review,DriftLiveAssetPlan *pl
     NSString *url=DriftAssetString(file[@"url"]);NSURL *parsed=[NSURL URLWithString:url];
     if(!filename.length||!parsed.host.length||![@[@"https",@"http"] containsObject:parsed.scheme.lowercaseString]){reply(DriftInstallError(NSLocalizedString(@"A required dependency has no valid downloadable file.",nil)));return;}
     id hashes=file[@"hashes"];NSString *sha1=[hashes isKindOfClass:NSDictionary.class]?DriftAssetString(hashes[@"sha1"]):nil;
+    NSError *folderError=nil;if(!DriftEnsureTargetFolder(plan,@"mod",&folderError)){reply(folderError?:DriftInstallError(@"Could not prepare the exact target mods folder."));return;}
     ModItem *item=[ModItem new];item.displayName=version.name?:dep.projectId;item.fileName=filename;item.selectedVersionDownloadURL=url;item.fileSHA1=sha1.length?sha1:nil;
     [ModService.sharedService downloadMod:item toProfile:review.target.identifier expectedSHA1:item.fileSHA1 progress:nil completion:^(NSError *error){
         dispatch_async(dispatch_get_main_queue(),^{if(error){reply(error);return;}DriftInstallRequired(review,plan,index+1,reply);});

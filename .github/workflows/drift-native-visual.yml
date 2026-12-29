@@ -14,6 +14,23 @@ jobs:
         with:
           sparse-checkout: |
             Natives/Drift
+            Natives/DriftLiveProfileConfig.h
+            Natives/DriftLiveProfileConfig.m
+            Natives/VersionDataMigration.h
+            Natives/DriftLiveResources.h
+            Natives/DriftLiveResources.m
+            Natives/ModUpdateService.h
+            Natives/DriftLaunchCoordinator.h
+            Natives/DriftLaunchCoordinator.m
+            Natives/DriftNativeRootViewController.h
+            Natives/DriftNativeRootViewController.m
+            Natives/PLTaskProgressViewController.h
+            Natives/PLProfiles.m
+            Natives/utils.h
+            Natives/environ.h
+            Natives/jni.h
+            Natives/ios_uikit_bridge.h
+            Natives/external/AltKit/ALTServerConnection.h
             Natives/DriftLiveAI.h
             Natives/DriftLiveAI.m
             Natives/AI/AiAgent.h

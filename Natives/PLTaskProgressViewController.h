@@ -15,6 +15,10 @@ NS_ASSUME_NONNULL_BEGIN
  * 双端形态：iPhone PageSheet 全屏模态 / iPad FormSheet 居中卡片（约 560pt 宽），
  * 内容超高时内部滚动；深色模式通过系统动态色自动适配。
  */
+@protocol PLNativeDownloadDetailPresenting <NSObject>
+- (void)showNativeDownloadDetailWithTaskId:(NSString *)taskId;
+@end
+
 @interface PLTaskProgressViewController : UIViewController
 
 /// 当前展示的任务 ID（presentForTaskId: 替换任务时会变化）

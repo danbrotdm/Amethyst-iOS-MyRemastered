@@ -33,7 +33,7 @@ static UIStackView *AccountStack(NSArray *views,BOOL horizontal,CGFloat spacing)
 - (UIColor *)ink{return DriftColor(DriftText,self.dark,NO);}
 - (UIColor *)muted{return DriftColor(DriftMuted,self.dark,NO);}
 - (void)viewDidLoad{
-    [super viewDidLoad];self.view.backgroundColor=DriftColor(DriftBackground,self.dark,NO);
+    [super viewDidLoad];self.view.backgroundColor=UIColor.clearColor;
     self.header=AccountStack(@[],YES,10);self.scroll=[UIScrollView new];self.scroll.keyboardDismissMode=UIScrollViewKeyboardDismissModeOnDrag;self.scroll.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;
     self.body=AccountStack(@[],NO,8);self.body.translatesAutoresizingMaskIntoConstraints=NO;[self.scroll addSubview:self.body];
     UIStackView *root=AccountStack(@[self.header,self.scroll],NO,12);root.translatesAutoresizingMaskIntoConstraints=NO;[self.view addSubview:root];

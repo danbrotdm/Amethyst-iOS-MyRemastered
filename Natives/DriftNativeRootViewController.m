@@ -1,0 +1,208 @@
+#import "DriftNativeRootViewController.h"
+#import "Drift/DriftRouteStack.h"
+#import "Drift/DriftHomeView.h"
+#import "Drift/DriftInstancesViewController.h"
+#import "Drift/DriftLaunchProgressViewController.h"
+#import "Drift/DriftAppearance.h"
+#import "DriftLiveProfileLibrary.h"
+#import "DriftLiveCatalog.h"
+#import "DriftLiveInstanceCreation.h"
+#import "DriftLiveSettings.h"
+#import "DriftLiveAccounts.h"
+#import "DriftLiveAI.h"
+#import "DriftLiveResources.h"
+#import "DriftLiveProfileConfig.h"
+#import "DriftLaunchCoordinator.h"
+#import "authenticator/BaseAuthenticator.h"
+#import "PLProfiles.h"
+#import "PLVersionManifest.h"
+extern NSMutableArray<NSDictionary *> *remoteVersionList;
+#import "AvatarManager.h"
+#import "LauncherPreferences.h"
+#import "AMEGlassStyle.h"
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+extern BOOL AmeGameLandscapeLockActive(void);
+
+static NSString *DriftRootDirectory(void){const char *p=getenv("POJAV_GAME_DIR");return p?[@(p) stringByResolvingSymlinksInPath]:@"";}
+@interface DriftRootActionsPage : UIViewController
+- (instancetype)initWithDark:(BOOL)dark title:(NSString *)title subtitle:(NSString *)subtitle actions:(NSArray<NSDictionary *> *)actions back:(dispatch_block_t)back;
+@end
+@implementation DriftRootActionsPage
+- (instancetype)initWithDark:(BOOL)dark title:(NSString *)title subtitle:(NSString *)subtitle actions:(NSArray<NSDictionary *> *)actions back:(dispatch_block_t)back{
+    if((self=[super initWithNibName:nil bundle:nil])){
+        UIView *root=[UIView new];root.backgroundColor=UIColor.clearColor;self.view=root;
+        UIScrollView *scroll=[UIScrollView new];scroll.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;scroll.translatesAutoresizingMaskIntoConstraints=NO;[root addSubview:scroll];
+        UIStackView *body=[UIStackView new];body.axis=UILayoutConstraintAxisVertical;body.spacing=10;body.translatesAutoresizingMaskIntoConstraints=NO;[scroll addSubview:body];
+        UILabel *header=[UILabel new];header.text=title;header.font=[UIFont systemFontOfSize:25 weight:UIFontWeightBold];header.textColor=DriftColor(DriftText,dark,NO);header.numberOfLines=0;
+        UIButton *returnButton=[UIButton buttonWithType:UIButtonTypeSystem];[returnButton setTitle:@"‹ Back" forState:UIControlStateNormal];[returnButton setTitleColor:DriftColor(DriftAccent,dark,NO) forState:UIControlStateNormal];[returnButton.heightAnchor constraintGreaterThanOrEqualToConstant:44].active=YES;[returnButton addAction:[UIAction actionWithHandler:^(__kindof UIAction *a){if(back)back();}] forControlEvents:UIControlEventTouchUpInside];
+        UIStackView *top=[[UIStackView alloc]initWithArrangedSubviews:@[returnButton,header]];top.axis=UILayoutConstraintAxisHorizontal;top.spacing=10;[returnButton setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];[body addArrangedSubview:top];
+        UILabel *detail=[UILabel new];detail.text=subtitle;detail.font=[UIFont systemFontOfSize:14];detail.textColor=DriftColor(DriftMuted,dark,NO);detail.numberOfLines=0;if(subtitle.length)[body addArrangedSubview:detail];
+        for(NSDictionary *entry in actions){UIButton *button=[UIButton buttonWithType:UIButtonTypeSystem];[button setTitle:entry[@"title"] forState:UIControlStateNormal];[button setTitleColor:DriftColor(DriftText,dark,NO) forState:UIControlStateNormal];[button setImage:DriftIcon(entry[@"icon"]?:@"settings",YES) forState:UIControlStateNormal];button.tintColor=DriftColor(DriftAccent,dark,NO);button.contentHorizontalAlignment=UIControlContentHorizontalAlignmentLeading;button.titleLabel.font=[UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];button.titleLabel.adjustsFontSizeToFitWidth=YES;button.titleLabel.minimumScaleFactor=.75;button.contentEdgeInsets=UIEdgeInsetsMake(10,14,10,14);button.imageEdgeInsets=UIEdgeInsetsMake(0,0,0,8);button.backgroundColor=DriftColor(DriftSurface,dark,NO);button.layer.cornerRadius=18;[button.heightAnchor constraintGreaterThanOrEqualToConstant:58].active=YES;dispatch_block_t action=entry[@"action"];[button addAction:[UIAction actionWithHandler:^(__kindof UIAction *a){if(action)action();}] forControlEvents:UIControlEventTouchUpInside];[body addArrangedSubview:button];}
+        [NSLayoutConstraint activateConstraints:@[[scroll.leadingAnchor constraintEqualToAnchor:root.leadingAnchor],[scroll.trailingAnchor constraintEqualToAnchor:root.trailingAnchor],[scroll.topAnchor constraintEqualToAnchor:root.topAnchor],[scroll.bottomAnchor constraintEqualToAnchor:root.bottomAnchor],[body.leadingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.leadingAnchor],[body.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor],[body.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor],[body.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor constant:-10],[body.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor]]];
+    }return self;
+}
+@end
+@interface DriftNativeRootViewController ()<UIDocumentPickerDelegate>
+@property(nonatomic) BOOL themeDark,themeLiquid;
+@property(nonatomic,strong) DriftRouteStack *routes;
+@property(nonatomic,strong) UIViewController *homeController;
+@property(nonatomic,strong) DriftHomeView *home;
+@property(nonatomic,strong) DriftInstancesViewController *instances;
+@property(nonatomic,strong) DriftDownloadTabViewController *downloads;
+@property(nonatomic,strong) DriftAIViewController *ai;
+@property(nonatomic,strong) DriftSettingsViewController *settings;
+@property(nonatomic,strong) DriftAccountsViewController *accountPage;
+@property(nonatomic,strong) DriftLaunchProgressViewController *launchPage;
+@property(nonatomic,strong) DriftLiveProfileLibrary *profileService;
+@property(nonatomic,strong) DriftLiveCatalog *catalogService;
+@property(nonatomic,strong) DriftLiveInstanceCreation *creationService;
+@property(nonatomic,strong) DriftLiveSettings *settingsService;
+@property(nonatomic,strong) DriftLiveAccounts *accountService;
+@property(nonatomic,strong) DriftLiveAI *aiService;
+@property(nonatomic,strong) DriftLiveResources *resourceService;
+@property(nonatomic,strong) DriftLiveProfileConfig *profileConfig;
+@property(nonatomic,strong) DriftLaunchCoordinator *launch;
+@property(nonatomic,copy) NSString *pendingProfile,*pendingVersion,*pendingStore,*pendingDirectory,*avatarIdentity;
+@property(nonatomic,strong) UIImage *avatar;
+@property(nonatomic,strong) UIDocumentPickerViewController *modpackPicker;
+@end
+@implementation DriftNativeRootViewController
+- (instancetype)init{
+    NSString *theme=getPrefObject(@"general.ui_theme");BOOL dark=[theme isEqual:@"dark"]||(![theme isEqual:@"light"]&&UITraitCollection.currentTraitCollection.userInterfaceStyle!=UIUserInterfaceStyleLight);
+    BOOL liquid=AMEGlassStyleUsesLiquidGlass();
+    if((self=[super initWithTitles:@[@"Home",@"Downloads",@"AI",@"Instances",@"Settings"] liquid:liquid dark:dark])){
+        _themeDark=dark;_themeLiquid=liquid;_profileService=[DriftLiveProfileLibrary new];_catalogService=[DriftLiveCatalog new];_creationService=[DriftLiveInstanceCreation new];_settingsService=[DriftLiveSettings new];_accountService=[DriftLiveAccounts new];_aiService=[DriftLiveAI new];_launch=[[DriftLaunchCoordinator alloc]initWithHost:self];
+        _homeController=[UIViewController new];_home=[[DriftHomeView alloc]initWithLiquid:liquid];_homeController.view=_home;_downloads=[_catalogService makeDownloadTabWithDark:dark liquid:liquid];_ai=[_aiService makeAIWithDark:dark liquid:liquid];_instances=[[DriftInstancesViewController alloc]initWithDark:dark picker:NO];_settings=[_settingsService makeSettingsWithDark:dark];
+        _routes=[[DriftRouteStack alloc]initWithShell:self roots:@[_homeController,_downloads,_ai,_instances,_settings]];
+        [self bindRoutes];
+    }return self;
+}
+- (void)viewDidLoad{
+    [super viewDidLoad];for(NSString *name in @[@"SelectedProfileChanged",@"ReloadProfileList",@"UpdateAccountInfo",@"LauncherAppearanceChanged",UIApplicationDidBecomeActiveNotification])[NSNotificationCenter.defaultCenter addObserver:self selector:@selector(storeChanged:) name:name object:nil];
+    [self refresh];__weak typeof(self) weak=self;
+    [PLVersionManifest fetchWithCompletion:^(NSDictionary *manifest,NSError *error){if(!weak||weak.launch.busy)return;if([manifest[@"versions"] isKindOfClass:NSArray.class]){remoteVersionList=[manifest[@"versions"] mutableCopy];setPrefObject(@"internal.latest_version",manifest[@"latest"]);[weak refresh];}}];
+}
+- (void)dealloc{[NSNotificationCenter.defaultCenter removeObserver:self];}
+- (void)viewDidAppear:(BOOL)animated{[super viewDidAppear:animated];[self.launch hostDidAppear];[self refresh];}
+- (void)viewDidDisappear:(BOOL)animated{[super viewDidDisappear:animated];[self.launch hostDidDisappear];}
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations{return AmeGameLandscapeLockActive()?UIInterfaceOrientationMaskLandscape:UIInterfaceOrientationMaskAllButUpsideDown;}
+- (BOOL)busy{return self.launch.busy||self.accountService.busy||self.creationService.busy||self.aiService.busy||self.resourceService.busy||self.profileConfig.busy;}
+- (void)bindRoutes{
+    __weak typeof(self) weak=self;
+    self.canSelectTab=^BOOL(NSInteger index){if(weak.accountService.busy)return index==0;if(weak.resourceService.busy||weak.profileConfig.busy)return index==3;if(weak.launch.busy)return index==0||index==1;return YES;};
+    self.didSelectTab=^(NSInteger index){[weak refresh];if(weak.launch.busy&&index==1)[weak.downloads showDownloadCenter];if(weak.launchPage&&!weak.launch.busy&&index==0&&[weak.routes topOfTab:0]==weak.launchPage){weak.launchPage=nil;[weak.routes popTab:0];}};
+    self.home.didAct=^(DriftHomeAction action,NSString *identifier){[weak homeAction:action identifier:identifier];};
+    self.instances.didAct=^(DriftInstanceAction action,NSString *identifier,NSString *route){[weak instanceAction:action identifier:identifier route:route];};
+    self.downloads.canLeaveCenter=^BOOL{return !weak.launch.busy;};
+    self.downloads.didOpenRecord=^(DriftCatalogRecord *record){if(!weak.busy)[weak showCreate:record];};
+    self.downloads.didOpenRoute=^(NSString *route){if([route isEqual:@"modpack-import"]&&!weak.busy)[weak pickModpack];};
+    self.downloads.didRequestNewInstance=^(DriftCatalogRecord *record,DriftAssetRelease *release){if(!weak.busy)[weak reviewRemote:record release:release];};
+    self.aiService.openSafety=^{[weak showSettings:@"ai-settings"];};
+    self.settingsService.didOpenRoute=^(NSString *route,NSDictionary *field){[weak specialSetting:route field:field];};
+    NSError *(^write)(NSDictionary *,id)=self.settings.writeValue;
+    self.settings.writeValue=^NSError *(NSDictionary *field,id value){if(weak.busy)return [NSError errorWithDomain:@"DriftRoot" code:1 userInfo:@{NSLocalizedDescriptionKey:@"Wait until the current operation finishes."}];return write?write(field,value):nil;};
+    self.accountService.didChange=^{[weak accountChanged];};self.accountService.didReturn=^{[weak cancelPendingLaunch];[weak.routes popTab:0];[weak refresh];};
+    self.accountService.avatarAction=^(NSString *identifier,NSString *action){[weak unbound:[@"avatar-" stringByAppendingString:action]];};
+    self.launch.didChange=^{[weak launchChanged];};self.launch.didFail=^(NSString *message){[weak alert:message];};self.launch.needsAccount=^(NSString *identifier){[weak requireAccountForLaunch:identifier];};
+}
+- (void)storeChanged:(NSNotification *)note{if(NSThread.isMainThread)[self refresh];else dispatch_async(dispatch_get_main_queue(),^{[self refresh];});}
+- (void)refresh{
+    if(!self.profileService)return;DriftProfileLibrary *library=[self.profileService snapshot];[self.instances applyLibrary:library];DriftHomeState *state=[DriftHomeState new];
+    BaseAuthenticator *auth=self.accountService.busy?nil:BaseAuthenticator.current;state.launchEnabled=!self.busy;state.launchTitle=self.launch.busy?NSLocalizedString(@"Preparing…",nil):auth?NSLocalizedString(@"Play",nil):NSLocalizedString(@"Sign in & play",nil);state.jitReady=[DriftLaunchCoordinator jitReady];state.jitTitle=[DriftLaunchCoordinator jitLabel];[library populateHomeState:state];
+    NSString *identifier=[auth.authData[@"accountId"] description],*username=auth.authData[@"username"];
+    if(username.length)state.avatarInitials=[[username substringToIndex:MIN(2,username.length)] uppercaseString];else state.avatarInitials=@"";
+    if(!self.accountService.busy&&![identifier?:@"" isEqual:self.avatarIdentity?:@""]){self.avatarIdentity=identifier;self.avatar=identifier.length?[[AvatarManager sharedManager] avatarForAccount:identifier]:nil;if(auth&&identifier.length&&!self.avatar){__weak typeof(self) weak=self;[[AvatarManager sharedManager] loadArtworkForAccount:auth.authData includeBody:NO completion:^(UIImage *avatar,UIImage *body){if([weak.avatarIdentity isEqual:identifier]){weak.avatar=avatar;[weak refresh];}}];}}
+    state.avatar=self.avatar;[self.home applyState:state];
+}
+- (void)homeAction:(DriftHomeAction)action identifier:(NSString *)identifier{
+    if(action==DriftHomeLaunch){if(!self.busy)[self.launch launchSelectedProfile];return;}
+    if(self.busy)return;
+    switch(action){
+        case DriftHomeAccount:[self showAccounts];break;
+        case DriftHomeChooseProfile:[self pickProfile];break;
+        case DriftHomeManage:[self.routes resetTab:3];break;
+        case DriftHomeChooseRecent:[self.profileService selectIdentifier:identifier];[self refresh];break;
+        case DriftHomeJIT:[self showJIT];break;
+        case DriftHomeTools:[self showTools];break;
+        default:break;
+    }
+}
+- (void)pickProfile{
+    DriftInstancesViewController *picker=[[DriftInstancesViewController alloc]initWithDark:self.themeDark picker:YES];[picker applyLibrary:[self.profileService snapshot]];
+    __weak typeof(self) weak=self;picker.didAct=^(DriftInstanceAction action,NSString *identifier,NSString *route){if(action==DriftInstanceSelect&&!weak.busy){[weak.profileService selectIdentifier:identifier];[weak.routes popTab:0];[weak refresh];}else if(action==DriftInstanceBack)[weak.routes popTab:0];};[self.routes push:picker tab:0];
+}
+- (void)showAccounts{if(!self.accountPage)self.accountPage=[self.accountService makeAccountsWithDark:self.themeDark];else [self.accountService refreshAccounts];if([self.routes topOfTab:0]==self.accountPage)[self selectDestination:0];else [self.routes push:self.accountPage tab:0];}
+- (void)requireAccountForLaunch:(NSString *)identifier{self.pendingProfile=identifier;self.pendingVersion=PLProfiles.current.profiles[identifier][@"lastVersionId"];self.pendingStore=PLProfiles.current.profilePath;self.pendingDirectory=DriftRootDirectory();[self showAccounts];}
+- (void)cancelPendingLaunch{self.pendingProfile=nil;self.pendingVersion=nil;self.pendingStore=nil;self.pendingDirectory=nil;}
+- (void)accountChanged{
+    [self refresh];if(self.accountService.busy||!self.pendingProfile.length||!BaseAuthenticator.current)return;
+    BOOL matches=[PLProfiles.current.selectedProfileName isEqual:self.pendingProfile]&&[PLProfiles.current.profiles[self.pendingProfile][@"lastVersionId"] isEqual:self.pendingVersion]&&[PLProfiles.current.profilePath isEqual:self.pendingStore]&&[DriftRootDirectory() isEqual:self.pendingDirectory];[self cancelPendingLaunch];[self.routes resetTab:0];if(matches)[self.launch launchSelectedProfile];else [self alert:@"The selected instance changed. Tap Play again."];
+}
+- (void)launchChanged{
+    if(self.launch.busy){
+        if(!self.launchPage){self.launchPage=[[DriftLaunchProgressViewController alloc]initWithDark:self.themeDark];__weak typeof(self) weak=self;self.launchPage.didCancel=^{[weak.launch cancel];};self.launchPage.didOpenTransfers=^{[weak showTransfers];};[self.routes push:self.launchPage tab:0];}
+        DriftInstanceSummary *p=[[self.profileService snapshot] profileWithIdentifier:self.launch.profileIdentifier];[self.launchPage applyProfile:p.name?:@"" version:self.launch.versionIdentifier?:@"" phase:self.launch.phase progress:self.launch.progress verified:self.launch.verified jitReady:[DriftLaunchCoordinator jitReady] cancellable:![self.launch.phase isEqual:NSLocalizedString(@"Launching Minecraft",nil)]];
+    }else if(self.launchPage&&self.selectedIndex==0&&[self.routes topOfTab:0]==self.launchPage){self.launchPage=nil;[self.routes popTab:0];}
+    [self refresh];
+}
+- (void)showTransfers{[self.routes resetTab:1];[self.downloads showDownloadCenter];}
+- (void)showNativeDownloadDetailWithTaskId:(NSString *)taskId{if(self.launch.busy&&[taskId isEqual:self.launch.taskIdentifier])return;if(self.accountService.busy)return;[self showTransfers];[self.downloads showTransferIdentifier:taskId];}
+- (void)instanceAction:(DriftInstanceAction)action identifier:(NSString *)identifier route:(NSString *)route{
+    if(self.busy)return;switch(action){
+        case DriftInstanceCreate:[self showCreate:nil];break;
+        case DriftInstanceSelect:[self.profileService selectIdentifier:identifier];[self refresh];break;
+        case DriftInstancePlay:if([self.profileService selectIdentifier:identifier]){[self.routes resetTab:0];[self.launch launchSelectedProfile];}break;
+        case DriftInstanceOpenRoute:[self openInstanceRoute:route identifier:identifier];break;
+        case DriftInstanceBack:[self.routes resetTab:0];break;
+    }
+}
+- (void)openInstanceRoute:(NSString *)route identifier:(NSString *)identifier{
+    NSDictionary *kinds=@{@"manage-mods":@"mod",@"manage-shaders":@"shader",@"manage-resources":@"resourcepack",@"manage-data":@"datapack",@"manage-worlds":@"world"};
+    NSString *kind=kinds[route];if(!kind){
+        DriftLiveProfileConfig *service=[DriftLiveProfileConfig new];DriftProfileConfigViewController *editor=[service editorForProfile:identifier route:route dark:self.themeDark];
+        if(!editor){[self unbound:route];return;}self.profileConfig=service;__weak typeof(self) weak=self;
+        service.canEdit=^BOOL{return !weak.launch.busy&&!weak.creationService.busy&&!weak.accountService.busy&&!weak.aiService.busy&&!weak.resourceService.busy;};
+        service.didChange=^(NSString *key){[weak refresh];[weak.instances showProfileIdentifier:key];};
+        service.didOpenSettings=^(NSString *setting){[weak showSettings:setting];};
+        editor.didReturn=^{weak.profileConfig=nil;[weak.routes popTab:3];[weak refresh];};[self.routes push:editor tab:3];return;
+    }
+    DriftLiveResources *service=[DriftLiveResources new];DriftResourceManagerViewController *page=[service managerForProfile:identifier kind:kind dark:self.themeDark];
+    if(!page){[self alert:@"The selected instance or resource directory is unavailable."];return;}
+    self.resourceService=service;__weak typeof(self) weak=self;service.canMutate=^BOOL{return !weak.launch.busy&&!weak.creationService.busy&&!weak.accountService.busy&&!weak.aiService.busy;};
+    page.didBrowse=^{[weak.routes resetTab:1];[weak.downloads showCategory:kind preferredProfile:identifier];};
+    page.didReturn=^{weak.resourceService=nil;[weak.routes popTab:3];[weak refresh];};[self.routes push:page tab:3];
+}
+- (void)showCreate:(DriftCatalogRecord *)record{
+    DriftCreateInstanceViewController *vc=[self.creationService createControllerWithDark:self.themeDark version:record];__weak typeof(self) weak=self;
+    vc.didRequestBack=^{if(!weak.creationService.busy)[weak.routes popTab:3];};
+    vc.didRequestLoader=^(DriftCatalogRecord *r){[weak unbound:@"loader-selection"];};vc.didRequestImport=^{[weak pickModpack];};vc.didOpenTransfers=^{[weak showTransfers];};
+    vc.didCreateProfile=^(NSString *identifier){[weak.routes resetTab:3];[weak refresh];[weak.instances showProfileIdentifier:identifier];};[self.routes push:vc tab:3];
+}
+- (void)pickModpack{
+    if(self.busy||self.modpackPicker)return;UTType *mrpack=[UTType typeWithFilenameExtension:@"mrpack"];NSArray *types=mrpack?@[UTTypeZIP,mrpack]:@[UTTypeZIP,UTTypeData];UIDocumentPickerViewController *picker=[[UIDocumentPickerViewController alloc]initForOpeningContentTypes:types asCopy:YES];picker.delegate=self;self.modpackPicker=picker;[self presentViewController:picker animated:YES completion:nil];
+}
+- (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)controller{if(controller==self.modpackPicker)self.modpackPicker=nil;}
+- (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls{
+    if(controller!=self.modpackPicker)return;self.modpackPicker=nil;NSURL *url=urls.firstObject;if(!url||![@[@"zip",@"mrpack"] containsObject:url.pathExtension.lowercaseString]){[self alert:@"Choose a .zip or .mrpack archive."];return;}if(!self.busy)[self reviewModpack:[self.creationService reviewControllerWithDark:self.themeDark localURL:url]];
+}
+- (void)reviewRemote:(DriftCatalogRecord *)record release:(DriftAssetRelease *)release{[self reviewModpack:[self.creationService reviewControllerWithDark:self.themeDark record:record release:release]];}
+- (void)reviewModpack:(DriftModpackReviewViewController *)vc{
+    __weak typeof(self) weak=self;vc.didRequestBack=^{if(!weak.creationService.busy){[weak.creationService discardReviewedModpack];[weak.routes popTab:3];}};vc.didOpenTransfers=^{[weak showTransfers];};vc.didImport=^{[weak.routes resetTab:3];[weak refresh];};[self.routes push:vc tab:3];
+}
+- (void)showSettings:(NSString *)route{[self.routes resetTab:4];[self.settings showSettingsRoute:route];}
+- (void)specialSetting:(NSString *)route field:(NSDictionary *)field{
+    if(self.busy)return;if([route isEqual:@"ai-providers"]){[self.routes resetTab:2];[self.ai showProviders];}else if([route isEqual:@"ai"])[self.routes resetTab:2];else [self unbound:route];
+}
+- (void)showJIT{
+    __weak typeof(self) weak=self;DriftRootActionsPage *page=[[DriftRootActionsPage alloc]initWithDark:self.themeDark title:@"JIT" subtitle:[DriftLaunchCoordinator jitLabel] actions:@[@{@"title":@"Configured JIT method",@"icon":@"lightning",@"action":^{[weak showSettings:@"settings-debug"];}},@{@"title":@"Java runtime",@"icon":@"terminal",@"action":^{[weak showSettings:@"settings-java"];}},@{@"title":@"Check status",@"icon":@"refresh",@"action":^{[weak alert:[DriftLaunchCoordinator jitLabel]];}}] back:^{[weak.routes popTab:0];}];[self.routes push:page tab:0];
+}
+- (void)showTools{
+    __weak typeof(self) weak=self;DriftRootActionsPage *page=[[DriftRootActionsPage alloc]initWithDark:self.themeDark title:@"Launcher tools" subtitle:@"" actions:@[@{@"title":@"Execute JAR",@"icon":@"terminal",@"action":^{[weak unbound:@"jar"];}},@{@"title":@"Home customization",@"icon":@"palette",@"action":^{[weak showSettings:@"appearance"];}},@{@"title":@"Minecraft news",@"icon":@"news",@"action":^{[weak unbound:@"news"];}},@{@"title":@"Announcements",@"icon":@"info",@"action":^{[weak unbound:@"announcements"];}},@{@"title":@"Multiplayer / LAN",@"icon":@"globe",@"action":^{[weak unbound:@"multiplayer"];}}] back:^{[weak.routes popTab:0];}];[self.routes push:page tab:0];
+}
+- (void)alert:(NSString *)message{UIAlertController *a=[UIAlertController alertControllerWithTitle:@"Air" message:message preferredStyle:UIAlertControllerStyleAlert];[a addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];UIViewController *presenter=self;while(presenter.presentedViewController)presenter=presenter.presentedViewController;[presenter presentViewController:a animated:YES completion:nil];}
+- (void)unbound:(NSString *)route{
+    // This candidate is not installed as the application root until every
+    // app-owned route has a real service binding. Never silently claim success.
+    [self alert:[NSString stringWithFormat:@"Native route not yet connected: %@",route?:@"unknown"]];
+}
+@end

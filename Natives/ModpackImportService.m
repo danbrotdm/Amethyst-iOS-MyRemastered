@@ -1355,8 +1355,11 @@ static BOOL DriftModpackFileRequired(id fileInfo,BOOL curseForge){
     NSString *profileName = [self createProfileForModpack:modpackInfo
                                           gameDirRelative:gameDirRelative
                                                 versionId:versionId
+                                             expectedStore:profileStoreAtStart
+                                              expectedRoot:gameRootAtStart
                                                     error:error];
     if (!profileName) {
+        if(error&&*error)[manager updateTaskWithId:taskId error:*error];
         [manager updateTaskWithId:taskId stageAtIndex:5 status:PLTaskStageStatusFailed];
         [self cleanupAbortedImportWithGameDir:gameDirAbsolute mainTaskFailed:YES];
         return NO;
@@ -2783,7 +2786,10 @@ static BOOL DriftModpackFileRequired(id fileInfo,BOOL curseForge){
 - (nullable NSString *)createProfileForModpack:(NSDictionary *)modpackInfo
                               gameDirRelative:(NSString *)gameDirRelative
                                     versionId:(NSString *)versionId
+                                 expectedStore:(NSString *)expectedStore
+                                  expectedRoot:(NSString *)expectedRoot
                                         error:(NSError **)error {
+    PLProfiles *store=PLProfiles.current;
     NSString *name = modpackInfo[@"name"];
     NSString *modpackId = modpackInfo[@"id"];
 
@@ -2792,10 +2798,10 @@ static BOOL DriftModpackFileRequired(id fileInfo,BOOL curseForge){
     // 导致用户在版本列表看到 UUID 而非整合包名。
     NSString *profileName = name.length > 0 ? name : modpackId;
     // 重名冲突时追加序号
-    if (PLProfiles.current.profiles[profileName]) {
+    if (store.profiles[profileName]) {
         NSInteger suffix = 2;
         NSString *baseName = profileName;
-        while (PLProfiles.current.profiles[profileName]) {
+        while (store.profiles[profileName]) {
             profileName = [NSString stringWithFormat:@"%@ (%ld)", baseName, (long)suffix];
             suffix++;
         }
@@ -2860,9 +2866,12 @@ static BOOL DriftModpackFileRequired(id fileInfo,BOOL curseForge){
         profile[@"launchArguments"] = launchArguments;
     }
 
-    PLProfiles.current.profiles[profileName] = profile;
-    [PLProfiles.current save];
-
+    const char *rootEnv=getenv("POJAV_GAME_DIR");
+    NSString *root=rootEnv?[@(rootEnv) stringByResolvingSymlinksInPath]:nil;
+    if(self.cancelled||PLProfiles.current!=store||![store.profilePath.stringByResolvingSymlinksInPath isEqual:expectedStore]||![root isEqual:expectedRoot]){
+        if(error)*error=[NSError errorWithDomain:@"ModpackImportError" code:2014 userInfo:@{NSLocalizedDescriptionKey:@"The import target changed before profile publication."}];return nil;
+    }
+    if (![store insertNewProfile:profile withName:profileName error:error]) return nil;
     return profileName;
 }
 

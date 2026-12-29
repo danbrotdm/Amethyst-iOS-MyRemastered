@@ -67,6 +67,7 @@ static PLProfiles* current;
         @"defaultTouchCtrl": @"control.default_ctrl",
         @"defaultGamepadCtrl": @"control.default_gamepad_ctrl",
         @"javaArgs": @"java.java_args",
+        @"envVariables": @"java.env_variables",
         @"renderer": @"video.renderer",
         // MC 26.2+ Graphics API（OpenGL/Vulkan 游戏内切换），缺省为 "default"
         // 该字段仅在 MC 26.2+ 生效，旧版本会被 MC 忽略，无副作用。
@@ -84,7 +85,7 @@ static PLProfiles* current;
     self.profilePath = [@(getenv("POJAV_GAME_DIR")) stringByAppendingPathComponent:@"launcher_profiles.json"];
     self.profileDict = parseJSONFromFile(self.profilePath);
     if (self.profileDict[@"NSErrorObject"]) {
-        self.profileDict = PLProfiles.defaultProfiles;
+        self.profileDict = [PLProfiles.defaultProfiles mutableCopy];
         [self save];
     }
 
@@ -92,6 +93,7 @@ static PLProfiles* current;
 }
 
 - (id)profiles {
+    if(![self.profileDict isKindOfClass:NSMutableDictionary.class])self.profileDict=[self.profileDict mutableCopy]?:[NSMutableDictionary dictionary];
     id profiles = self.profileDict[@"profiles"];
     if (![profiles isKindOfClass:[NSDictionary class]]) {
         profiles = [NSMutableDictionary dictionary];
@@ -148,11 +150,49 @@ static PLProfiles* current;
 }
 
 - (void)save {
-    id sanitized = [self jsonSanitizedObject:self.profileDict];
-    if ([NSJSONSerialization isValidJSONObject:sanitized]) {
-        saveJSONToFile(sanitized, self.profilePath);
-    } else {
-        NSLog(@"[PLProfiles] save failed: profileDict still contains invalid JSON types after sanitization");
+    @synchronized(self) {
+        id sanitized = [self jsonSanitizedObject:self.profileDict];
+        if ([NSJSONSerialization isValidJSONObject:sanitized]) {
+            NSError *failure = saveJSONToFile(sanitized, self.profilePath);
+            if (failure) NSLog(@"[PLProfiles] save failed: %@",failure.localizedDescription);
+        } else {
+            NSLog(@"[PLProfiles] save failed: profileDict still contains invalid JSON types after sanitization");
+        }
+    }
+}
+
+- (BOOL)insertNewProfile:(NSMutableDictionary *)profile withName:(NSString *)name error:(NSError **)error {
+    @synchronized(self) {
+        if (!name.length || !self.profilePath.length || !profile || self.profiles[name]) {
+            if (error) *error=[NSError errorWithDomain:@"PLProfiles" code:1 userInfo:@{NSLocalizedDescriptionKey:@"The profile name or store is no longer available."}];
+            return NO;
+        }
+        NSMutableDictionary *candidate=[self.profileDict mutableCopy];
+        NSMutableDictionary *candidateProfiles=[self.profiles mutableCopy]?:[NSMutableDictionary dictionary];
+        candidateProfiles[name]=profile;
+        candidate[@"profiles"]=candidateProfiles;
+        id sanitized=[self jsonSanitizedObject:candidate];
+        NSError *failure=[NSJSONSerialization isValidJSONObject:sanitized]?saveJSONToFile(sanitized,self.profilePath):[NSError errorWithDomain:@"PLProfiles" code:2 userInfo:@{NSLocalizedDescriptionKey:@"The new profile could not be serialized."}];
+        if (failure) { if(error)*error=failure; return NO; }
+        // The atomic file write succeeded. Do not publish earlier even in memory.
+        if(!self.profileDict[@"profiles"])self.profileDict[@"profiles"]=[NSMutableDictionary dictionary];
+        self.profiles[name]=profile;
+        return YES;
+    }
+}
+
+- (BOOL)replaceProfileNamed:(NSString *)name expected:(NSDictionary *)expected replacement:(NSMutableDictionary *)replacement newName:(NSString *)newName error:(NSError **)error {
+    @synchronized(self) {
+        if(!name.length||!newName.length||!replacement||!self.profilePath.length||![self.profiles[name] isEqual:expected]||(![name isEqual:newName]&&self.profiles[newName])){
+            if(error)*error=[NSError errorWithDomain:@"PLProfiles" code:3 userInfo:@{NSLocalizedDescriptionKey:@"The instance changed or its new name is already in use."}];return NO;
+        }
+        NSMutableDictionary *candidate=[self.profileDict mutableCopy],*profiles=[self.profiles mutableCopy];
+        [profiles removeObjectForKey:name];profiles[newName]=replacement;candidate[@"profiles"]=profiles;
+        BOOL selected=[candidate[@"selectedProfile"] isEqual:name];if(selected)candidate[@"selectedProfile"]=newName;
+        id sanitized=[self jsonSanitizedObject:candidate];
+        NSError *failure=[NSJSONSerialization isValidJSONObject:sanitized]?saveJSONToFile(sanitized,self.profilePath):[NSError errorWithDomain:@"PLProfiles" code:4 userInfo:@{NSLocalizedDescriptionKey:@"Could not serialize instance changes."}];
+        if(failure){if(error)*error=failure;return NO;}
+        self.profileDict=candidate;return YES;
     }
 }
 

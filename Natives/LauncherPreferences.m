@@ -2,6 +2,7 @@
 #import "utils.h"
 #import "LauncherPreferences.h"
 #import "PLPreferences.h"
+#import "PLProfiles.h"
 #import "UIKit+hook.h"
 #import <CoreFoundation/CoreFoundation.h>
 #import <os/proc.h>
@@ -73,7 +74,9 @@ int ame141_currentLaunchAllocMem(void) {
     uint64_t deviceMemoryMB = NSProcessInfo.processInfo.physicalMemory >> 20;
     int deviceMB = deviceMemoryMB > INT_MAX ? INT_MAX : (int)deviceMemoryMB;
     int64_t requestedMB;
-    if (getPrefBool(@"java.auto_ram")) {
+    NSDictionary *profile=PLProfiles.current.selectedProfile;
+    id autoOverride=profile[@"autoRam"];BOOL automatic=[autoOverride respondsToSelector:@selector(boolValue)]?[autoOverride boolValue]:getPrefBool(@"java.auto_ram");
+    if (automatic) {
         // Flux 同款修复：jetsam 上限有两条抬升路径——越狱的
         // com.apple.private.memorystatus，以及带 profile 签名的
         // com.apple.developer.kernel.increased-memory-limit。只查前者会把正确
@@ -84,7 +87,7 @@ int ame141_currentLaunchAllocMem(void) {
         requestedMB = (int64_t)roundf(deviceMB * autoRatio);
         NSLog(@"[Task141] launch memory from auto ratio %.2f x %dMB = %d MB", autoRatio, deviceMB, (int)requestedMB);
     } else {
-        requestedMB = getPrefInt(@"java.allocated_memory");
+        id memory=profile[@"allocatedMemory"];requestedMB=[memory respondsToSelector:@selector(longLongValue)]&&[memory longLongValue]>0?[memory longLongValue]:getPrefInt(@"java.allocated_memory");
         NSLog(@"[Task141] launch memory from preference java.allocated_memory = %lld MB", (long long)requestedMB);
     }
     // 调试/A-B 覆盖：AMETHYST_MEM_MB=<n> 直接指定 -Xmx，无需改设置页。

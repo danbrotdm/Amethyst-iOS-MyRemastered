@@ -22,6 +22,7 @@ NS_ASSUME_NONNULL_BEGIN
 typedef void (^DriftAssetReleaseReply)(NSArray<DriftAssetRelease *> * _Nullable,NSError * _Nullable);
 typedef void (^DriftAssetReviewReply)(DriftAssetReview * _Nullable,NSError * _Nullable);
 @interface DriftAssetDetailViewController : UIViewController
+@property(nonatomic,copy,nullable) NSString *preferredProfileIdentifier;
 @property(nonatomic,copy,nullable) void (^fetchReleases)(DriftCatalogRecord *,DriftAssetReleaseReply);
 @property(nonatomic,copy,nullable) DriftProfileLibrary * (^profileLibrary)(void);
 @property(nonatomic,copy,nullable) void (^prepareReview)(DriftCatalogRecord *,DriftAssetRelease *,DriftInstanceSummary *,DriftAssetReviewReply);

@@ -805,6 +805,13 @@ static __weak PLTaskProgressViewController *PLTaskProgressActiveInstance = nil;
         return;
     }
 
+    UIViewController *nativeTop=[self pl_topMostViewController];
+    UIViewController *nativeRoot=nativeTop.viewIfLoaded.window.rootViewController;
+    if ([nativeRoot respondsToSelector:@selector(showNativeDownloadDetailWithTaskId:)]) {
+        [(id<PLNativeDownloadDetailPresenting>)nativeRoot showNativeDownloadDetailWithTaskId:taskId];
+        return;
+    }
+
     // 同屏已有进度页：展示相同任务直接返回，不同任务原地替换（不再叠加弹出）
     PLTaskProgressViewController *active = PLTaskProgressActiveInstance;
     if (active && (active.view.window != nil || active.isBeingPresented)) {

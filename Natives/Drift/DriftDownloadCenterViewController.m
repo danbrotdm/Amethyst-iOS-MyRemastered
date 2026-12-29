@@ -226,6 +226,9 @@ static NSString *Nonempty(NSString *value,NSString *fallback){return value.lengt
 }
 - (void)showQueue{self.page=DriftDownloadQueue;self.scroll.contentOffset=CGPointZero;[self render];}
 - (void)showHistory{self.page=DriftDownloadHistory;self.scroll.contentOffset=CGPointZero;[self render];}
+- (BOOL)showTransferIdentifier:(NSString *)identifier{
+    [self loadViewIfNeeded];for(DriftDownloadRecord *record in self.transfers)if([record.identifier isEqual:identifier]){if(self.page!=DriftDownloadDetail)self.detailReturnPage=self.page;self.detail=record;self.detailIsTransfer=YES;self.page=DriftDownloadDetail;self.scroll.contentOffset=CGPointZero;[self render];return YES;}return NO;
+}
 - (void)showRecord:(DriftDownloadRow *)row{if(self.page==DriftDownloadDetail)return;self.detailReturnPage=self.page;self.detail=row.record;self.detailIsTransfer=!row.history;self.page=DriftDownloadDetail;self.scroll.contentOffset=CGPointZero;[self render];}
 - (void)goBack{
     if(self.page==DriftDownloadDetail){self.page=self.detailReturnPage;self.detail=nil;}

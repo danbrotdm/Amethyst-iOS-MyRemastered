@@ -14,7 +14,7 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 @interface DriftAssetReview : NSObject
 @property(nonatomic,strong) DriftCatalogRecord *record;
-@property(nonatomic,strong) DriftAssetRelease *release;
+@property(nonatomic,strong) DriftAssetRelease *assetRelease;
 @property(nonatomic,strong) DriftInstanceSummary *target;
 @property(nonatomic,copy) NSArray<NSString *> *required,*optional;
 @property(nonatomic,strong,nullable) id serviceContext;

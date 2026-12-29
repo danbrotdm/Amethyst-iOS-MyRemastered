@@ -61,7 +61,7 @@ static BOOL DriftFileValid(DriftAssetRelease *release){return release.downloadUR
 static void DriftFinishOnMain(void (^reply)(NSError *),NSError *error){if(NSThread.isMainThread)reply(error);else dispatch_async(dispatch_get_main_queue(),^{reply(error);});}
 static void DriftInstallMainFile(DriftAssetReview *review,DriftLiveAssetPlan *plan,void (^reply)(NSError *)){
     if(!DriftTargetCurrent(review,plan)){reply(DriftInstallError(NSLocalizedString(@"The target instance changed. Review it again before installing.",nil)));return;}
-    DriftAssetRelease *release=review.release;DriftCatalogRecord *record=review.record;NSString *target=review.target.identifier;
+    DriftAssetRelease *release=review.assetRelease;DriftCatalogRecord *record=review.record;NSString *target=review.target.identifier;
     NSString *filename=DriftSafeFilename(release.primaryFile),*url=release.downloadURL,*sha1=release.fileSHA1;
     if(![release matchesRecord:record]||!filename.length||!url.length){reply(DriftInstallError(NSLocalizedString(@"Selected file is no longer valid.",nil)));return;}
     if([record.category isEqual:@"mod"]){
@@ -114,7 +114,7 @@ static void DriftInstallRequired(DriftAssetReview *review,DriftLiveAssetPlan *pl
         if(!stamp||![release matchesRecord:project]||![release compatibleWithProfile:target category:project.category]||!DriftFileValid(release)){
             reply(nil,DriftInstallError(NSLocalizedString(@"The selected file or instance is no longer compatible.",nil)));return;
         }
-        DriftAssetReview *review=[DriftAssetReview new];review.record=project;review.release=release;review.target=target;review.required=@[];review.optional=@[];
+        DriftAssetReview *review=[DriftAssetReview new];review.record=project;review.assetRelease=release;review.target=target;review.required=@[];review.optional=@[];
         DriftLiveAssetPlan *plan=[DriftLiveAssetPlan new];plan.targetStamp=stamp;plan.dependencies=@[];review.serviceContext=plan;
         if(![project.category isEqual:@"mod"]){reply(review,nil);return;}
         [[[ModDependencyResolver alloc]init] resolveDependenciesFromVersionDetail:release.raw apiSource:release.source installedProjectIds:nil loader:target.loader.lowercaseString gameVersion:target.displayVersion completion:^(ModDependencyPlan *resolved,NSError *error){

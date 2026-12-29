@@ -27,10 +27,10 @@ void DriftCheckAssetReview(DriftDownloadTabViewController *tab){
         vc.profileLibrary=^DriftProfileLibrary *{return profiles;};
         vc.prepareReview=^(DriftCatalogRecord *r,DriftAssetRelease *file,DriftInstanceSummary *target,DriftAssetReviewReply reply){
             prepared=[r.identifier isEqual:record.identifier]&&[file.identifier isEqual:release.identifier]&&[target.identifier isEqual:@"target-real"];
-            DriftAssetReview *review=[DriftAssetReview new];review.record=r;review.release=file;review.target=target;review.required=@[@"Example required library"];review.optional=@[@"Example optional library"];reply(review,nil);
+            DriftAssetReview *review=[DriftAssetReview new];review.record=r;review.assetRelease=file;review.target=target;review.required=@[@"Example required library"];review.optional=@[@"Example optional library"];reply(review,nil);
         };
         vc.installReview=^(DriftAssetReview *review,void (^reply)(NSError *)){
-            installed=[review.target.identifier isEqual:@"target-real"]&&[review.release.fileSHA1 isEqual:release.fileSHA1]&&review.required.count==1;reply(nil);
+            installed=[review.target.identifier isEqual:@"target-real"]&&[review.assetRelease.fileSHA1 isEqual:release.fileSHA1]&&review.required.count==1;reply(nil);
         };
         return vc;
     };

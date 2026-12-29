@@ -8,6 +8,10 @@
 #import "ALTServerConnection.h"
 #import "ios_uikit_bridge.h"
 #import "utils.h"
+#import "JavaGUIViewController.h"
+#import "external/UnzipKit/UZKArchive.h"
+#import "external/UnzipKit/UZKFileInfo.h"
+extern BOOL JVMUsedInProcess(void);
 #include <math.h>
 #include <unistd.h>
 
@@ -26,6 +30,9 @@ static NSString *DriftLaunchConcrete(NSString *version){
 @property(nonatomic,strong) MinecraftResourceDownloadTask *task;
 @property(nonatomic) BOOL launchPreparing,launchDownloadVerified,launchHandoffPending,leftForGame;
 @property(nonatomic) NSUInteger attempt;
+@property(nonatomic,readwrite) BOOL jarLaunch;
+@property(nonatomic,copy,readwrite) NSString*jarFileName;
+@property(nonatomic,copy) NSString*jarStage;
 @property(nonatomic,copy) NSString *launchProfileName,*launchVersionId,*launchConcreteVersion,*launchAccountId,*launchGameDirectory,*launchProfileDirectory,*launchStore;
 @property(nonatomic,readwrite) double progress;
 @property(nonatomic,copy,readwrite) NSString *phase;
@@ -60,7 +67,9 @@ static NSString *DriftLaunchConcrete(NSString *version){
 - (void)resetLaunchAttempt{
     self.attempt++;
     if(self.jitPrompt.presentingViewController&&!self.jitPrompt.isBeingDismissed)[self.jitPrompt dismissViewControllerAnimated:YES completion:nil];
-    self.jitPrompt=nil;self.task=nil;self.launchPreparing=NO;self.launchDownloadVerified=NO;self.launchHandoffPending=NO;self.leftForGame=NO;
+    self.jitPrompt=nil;self.task=nil;
+    if(self.jarStage.length&&!self.launchHandoffPending)[NSFileManager.defaultManager removeItemAtPath:self.jarStage error:nil];
+    self.jarStage=nil;self.jarFileName=nil;self.jarLaunch=NO;self.launchPreparing=NO;self.launchDownloadVerified=NO;self.launchHandoffPending=NO;self.leftForGame=NO;
     self.launchProfileName=nil;self.launchVersionId=nil;self.launchConcreteVersion=nil;self.launchAccountId=nil;self.launchGameDirectory=nil;self.launchProfileDirectory=nil;self.launchStore=nil;self.progress=-1;
     if([self ownedLauncherWindow]){AmeGameLandscapeLockExit();UIApplication.sharedApplication.idleTimerDisabled=NO;}
     [self updatePhase:NSLocalizedString(@"Ready",nil)];
@@ -82,7 +91,7 @@ static NSString *DriftLaunchConcrete(NSString *version){
         (!self.launchConcreteVersion||([DriftLaunchConcrete(self.launchVersionId) isEqual:self.launchConcreteVersion]&&[amePCLVersionGameDirAbsolute(data,self.launchConcreteVersion).stringByResolvingSymlinksInPath isEqual:self.launchProfileDirectory]));
 }
 - (void)launchSelectedProfile{
-    if(self.busy||![self ownedLauncherWindow])return;PLProfiles *store=PLProfiles.current;
+    if(self.busy||![self ownedLauncherWindow])return;if(JVMUsedInProcess()){if(self.didFail)self.didFail(@"Restart Air before launching again. The Java runtime has already been used in this process.");return;}PLProfiles *store=PLProfiles.current;
     NSString *profile=store.selectedProfileName;NSDictionary *data=store.profiles[profile?:@""];NSString *raw=data[@"lastVersionId"];
     if(!profile.length||!DriftLaunchID(raw)){if(self.didFail)self.didFail(NSLocalizedString(@"Choose a valid instance and version first.",nil));return;}
     BaseAuthenticator *auth=BaseAuthenticator.current;
@@ -104,6 +113,45 @@ static NSString *DriftLaunchConcrete(NSString *version){
         if(![weak launchSelectionIsCurrent]){[weak fail:NSLocalizedString(@"Instance data changed during preparation.",nil)];return;}
         [weak startDownloadWithVersion:versionObject];
     }];
+}
+- (void)launchJarAtURL:(NSURL*)url{
+    if(self.busy||![self ownedLauncherWindow])return;
+    if(JVMUsedInProcess()){if(self.didFail)self.didFail(@"Restart Air before executing another JAR. Java can only start once per app process.");return;}
+    if(!url.isFileURL||![url.pathExtension.lowercaseString isEqual:@"jar"]){if(self.didFail)self.didFail(@"Choose a local .jar file.");return;}
+    self.jarLaunch=YES;self.jarFileName=url.lastPathComponent;self.launchPreparing=YES;self.progress=-1;NSUInteger attempt=++self.attempt;self.launchGameDirectory=DriftLaunchDirectory();[self updatePhase:@"Validating JAR"];
+    NSString*stage=[NSTemporaryDirectory() stringByAppendingPathComponent:[@"drift-jar-" stringByAppendingString:NSUUID.UUID.UUIDString]];self.jarStage=stage;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
+        BOOL scoped=[url startAccessingSecurityScopedResource];NSFileManager*fm=NSFileManager.defaultManager;NSError*error=nil;NSDictionary*a=[fm attributesOfItemAtPath:url.path error:nil];NSString*copy=[stage stringByAppendingPathComponent:@"selected.jar"];NSString*failure=nil;
+        if(![a[NSFileType] isEqual:NSFileTypeRegular]||![a[NSFileSize] unsignedLongLongValue]||[a[NSFileSize] unsignedLongLongValue]>256ULL*1024*1024||![fm createDirectoryAtPath:stage withIntermediateDirectories:NO attributes:nil error:&error]||![fm copyItemAtURL:url toURL:[NSURL fileURLWithPath:copy] error:&error])failure=error.localizedDescription?:@"Invalid or oversized JAR.";
+        if(scoped)[url stopAccessingSecurityScopedResource];
+        if(!failure){
+            // Bound the two entries used by the existing Java GUI preflight.
+            UZKArchive*archive=[[UZKArchive alloc]initWithPath:copy error:&error];NSArray<UZKFileInfo*>*entries=[archive listFileInfo:&error];NSMutableDictionary*info=[NSMutableDictionary dictionary];
+            if(!entries||entries.count>100000)failure=@"Invalid or unusually large archive index.";
+            else for(UZKFileInfo*entry in entries){if(!entry.filename.length||info[entry.filename]){failure=@"JAR has duplicate archive entries.";break;}info[entry.filename]=entry;}
+            UZKFileInfo*manifest=info[@"META-INF/MANIFEST.MF"];if(!failure&&(!manifest||manifest.uncompressedSize>256*1024))failure=@"JAR manifest missing or too large.";
+            if(!failure){NSData*d=[archive extractDataFromFile:manifest.filename error:&error];NSString*text=d?[[NSString alloc]initWithData:d encoding:NSUTF8StringEncoding]:nil;NSString*main=nil;
+                for(NSString*line in [text componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet]){NSString*t=[line stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];if([t hasPrefix:@"Main-Class:"]){main=[[t substringFromIndex:11] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];break;}}
+                if(!main.length||main.length>512||[main containsString:@"/"]||[main containsString:@"\\"]||[main containsString:@".."])failure=@"JAR has no valid runnable main class.";
+                else{NSString*classPath=[[main stringByReplacingOccurrencesOfString:@"." withString:@"/"] stringByAppendingString:@".class"];UZKFileInfo*entry=info[classPath];if(!entry||entry.uncompressedSize<8||entry.uncompressedSize>8*1024*1024)failure=@"Main class missing or too large.";}
+            }
+        }
+        dispatch_async(dispatch_get_main_queue(),^{
+            if(!self.busy||self.attempt!=attempt||!self.jarLaunch){[fm removeItemAtPath:stage error:nil];return;}
+            if(failure||![self ownedLauncherWindow]||![DriftLaunchDirectory() isEqual:self.launchGameDirectory]){[self fail:failure?:@"Launcher state changed."];return;}
+            JavaGUIViewController*vc=[JavaGUIViewController new];vc.filepath=copy;[vc setHitEnterAfterWindowShown:NO];int java=vc.requiredJavaVersion;NSString*javaHome=java?getSelectedJavaHome(@"execute_jar",java):nil;
+            if(!javaHome){[self fail:java?[NSString stringWithFormat:@"No compatible Java %d runtime selected for JAR execution.",java]:@"The JAR main class cannot be opened."];return;}
+            self.launchVersionId=[NSString stringWithFormat:@"Java %d",java];self.launchDownloadVerified=YES;[self updatePhase:@"Checking Java and JIT"];
+            __weak typeof(self)weak=self;[self invokeAfterJITEnabled:^{[weak presentVerifiedJar:vc attempt:attempt javaHome:javaHome minJava:java retries:30];}];
+        });
+    });
+}
+- (void)presentVerifiedJar:(JavaGUIViewController*)vc attempt:(NSUInteger)attempt javaHome:(NSString*)javaHome minJava:(int)minJava retries:(NSUInteger)retries{
+    if(!self.busy||self.attempt!=attempt||!self.jarLaunch||self.launchHandoffPending)return;
+    if(![self ownedLauncherWindow]||JVMUsedInProcess()||![DriftLaunchDirectory() isEqual:self.launchGameDirectory]||![getSelectedJavaHome(@"execute_jar",minJava) isEqual:javaHome]){[self fail:@"The Java runtime or launcher state changed."];return;}
+    UIViewController*presenter=self.host;
+    if(presenter.presentedViewController||presenter.transitionCoordinator||UIApplication.sharedApplication.applicationState!=UIApplicationStateActive){if(!retries){[self fail:@"Could not present the JAR window."];return;}dispatch_after(dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC/4),dispatch_get_main_queue(),^{[self presentVerifiedJar:vc attempt:attempt javaHome:javaHome minJava:minJava retries:retries-1];});return;}
+    self.launchHandoffPending=YES;[self updatePhase:@"Launching JAR"];vc.modalPresentationStyle=UIModalPresentationFullScreen;[presenter presentViewController:vc animated:YES completion:nil];
 }
 - (void)startDownloadWithVersion:(NSDictionary *)versionObject{
     MinecraftResourceDownloadTask *task=[MinecraftResourceDownloadTask new];self.task=task;self.progress=0;[self updatePhase:NSLocalizedString(@"Verifying Minecraft files",nil)];

@@ -1,6 +1,7 @@
 #import <UIKit/UIKit.h>
 NS_ASSUME_NONNULL_BEGIN
 @interface DriftLaunchProgressViewController : UIViewController
+@property(nonatomic) BOOL jarMode;
 @property(nonatomic,copy,nullable) void (^didCancel)(void);
 @property(nonatomic,copy,nullable) void (^didOpenTransfers)(void);
 - (instancetype)initWithDark:(BOOL)dark;

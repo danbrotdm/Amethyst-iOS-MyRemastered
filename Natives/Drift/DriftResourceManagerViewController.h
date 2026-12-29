@@ -11,6 +11,7 @@ typedef void (^DriftResourceListReply)(NSArray<NSDictionary *> *,NSString * _Nul
 @property(nonatomic,copy,nullable) NSArray<NSDictionary *> * (^importTargets)(void);
 @property(nonatomic,copy,nullable) NSURL * _Nullable (^exportURL)(NSString *identifier);
 @property(nonatomic,copy,nullable) void (^checkUpdates)(DriftResourceListReply);
+@property(nonatomic,copy,nullable) void (^update)(NSString *identifier,DriftResourceReply);
 @property(nonatomic,copy,nullable) void (^didBrowse)(void);
 @property(nonatomic,copy,nullable) void (^didReturn)(void);
 - (instancetype)initWithTitle:(NSString *)title profileName:(NSString *)profileName kind:(NSString *)kind dark:(BOOL)dark;

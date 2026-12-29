@@ -48,7 +48,7 @@ static UIStackView *RMStack(NSArray *views,BOOL horizontal,CGFloat spacing){UISt
     if(r){
         [self row:@"File" detail:r[@"filename"] identifier:@"drift.resources.file" action:nil];
         if([r[@"canToggle"] boolValue]){[self row:@"Status" detail:[r[@"enabled"] boolValue]?@"Enabled":@"Disabled" identifier:@"drift.resources.status" action:^{[w change:idn remove:NO];}];}
-        if([r[@"update"] length])[self row:@"Available update" detail:r[@"update"] identifier:@"drift.resources.update" action:nil];
+        if([r[@"update"] length]){dispatch_block_t action=nil;if(self.update)action=^{[w confirmUpdate:idn name:r[@"name"] version:r[@"update"]];};[self row:@"Available update" detail:r[@"update"] identifier:@"drift.resources.update" action:action];}
         [self row:@"Browse compatible files" detail:@"Choose a version in the catalog" identifier:@"drift.resources.browse" action:^{if(w.didBrowse)w.didBrowse();}];
         [self row:@"Export copy" detail:@"Use the system file picker" identifier:@"drift.resources.export" action:^{if(!w.exportURL)return;NSURL *url=w.exportURL(idn);if(url){UIDocumentPickerViewController *p=[[UIDocumentPickerViewController alloc]initForExportingURLs:@[url] asCopy:YES];[w presentViewController:p animated:YES completion:nil];}}];
         [self row:@"Remove from this instance" detail:@"Confirm permanent removal" identifier:@"drift.resources.remove" action:^{[w confirmRemove:idn name:r[@"name"]];}];return;
@@ -64,6 +64,10 @@ static UIStackView *RMStack(NSArray *views,BOOL horizontal,CGFloat spacing){UISt
 - (void)change:(NSString *)identifier remove:(BOOL)remove{if(self.busy||!self.mutate)return;self.busy=YES;[self render];__weak typeof(self) w=self;self.mutate(identifier,remove,^(NSString *error){w.busy=NO;if(error.length){w.notice=error;[w render];return;}w.viewed=nil;[w refresh];});}
 - (void)confirmRemove:(NSString *)identifier name:(NSString *)name{
     UIAlertController *a=[UIAlertController alertControllerWithTitle:@"Remove resource?" message:[NSString stringWithFormat:@"Permanently remove %@ from %@?",name,self.profileName] preferredStyle:UIAlertControllerStyleAlert];[a addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];__weak typeof(self) w=self;[a addAction:[UIAlertAction actionWithTitle:@"Remove" style:UIAlertActionStyleDestructive handler:^(__unused UIAlertAction *x){[w change:identifier remove:YES];}]];[self presentViewController:a animated:YES completion:nil];
+}
+- (void)confirmUpdate:(NSString*)identifier name:(NSString*)name version:(NSString*)version{
+    if(self.busy||!self.update)return;UIAlertController*a=[UIAlertController alertControllerWithTitle:@"Update mod?" message:[NSString stringWithFormat:@"%@ · %@. The replacement must verify first; the original file is kept as a backup.",name,version] preferredStyle:UIAlertControllerStyleAlert];__weak typeof(self)w=self;
+    [a addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];[a addAction:[UIAlertAction actionWithTitle:@"Update" style:UIAlertActionStyleDefault handler:^(UIAlertAction*x){if(w.busy)return;w.busy=YES;w.notice=@"Verifying update…";[w render];w.update(identifier,^(NSString*error){w.busy=NO;w.notice=error?:@"Update installed; the original was backed up.";if(!error){w.viewed=nil;[w refresh];}else [w render];});}]];[self presentViewController:a animated:YES completion:nil];
 }
 - (void)runUpdates{if(self.busy||!self.checkUpdates)return;self.busy=YES;self.notice=@"Checking available updates…";[self render];__weak typeof(self) w=self;self.checkUpdates(^(NSArray *rows,NSString *error){w.busy=NO;w.records=rows?:w.records;w.notice=error?:@"Update check completed. Open a resource for details.";[w render];});}
 - (void)pickImportTarget{

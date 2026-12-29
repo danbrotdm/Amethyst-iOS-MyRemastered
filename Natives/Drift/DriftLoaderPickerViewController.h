@@ -7,6 +7,7 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 typedef void (^DriftLoaderChoicesReply)(NSArray<DriftLoaderChoice *> * _Nullable,NSError * _Nullable);
 @interface DriftLoaderPickerViewController : UIViewController
+@property(nonatomic,copy,nullable) NSString *initialKind;
 @property(nonatomic,copy,nullable) void (^fetchChoices)(NSString *kind,NSString *minecraft,DriftLoaderChoicesReply reply);
 @property(nonatomic,copy,nullable) void (^didChoose)(DriftLoaderChoice *);
 @property(nonatomic,copy,nullable) void (^didReturn)(void);

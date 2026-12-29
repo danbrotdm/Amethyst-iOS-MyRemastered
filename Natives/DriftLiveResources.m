@@ -8,6 +8,11 @@
 #import "DataPackService.h"
 #import "WorldService.h"
 #import "ModUpdateService.h"
+#import "ModDependencyResolver.h"
+#import "PLDownloadClient.h"
+#import "PLMirrorCenter.h"
+#import "DownloadTaskManager.h"
+#import <CommonCrypto/CommonDigest.h>
 extern NSString *amePCLVersionGameDirAbsolute(NSDictionary *,NSString *);
 
 static NSString *RMRoot(void){const char *p=getenv("POJAV_GAME_DIR");return p?[@(p) stringByResolvingSymlinksInPath]:nil;}
@@ -21,6 +26,7 @@ static NSString *RMAlias(NSString *raw){return [raw isEqual:@"latest-release"]?g
 @property(nonatomic,copy) NSDictionary<NSString *,id> *items;
 @property(nonatomic,copy) NSDictionary<NSString *,NSDictionary *> *attributes;
 @property(nonatomic,copy) NSArray<NSDictionary *> *records;
+@property(nonatomic,copy) NSDictionary<NSString*,ModUpdateResult*>*updateResults;
 @end
 @implementation DriftLiveResources
 - (DriftResourceManagerViewController *)managerForProfile:(NSString *)identifier kind:(NSString *)kind dark:(BOOL)dark{
@@ -35,7 +41,7 @@ static NSString *RMAlias(NSString *raw){return [raw isEqual:@"latest-release"]?g
     vc.importTargets=^NSArray *{return [self destinations];};
     vc.importFile=^(NSURL *url,NSString *target,DriftResourceReply reply){[self importURL:url target:target reply:reply];};
     vc.exportURL=^NSURL *(NSString *identifier){NSString *path=[self verifiedPath:identifier];return path?[NSURL fileURLWithPath:path]:nil;};
-    if([kind isEqual:@"mod"])vc.checkUpdates=^(DriftResourceListReply reply){[self updates:reply];};return vc;
+    if([kind isEqual:@"mod"]){vc.checkUpdates=^(DriftResourceListReply reply){[self updates:reply];};vc.update=^(NSString*identifier,DriftResourceReply reply){[self applyUpdate:identifier reply:reply];};}return vc;
 }
 - (BOOL)targetCurrent{
     PLProfiles *store=PLProfiles.current;NSDictionary *profile=store.profiles[self.identifier];
@@ -104,7 +110,7 @@ static NSString *RMAlias(NSString *raw){return [raw isEqual:@"latest-release"]?g
                 if([kind isEqual:@"datapack"]&&[identifier hasPrefix:@"saves/"])detail=[detail stringByAppendingFormat:@" · %@",[identifier pathComponents][1]];
                 [records addObject:@{@"id":identifier,@"name":name,@"filename":path.lastPathComponent,@"detail":detail,@"enabled":@(enabled),@"canToggle":@(!world)}];safe[identifier]=item;ids[identifier]=attributes[identifier];
             }
-            [records sortUsingComparator:^NSComparisonResult(NSDictionary *a,NSDictionary *b){return [a[@"name"] localizedCaseInsensitiveCompare:b[@"name"]];}];self.items=safe;self.attributes=ids;self.records=records;reply(records,nil);
+            [records sortUsingComparator:^NSComparisonResult(NSDictionary *a,NSDictionary *b){return [a[@"name"] localizedCaseInsensitiveCompare:b[@"name"]];}];self.items=safe;self.attributes=ids;self.records=records;self.updateResults=nil;reply(records,nil);
         });
     });
 }
@@ -138,11 +144,53 @@ static NSString *RMAlias(NSString *raw){return [raw isEqual:@"latest-release"]?g
     });
 }
 - (void)updates:(DriftResourceListReply)reply{
-    if(![self targetCurrent]||self.busy){reply(self.records?:@[],@"The instance is busy or changed.");return;}NSMutableArray *mods=[NSMutableArray array];for(NSString *identifier in self.items)if([self verifiedPath:identifier])[mods addObject:self.items[identifier]];
-    NSDictionary *identity=PLParseVersionIdentity(self.concrete);NSString *minecraft=identity[@"minecraft"],*loader=identity[@"loader"];if(!minecraft.length){reply(self.records?:@[],@"The game version could not be determined.");return;}
+    if(![self targetCurrent]||self.busy||(self.canMutate&&!self.canMutate())){reply(self.records?:@[],@"The instance is busy or changed.");return;}self.busy=YES;NSMutableArray *mods=[NSMutableArray array];for(NSString *identifier in self.items)if([self verifiedPath:identifier])[mods addObject:self.items[identifier]];
+    NSDictionary *identity=PLParseVersionIdentity(self.concrete);NSString *minecraft=identity[@"minecraft"],*loader=identity[@"loader"];if(!minecraft.length){self.busy=NO;reply(self.records?:@[],@"The game version could not be determined.");return;}
     [ModUpdateService.sharedService checkUpdatesForMods:mods gameVersion:minecraft loader:loader projectType:@"mod" progress:nil completion:^(NSArray<ModUpdateResult *> *results){
-        if(![self targetCurrent]){reply(@[],@"The instance changed during the update check.");return;}NSMutableDictionary *available=[NSMutableDictionary dictionary];for(ModUpdateResult *r in results)if([[r candidateVersions] firstObject].versionNumber.length)available[r.localFilePath]=[r candidateVersions].firstObject.versionNumber;
+        self.busy=NO;if(![self targetCurrent]){reply(@[],@"The instance changed during the update check.");return;}NSMutableDictionary *available=[NSMutableDictionary dictionary],*verified=[NSMutableDictionary dictionary];for(ModUpdateResult *r in results){ModVersion*v=r.candidateVersions.firstObject;if(v.versionNumber.length&&r.localFilePath.length){available[r.localFilePath]=v.versionNumber;verified[r.localFilePath]=r;}}self.updateResults=verified;
         NSMutableArray *rows=[NSMutableArray array];for(NSDictionary *record in self.records){NSMutableDictionary *r=[record mutableCopy];NSString *path=[self.gameDirectory stringByAppendingPathComponent:r[@"id"]];NSString *candidate=available[path];if(candidate.length&&[self verifiedPath:r[@"id"]])r[@"update"]=[NSString stringWithFormat:@"Available: %@",candidate];[rows addObject:r];}self.records=rows;reply(rows,nil);
+    }];
+}
+static NSString *RMHash(ModVersion*v){
+    id h=v.primaryFile[@"hashes"];NSString*s=[h isKindOfClass:NSDictionary.class]&&[h[@"sha1"] isKindOfClass:NSString.class]?[h[@"sha1"] lowercaseString]:nil;
+    return s.length==40&&[s rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdef"].invertedSet].location==NSNotFound?s:nil;
+}
+static NSString *RMFileHash(NSString*path){
+    NSInputStream*stream=[NSInputStream inputStreamWithFileAtPath:path];[stream open];CC_SHA1_CTX ctx;CC_SHA1_Init(&ctx);uint8_t b[65536];NSInteger n;while((n=[stream read:b maxLength:sizeof b])>0)CC_SHA1_Update(&ctx,b,(CC_LONG)n);[stream close];if(n<0)return nil;unsigned char h[CC_SHA1_DIGEST_LENGTH];CC_SHA1_Final(h,&ctx);NSMutableString*s=[NSMutableString string];for(int i=0;i<CC_SHA1_DIGEST_LENGTH;i++)[s appendFormat:@"%02x",h[i]];return s;
+}
+- (void)applyUpdate:(NSString*)identifier reply:(DriftResourceReply)reply{
+    if(self.busy||(self.canMutate&&!self.canMutate())){reply(@"Wait for the current operation.");return;}NSString*old=[self verifiedPath:identifier];ModUpdateResult*r=self.updateResults[old?:@""];ModVersion*v=r.candidateVersions.firstObject;NSString*currentHash=RMHash(r.currentVersion),*newHash=RMHash(v);ModItem*item=self.items[identifier];
+    NSString*filename=v.primaryFile[@"filename"],*urlString=v.primaryFile[@"url"];NSURL*url=[NSURL URLWithString:[urlString isKindOfClass:NSString.class]?urlString:@""];
+    NSDictionary*identity=PLParseVersionIdentity(self.concrete);NSString*mc=identity[@"minecraft"],*loader=identity[@"loader"];
+    NSString*project=v.apiSource==1?[v.rawDictionary[@"project_id"] description]:v.projectId;
+    if(!old||!v||!r.projectID.length||![project isEqual:r.projectID]||v.apiSource!=r.apiSource.integerValue||!currentHash||![currentHash isEqual:item.fileSHA1.lowercaseString]||!newHash||!RMName(filename)||![filename.pathExtension.lowercaseString isEqual:@"jar"]||![url.scheme.lowercaseString isEqual:@"https"]||!url.host.length||![v.gameVersions containsObject:mc]||(v.loaders.count&&![v.loaders containsObject:loader?:@""])){reply(@"Could not prove this replacement matches the installed mod and instance. Nothing changed.");return;}
+    NSString*folder=old.stringByDeletingLastPathComponent,*dest=[folder stringByAppendingPathComponent:item.disabled?[filename stringByAppendingString:@".disabled"]:filename];
+    if(![dest isEqual:old]&&[NSFileManager.defaultManager fileExistsAtPath:dest]){reply(@"A file already uses the replacement name. Nothing changed.");return;}
+    self.busy=YES;__weak typeof(self)weak=self;
+    // Resolve real required dependencies. Only proceed when their exact
+    // verified hashes are already installed and enabled; never silently
+    // introduce duplicate versions while updating a single mod.
+    [ModDependencyResolver.sharedResolver resolveDependenciesFromVersionDetail:v.rawDictionary?:@{} apiSource:v.apiSource installedProjectIds:nil loader:loader gameVersion:mc completion:^(ModDependencyPlan*plan,NSError*e){
+        if(!weak)return;NSMutableSet*hashes=[NSMutableSet set];for(NSString*k in weak.items){ModItem*m=weak.items[k];if(!m.disabled&&m.fileSHA1.length&&[weak verifiedPath:k])[hashes addObject:m.fileSHA1.lowercaseString];}
+        NSMutableArray*missing=[NSMutableArray array];for(ModDependencyItem*d in plan.required){NSString*h=RMHash(d.resolvedVersion);if(!h||![hashes containsObject:h])[missing addObject:d.displayName?:d.resolvedVersion.name?:d.projectId?:@"Required mod"];}
+        if(e||!plan||plan.truncated.count||missing.count||![[weak verifiedPath:identifier] isEqual:old]){weak.busy=NO;reply(missing.count?[NSString stringWithFormat:@"Install these compatible dependencies first: %@. The original mod remains unchanged.",[missing componentsJoinedByString:@", "]]:e.localizedDescription?:@"Dependencies or target could not be verified.");return;}
+        NSString*stage=[folder stringByAppendingPathComponent:[@".drift-update-" stringByAppendingString:NSUUID.UUID.UUIDString]];NSFileManager*fm=NSFileManager.defaultManager;NSError*create=nil;if(![stage.stringByResolvingSymlinksInPath isEqual:stage]||![fm createDirectoryAtPath:stage withIntermediateDirectories:NO attributes:nil error:&create]){weak.busy=NO;reply(create.localizedDescription?:@"Unable to prepare update.");return;}
+        NSString*temp=[stage stringByAppendingPathComponent:filename];PLDownloadRequest*q=[PLDownloadRequest new];q.destinationPath=temp;q.expectedSHA1=newHash;q.allowZipFallbackCheck=YES;q.candidateURLs=[PLMirrorCenter candidateURLsForOriginalURL:url resourceType:PLMirrorResourceTypeAssetDownload];
+        DownloadTaskManager*m=DownloadTaskManager.sharedManager;DownloadTaskItem*task=[m registerTaskWithResourceType:DownloadTaskResourceTypeMod resourceName:filename displayName:[@"Update · " stringByAppendingString:(item.displayName?:filename)] downloadSource:v.apiSource==1?@"Modrinth":@"CurseForge" rawTask:nil supportsResume:NO iconURL:nil];q.taskIdentifier=task.taskId;[m setTaskWithId:task.taskId state:DownloadTaskStateDownloading];__block int64_t received=0;
+        PLDownloadOperation*operation=[PLDownloadClient.sharedClient startRequest:q progress:^(int64_t delta,int64_t total){received=MAX(0,received+delta);[m updateTaskWithId:task.taskId progress:total>0?MIN(.99,(double)received/total):-1 totalBytes:total downloadedBytes:received];} speed:nil completion:^(BOOL ok,NSError*error){
+            BOOL hashesMatch=ok&&[RMFileHash(temp) isEqual:newHash]&&[RMFileHash(old) isEqual:currentHash];
+            dispatch_async(dispatch_get_main_queue(),^{NSString*failure=error.localizedDescription;
+                if(!hashesMatch||task.state==DownloadTaskStateCancelled||![[weak verifiedPath:identifier] isEqual:old]||![folder.stringByResolvingSymlinksInPath isEqual:folder]||(![dest isEqual:old]&&[fm fileExistsAtPath:dest]))failure=failure?:@"Update cancelled, changed or not verified. Original file preserved.";
+                if(!failure){NSString*backupDir=[folder stringByAppendingPathComponent:@".drift-backups"];NSError*e=nil;
+                    if(![backupDir.stringByResolvingSymlinksInPath isEqual:backupDir]||![fm createDirectoryAtPath:backupDir withIntermediateDirectories:YES attributes:nil error:&e])failure=e.localizedDescription?:@"Cannot create backup.";
+                    else{NSString*backup=[backupDir stringByAppendingPathComponent:[NSString stringWithFormat:@"%@-%@",NSUUID.UUID.UUIDString,old.lastPathComponent]];if(![fm moveItemAtPath:old toPath:backup error:&e])failure=e.localizedDescription?:@"Could not back up original mod.";
+                        else if(![fm moveItemAtPath:temp toPath:dest error:&e]){NSError*restore=nil;BOOL restored=[fm moveItemAtPath:backup toPath:old error:&restore];failure=restored?@"Installing replacement failed; original restored.":[NSString stringWithFormat:@"Replacement failed. Original retained in %@ (restore manually).",backup.lastPathComponent];}
+                        else if(![[fm attributesOfItemAtPath:dest error:nil][NSFileType] isEqual:NSFileTypeRegular])failure=@"Replacement could not be verified after installation. The original remains in .drift-backups.";
+                    }
+                }
+                [fm removeItemAtPath:stage error:nil];weak.busy=NO;if(task.state!=DownloadTaskStateCancelled)[m setTaskWithId:task.taskId completedWithError:failure?[NSError errorWithDomain:@"DriftModUpdate" code:1 userInfo:@{NSLocalizedDescriptionKey:failure}]:nil];reply(failure);
+            });
+        }];task.rawTask=operation;
     }];
 }
 @end

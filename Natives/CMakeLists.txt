@@ -719,6 +719,8 @@ add_executable(AngelAuraAmethyst
   DriftLiveSpecialSettings.m
   DriftLiveRuntime.m
   DriftLiveServers.m
+  DriftLiveMultiplayer.m
+  DriftLiveDirectories.m
   DriftServerNBT.c
   DriftRuntimeArchive.c
   DriftRuntimeXZ.c

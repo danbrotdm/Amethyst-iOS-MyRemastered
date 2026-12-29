@@ -95,6 +95,7 @@ static void DriftSettingsSurface(UIView *v,BOOL dark){v.backgroundColor=DriftCol
         if(!self.route&&![f[@"title"] localizedCaseInsensitiveContainsString:query]&&![f[@"id"] localizedCaseInsensitiveContainsString:query])continue;
         [self.body addArrangedSubview:[self fieldRow:f]];
     }
+    if([self.route isEqual:@"settings-data"]||(!self.route&&query.length&&[@"Manage game directories" localizedCaseInsensitiveContainsString:query]))[self.body addArrangedSubview:[self fieldRow:@{@"id":@"route.game-directory",@"title":@"Manage game directories",@"kind":@"route",@"destination":@"game-directory"}]];
     if(!self.body.arrangedSubviews.count)[self.body addArrangedSubview:DriftSettingsLabel(NSLocalizedString(@"No matching settings",nil),14,UIFontWeightRegular,DriftColor(DriftMuted,self.dark,NO))];
 }
 - (NSArray<NSDictionary *> *)options:(NSDictionary *)field{

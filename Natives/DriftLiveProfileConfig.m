@@ -33,7 +33,7 @@ static NSArray *PCOptions(NSArray *values,NSArray *labels){NSMutableArray*a=[NSM
         [f addObject:PCField(@"gameDir",@"Game directory",@"text",[self value:@"gameDir" fallback:@"."],nil,YES)];
         [f addObject:PCField(@"versionIsolation",@"Version isolation",@"picker",[self value:@"versionIsolation" fallback:@"auto"],PCOptions(@[@"auto",@"0",@"1"],@[@"Automatic",@"Shared",@"Isolated"]),YES)];
         NSString *directory=amePCLVersionGameDirAbsolute(p,nil);[f addObject:PCField(@"effective",@"Resolved directory",@"read",directory.lastPathComponent?:@"Unavailable",nil,NO)];
-        [f addObject:PCField(@"migration",@"Review data migration",@"route",@"",nil,NO)];
+        [f addObject:PCField(@"migration",@"Review data migration",@"route",@"",nil,NO)];[f addObject:PCField(@"game-directory",@"Manage game libraries",@"route",@"",nil,NO)];
     }else if([self.route isEqual:@"profile-performance"]){
         [f addObject:PCField(@"autoRam",@"Memory allocation mode",@"picker",[self value:@"autoRam" fallback:@""],PCOptions(@[@"",@"1",@"0"],@[@"Inherit global",@"Automatic",@"Manual"]),NO)];
         [f addObject:PCField(@"allocatedMemory",@"Manual memory (MB)",@"number",[self value:@"allocatedMemory" fallback:@""],nil,NO)];

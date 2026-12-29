@@ -102,6 +102,7 @@ static UIStackView *DriftAssetStack(NSArray *views,UILayoutConstraintAxis axis,C
         [self addRow:NSLocalizedString(@"Selected file",nil) text:self.selectedRelease.name identifier:nil handler:nil];
         NSArray *ordered=[self.targets.profiles sortedArrayUsingComparator:^NSComparisonResult(DriftInstanceSummary *a,DriftInstanceSummary *b){BOOL ap=[a.identifier isEqual:self.preferredProfileIdentifier],bp=[b.identifier isEqual:self.preferredProfileIdentifier];return ap==bp?NSOrderedSame:ap?NSOrderedAscending:NSOrderedDescending;}];
         for(DriftInstanceSummary *p in ordered){
+            if(self.requiredProfileIdentifier.length&&![p.identifier isEqual:self.requiredProfileIdentifier])continue;
             BOOL compatible=[self.selectedRelease compatibleWithProfile:p category:self.record.category];
             NSString *text=[NSString stringWithFormat:@"%@ · %@%@",p.displayVersion,p.loader,compatible?@"":NSLocalizedString(@" · Incompatible",nil)];
             void (^choose)(void)=nil;if(compatible)choose=^{[weakSelf chooseTarget:p];};
@@ -140,7 +141,7 @@ static UIStackView *DriftAssetStack(NSArray *views,UILayoutConstraintAxis axis,C
     self.targets=self.profileLibrary?self.profileLibrary():nil;self.page=DriftAssetTargets;self.scroll.contentOffset=CGPointZero;[self render];
 }
 - (void)chooseTarget:(DriftInstanceSummary *)target{
-    if(![self.selectedRelease compatibleWithProfile:target category:self.record.category])return;
+    if((self.requiredProfileIdentifier.length&&![target.identifier isEqual:self.requiredProfileIdentifier])||![self.selectedRelease compatibleWithProfile:target category:self.record.category])return;
     self.target=target;self.review=nil;self.errorMessage=nil;self.successMessage=nil;self.page=DriftAssetReviewPage;self.loading=YES;NSUInteger serial=++self.generation;self.scroll.contentOffset=CGPointZero;[self render];__weak typeof(self) weakSelf=self;
     if(!self.prepareReview){self.loading=NO;self.errorMessage=NSLocalizedString(@"Installation service unavailable",nil);[self render];return;}
     self.prepareReview(self.record,self.selectedRelease,target,^(DriftAssetReview *review,NSError *error){

@@ -1,6 +1,8 @@
 #import "DriftLiveInstanceCreation.h"
 #import "DriftLiveLoader.h"
 #import "PLProfiles.h"
+#import "PLVersionIdentity.h"
+extern NSString *amePCLVersionGameDirAbsolute(NSDictionary*,NSString*);
 #import "LauncherPreferences.h"
 extern NSMutableArray<NSDictionary *> *remoteVersionList;
 #import "MinecraftResourceDownloadTask.h"
@@ -131,6 +133,32 @@ static BOOL DriftCreationNameValid(NSString *value){return value.length&&value.l
                 NSError *saveError=nil;if(![PLProfiles.current insertNewProfile:profile withName:name error:&saveError]){completion(nil,saveError?:DriftCreateError(@"Could not save the new instance."));return;}
                 [NSNotificationCenter.defaultCenter postNotificationName:@"ReloadProfileList" object:nil];completion(name,nil);
             });
+        });
+    }];
+}
+- (void)changeLoaderForProfile:(NSString*)identifier expected:(NSDictionary*)expected choice:(DriftLoaderChoice*)choice completion:(void(^)(NSError*))completion{
+    PLProfiles*store=PLProfiles.current;NSString*root=DriftCreationRoot(),*path=store.profilePath.stringByResolvingSymlinksInPath,*raw=expected[@"lastVersionId"];
+    NSString*concrete=[raw isEqual:@"latest-release"]?getPrefObject(@"internal.latest_version.release"):[raw isEqual:@"latest-snapshot"]?getPrefObject(@"internal.latest_version.snapshot"):raw;
+    NSString*mc=PLParseVersionIdentity(concrete)[@"minecraft"],*installed=choice.installedVersionIdentifier,*oldDirectory=amePCLVersionGameDirAbsolute(expected,concrete).stringByResolvingSymlinksInPath;
+    if(self.busy||!identifier.length||!root.length||!path.length||!installed.length||![choice.minecraft isEqual:mc]||![store.profiles[identifier] isEqual:expected]||!([oldDirectory isEqual:root]||[oldDirectory hasPrefix:[root stringByAppendingString:@"/"]])){completion(DriftCreateError(@"The exact instance or loader target changed."));return;}
+    if([installed isEqual:raw]){completion(nil);return;}
+    NSMutableDictionary*replacement=[expected mutableCopy];replacement[@"lastVersionId"]=installed;
+    // Changing the id can alter implicit version isolation. Pin the exact
+    // prior save/mod directory; no existing world or mod folder is moved.
+    if(![amePCLVersionGameDirAbsolute(replacement,installed).stringByResolvingSymlinksInPath isEqual:oldDirectory]){if([oldDirectory isEqual:root]){replacement[@"gameDir"]=@".";replacement[@"versionIsolation"]=@"0";}else{replacement[@"gameDir"]=[@"./" stringByAppendingString:[oldDirectory substringFromIndex:root.length+1]];replacement[@"versionIsolation"]=@"1";}}
+    if(![amePCLVersionGameDirAbsolute(replacement,installed).stringByResolvingSymlinksInPath isEqual:oldDirectory]){completion(DriftCreateError(@"Could not preserve this instance's file directory."));return;}
+    self.busy=YES;__weak typeof(self)weak=self;
+    BOOL(^valid)(void)=^BOOL{return weak.busy&&[root isEqual:DriftCreationRoot()]&&[path isEqual:PLProfiles.current.profilePath.stringByResolvingSymlinksInPath]&&[PLProfiles.current.profiles[identifier] isEqual:expected]&&[amePCLVersionGameDirAbsolute(expected,concrete).stringByResolvingSymlinksInPath isEqual:oldDirectory];};
+    [PLVersionManifest fetchWithCompletion:^(NSDictionary*manifest,NSError*e){
+        NSDictionary*entry=nil;for(NSDictionary*v in manifest[@"versions"])if([v[@"id"] isEqual:mc]){entry=v;break;}
+        if(!entry||!valid()){weak.busy=NO;completion(e?:DriftCreateError(@"Minecraft base version unavailable or instance changed."));return;}
+        remoteVersionList=[manifest[@"versions"] mutableCopy];if([manifest[@"latest"] isKindOfClass:NSDictionary.class])setPrefObject(@"internal.latest_version",manifest[@"latest"]);
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{NSError*failure=nil;NSFileManager*fm=NSFileManager.defaultManager;NSString*temp=[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+            BOOL created=[fm createDirectoryAtPath:temp withIntermediateDirectories:NO attributes:nil error:&failure];
+            BOOL ok=created&&valid()&&[weak verifyVersion:entry valid:valid error:&failure]&&[[DriftLiveLoader new] prepareChoice:choice root:root gameDirectory:temp valid:valid error:&failure];
+            if(ok&&![installed isEqual:mc])ok=[weak verifyVersion:@{@"id":installed,@"type":@"custom"} valid:valid error:&failure];
+            if(created)[fm removeItemAtPath:temp error:nil];
+            dispatch_async(dispatch_get_main_queue(),^{BOOL ready=ok&&valid();weak.busy=NO;if(!ready){completion(failure?:DriftCreateError(@"Loader verification failed. Your profile is unchanged."));return;}NSError*save=nil;if(![PLProfiles.current replaceProfileNamed:identifier expected:expected replacement:replacement newName:identifier error:&save]){completion(save?:DriftCreateError(@"Could not update instance; original settings remain."));return;}[NSNotificationCenter.defaultCenter postNotificationName:@"ReloadProfileList" object:nil];completion(nil);});
         });
     }];
 }

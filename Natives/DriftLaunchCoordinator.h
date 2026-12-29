@@ -4,7 +4,8 @@ NS_ASSUME_NONNULL_BEGIN
 /// without creating any legacy launcher presentation controller.
 @interface DriftLaunchCoordinator : NSObject
 @property(nonatomic,readonly,getter=isBusy) BOOL busy;
-@property(nonatomic,readonly) BOOL verified;
+@property(nonatomic,readonly) BOOL verified,jarLaunch;
+@property(nonatomic,copy,readonly,nullable) NSString*jarFileName;
 @property(nonatomic,readonly) double progress;
 @property(nonatomic,copy,readonly) NSString *phase;
 @property(nonatomic,copy,readonly,nullable) NSString *profileIdentifier,*versionIdentifier,*taskIdentifier;
@@ -14,6 +15,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic,copy,nullable) void (^didHandoff)(void);
 - (instancetype)initWithHost:(UIViewController *)host;
 - (void)launchSelectedProfile;
+- (void)launchJarAtURL:(NSURL*)url;
 - (void)cancel;
 - (void)hostDidDisappear;
 - (void)hostDidAppear;

@@ -8,6 +8,10 @@
 #import "DriftLiveProfileLibrary.h"
 #import "DriftLiveCatalog.h"
 #import "DriftLiveInstanceCreation.h"
+#import "DriftLiveLoader.h"
+#import "DriftLiveAssetInstaller.h"
+#import "PLVersionIdentity.h"
+#import "installer/modpack/ModrinthAPI.h"
 #import "installer/ForgeProcessorExecutor.h"
 #import "DriftLiveSettings.h"
 #import "DriftLiveAccounts.h"
@@ -18,6 +22,8 @@
 #import "DriftLiveFeed.h"
 #import "DriftLiveSpecialSettings.h"
 #import "DriftLiveServers.h"
+#import "DriftLiveMultiplayer.h"
+#import "DriftLiveDirectories.h"
 #import "DriftLaunchCoordinator.h"
 #import "authenticator/BaseAuthenticator.h"
 #import "PLProfiles.h"
@@ -77,10 +83,12 @@ static NSString *DriftRootDirectory(void){const char *p=getenv("POJAV_GAME_DIR")
 @property(nonatomic,strong) DriftLiveFeed *feed;
 @property(nonatomic,strong) DriftLiveSpecialSettings *specialSettings;
 @property(nonatomic,strong) DriftLiveServers *serverService;
+@property(nonatomic,strong) DriftLiveMultiplayer *multiplayerService;
+@property(nonatomic,strong) DriftLiveDirectories *directoriesService;
 @property(nonatomic,strong) DriftLaunchCoordinator *launch;
 @property(nonatomic,copy) NSString *pendingProfile,*pendingVersion,*pendingStore,*pendingDirectory,*avatarIdentity;
 @property(nonatomic,strong) UIImage *avatar;
-@property(nonatomic,strong) UIDocumentPickerViewController *modpackPicker,*avatarFilePicker;
+@property(nonatomic,strong) UIDocumentPickerViewController *modpackPicker,*avatarFilePicker,*jarPicker;
 @property(nonatomic,strong) PHPickerViewController *avatarPhotoPicker;
 @property(nonatomic,strong) DriftAvatarCropViewController *avatarCrop;
 @property(nonatomic,copy) NSString *avatarEditID,*avatarEditToken,*avatarRequestToken;
@@ -185,8 +193,8 @@ static NSString *DriftRootDirectory(void){const char *p=getenv("POJAV_GAME_DIR")
 }
 - (void)launchChanged{
     if(self.launch.busy){
-        if(!self.launchPage){self.launchPage=[[DriftLaunchProgressViewController alloc]initWithDark:self.themeDark];__weak typeof(self) weak=self;self.launchPage.didCancel=^{[weak.launch cancel];};self.launchPage.didOpenTransfers=^{[weak showTransfers];};[self.routes push:self.launchPage tab:0];}
-        DriftInstanceSummary *p=[[self.profileService snapshot] profileWithIdentifier:self.launch.profileIdentifier];[self.launchPage applyProfile:p.name?:@"" version:self.launch.versionIdentifier?:@"" phase:self.launch.phase progress:self.launch.progress verified:self.launch.verified jitReady:[DriftLaunchCoordinator jitReady] cancellable:![self.launch.phase isEqual:NSLocalizedString(@"Launching Minecraft",nil)]];
+        if(!self.launchPage){self.launchPage=[[DriftLaunchProgressViewController alloc]initWithDark:self.themeDark];self.launchPage.jarMode=self.launch.jarLaunch;__weak typeof(self) weak=self;self.launchPage.didCancel=^{[weak.launch cancel];};self.launchPage.didOpenTransfers=^{[weak showTransfers];};[self.routes push:self.launchPage tab:0];}
+        DriftInstanceSummary *p=[[self.profileService snapshot] profileWithIdentifier:self.launch.profileIdentifier];[self.launchPage applyProfile:self.launch.jarLaunch?self.launch.jarFileName:p.name?:@"" version:self.launch.versionIdentifier?:@"" phase:self.launch.phase progress:self.launch.progress verified:self.launch.verified jitReady:[DriftLaunchCoordinator jitReady] cancellable:![@[NSLocalizedString(@"Launching Minecraft",nil),@"Launching JAR"] containsObject:self.launch.phase]];
     }else if(self.launchPage&&self.selectedIndex==0&&[self.routes topOfTab:0]==self.launchPage){self.launchPage=nil;[self.routes popTab:0];}
     [self refresh];
 }
@@ -202,6 +210,7 @@ static NSString *DriftRootDirectory(void){const char *p=getenv("POJAV_GAME_DIR")
     }
 }
 - (void)openInstanceRoute:(NSString *)route identifier:(NSString *)identifier{
+    if([route isEqual:@"components"]){[self showComponents:identifier];return;}
     if([route isEqual:@"server-settings"]){[self showServerSettings:identifier];return;}
     if([route isEqual:@"servers"]){[self showServers:identifier tab:3];return;}
     if([route isEqual:@"instance-actions"]){[self showInstanceActions:identifier];return;}
@@ -216,7 +225,7 @@ static NSString *DriftRootDirectory(void){const char *p=getenv("POJAV_GAME_DIR")
         if(!editor){[self unbound:route];return;}self.profileConfig=service;__weak typeof(self) weak=self;
         service.canEdit=^BOOL{return !weak.launch.busy&&!weak.creationService.busy&&!weak.accountService.busy&&!weak.aiService.busy&&!weak.resourceService.busy;};
         service.didChange=^(NSString *key){[weak refresh];[weak.instances showProfileIdentifier:key];};
-        service.didOpenSettings=^(NSString *setting){[weak showSettings:setting];};
+        service.didOpenSettings=^(NSString *setting){if([setting isEqual:@"game-directory"]){[weak showSettings:@"settings-data"];[weak showGameDirectories];}else [weak showSettings:setting];};
         editor.didReturn=^{weak.profileConfig=nil;[weak.routes popTab:3];[weak refresh];};[self.routes push:editor tab:3];return;
     }
     DriftLiveResources *service=[DriftLiveResources new];DriftResourceManagerViewController *page=[service managerForProfile:identifier kind:kind dark:self.themeDark];
@@ -225,8 +234,26 @@ static NSString *DriftRootDirectory(void){const char *p=getenv("POJAV_GAME_DIR")
     page.didBrowse=^{[weak.routes resetTab:1];[weak.downloads showCategory:kind preferredProfile:identifier];};
     page.didReturn=^{weak.resourceService=nil;[weak.routes popTab:3];[weak refresh];};[self.routes push:page tab:3];
 }
+- (void)showComponents:(NSString*)identifier{
+    NSDictionary*p=[PLProfiles.current.profiles[identifier] copy];if(!p)return;__weak typeof(self)weak=self;
+    DriftRootActionsPage*page=[[DriftRootActionsPage alloc]initWithDark:self.themeDark title:@"Components" subtitle:p[@"name"]?:identifier actions:@[@{@"title":@"Fabric API",@"icon":@"download",@"action":^{[weak openFabricAPI:identifier expected:p];}},@{@"title":@"OptiFine",@"icon":@"download",@"action":^{[weak chooseComponentLoader:identifier expected:p initial:@"optifine"];}},@{@"title":@"Mod loader",@"icon":@"cube",@"action":^{[weak chooseComponentLoader:identifier expected:p initial:nil];}}] back:^{[weak.routes popTab:3];}];[self.routes push:page tab:3];
+}
+- (void)openFabricAPI:(NSString*)identifier expected:(NSDictionary*)profile{
+    if(self.busy||![PLProfiles.current.profiles[identifier] isEqual:profile])return;NSString*root=DriftRootDirectory(),*store=PLProfiles.current.profilePath;UIViewController*route=[self.routes topOfTab:3];self.profileActionBusy=YES;[self refresh];__weak typeof(self)weak=self;
+    [ModrinthAPI.sharedInstance searchModWithFilters:@{@"projectType":@"mod",@"query":@"Fabric API",@"limit":@30,@"offset":@0} completion:^(NSArray*records,NSError*e){dispatch_async(dispatch_get_main_queue(),^{if(!weak)return;weak.profileActionBusy=NO;[weak refresh];if([weak.routes topOfTab:3]!=route||![DriftRootDirectory() isEqual:root]||![PLProfiles.current.profilePath isEqual:store]||![PLProfiles.current.profiles[identifier] isEqual:profile])return;DriftCatalogRecord*record=nil;for(NSDictionary*raw in records){DriftCatalogRecord*r=[DriftCatalogRecord project:raw requestedSource:DriftCatalogModrinth];if([r.identifier isEqual:@"P7dR8mSH"]&&[r.category isEqual:@"mod"]){record=r;break;}}if(!record){[weak alert:e.localizedDescription?:@"Could not find the verified Fabric API project."];return;}
+        DriftAssetDetailViewController*detail=[[DriftLiveAssetInstaller new] detailForRecord:record dark:weak.themeDark];detail.preferredProfileIdentifier=identifier;detail.requiredProfileIdentifier=identifier;detail.didRequestBack=^{[weak.routes popTab:3];};detail.didOpenTransfers=^{[weak showTransfers];};[weak.routes push:detail tab:3];
+    });}];
+}
+- (void)chooseComponentLoader:(NSString*)identifier expected:(NSDictionary*)profile initial:(NSString*)kind{
+    if(self.busy||![PLProfiles.current.profiles[identifier] isEqual:profile])return;NSString*raw=profile[@"lastVersionId"];NSString*concrete=[raw isEqual:@"latest-release"]?getPrefObject(@"internal.latest_version.release"):[raw isEqual:@"latest-snapshot"]?getPrefObject(@"internal.latest_version.snapshot"):raw;NSString*mc=PLParseVersionIdentity(concrete)[@"minecraft"];if(!mc.length){[self alert:@"Minecraft base version unavailable."];return;}
+    DriftLoaderPickerViewController*picker=[[DriftLiveLoader new] pickerForMinecraft:mc dark:self.themeDark];picker.initialKind=kind;__weak typeof(self)weak=self;picker.didReturn=^{[weak.routes popTab:3];};picker.didChoose=^(DriftLoaderChoice*choice){if(weak.busy)return;UIAlertController*a=[UIAlertController alertControllerWithTitle:@"Change instance loader?" message:[NSString stringWithFormat:@"Install %@ for Minecraft %@ and update %@ only after verification. Existing game files, mods and saves remain in the same directory. Mods for a different loader may not be compatible.",choice.label,choice.minecraft,profile[@"name"]?:identifier] preferredStyle:UIAlertControllerStyleAlert];[a addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];[a addAction:[UIAlertAction actionWithTitle:@"Install and change" style:UIAlertActionStyleDefault handler:^(UIAlertAction*x){[weak showTransfers];[weak.creationService changeLoaderForProfile:identifier expected:profile choice:choice completion:^(NSError*e){[weak refresh];[weak.routes resetTab:3];[weak.instances showProfileIdentifier:identifier];if(e)[weak alert:e.localizedDescription];else if([ForgeProcessorExecutor jvmUsedThisProcess])[weak alert:@"Loader installed. Restart Air before launching."];else [weak alert:@"Loader verified and instance updated."]; }];[weak refresh];}]];[weak presentViewController:a animated:YES completion:nil];};[self.routes push:picker tab:3];
+}
 - (void)showServerSettings:(NSString*)identifier{
-    NSDictionary*p=PLProfiles.current.profiles[identifier];if(!p)return;__weak typeof(self)weak=self;DriftRootActionsPage*page=[[DriftRootActionsPage alloc]initWithDark:self.themeDark title:@"Servers" subtitle:p[@"name"]?:identifier actions:@[@{@"title":@"Server list",@"icon":@"globe",@"action":^{[weak showServers:identifier tab:3];}},@{@"title":@"Automatically join a server",@"icon":@"play",@"action":^{[weak openInstanceRoute:@"profile-autojoin" identifier:identifier];}},@{@"title":@"Multiplayer / LAN",@"icon":@"wifi",@"action":^{[weak unbound:@"multiplayer"];}}] back:^{[weak.routes popTab:3];}];[self.routes push:page tab:3];
+    NSDictionary*p=PLProfiles.current.profiles[identifier];if(!p)return;__weak typeof(self)weak=self;DriftRootActionsPage*page=[[DriftRootActionsPage alloc]initWithDark:self.themeDark title:@"Servers" subtitle:p[@"name"]?:identifier actions:@[@{@"title":@"Server list",@"icon":@"globe",@"action":^{[weak showServers:identifier tab:3];}},@{@"title":@"Automatically join a server",@"icon":@"play",@"action":^{[weak openInstanceRoute:@"profile-autojoin" identifier:identifier];}},@{@"title":@"Multiplayer / LAN",@"icon":@"wifi",@"action":^{[weak showMultiplayer:3 identifier:identifier];}}] back:^{[weak.routes popTab:3];}];[self.routes push:page tab:3];
+}
+- (void)showMultiplayer:(NSInteger)tab identifier:(NSString*)identifier{
+    if(self.busy)return;DriftLiveMultiplayer*service=[DriftLiveMultiplayer new];self.multiplayerService=service;BaseAuthenticator*auth=BaseAuthenticator.current;DriftProfileConfigViewController*page=[service pageWithPlayer:auth.authData[@"username"] dark:self.themeDark];__weak typeof(self)weak=self;
+    service.didReturn=^{[weak.routes popTab:tab];weak.multiplayerService=nil;};service.didOpenServers=^{[weak showServers:identifier tab:tab];};[self.routes push:page tab:tab];
 }
 - (void)showServers:(NSString*)identifier tab:(NSInteger)tab{
     if(self.busy)return;DriftLiveServers*service=[DriftLiveServers new];DriftProfileConfigViewController*page=[service pageForProfile:identifier dark:self.themeDark];if(!page){[self alert:@"The instance directory or server file is unavailable."];return;}self.serverService=service;__weak typeof(self)weak=self;
@@ -327,8 +354,9 @@ static NSString *DriftRootDirectory(void){const char *p=getenv("POJAV_GAME_DIR")
 - (void)presentationControllerDidDismiss:(UIPresentationController *)presentationController{
     if(presentationController.presentedViewController==self.avatarPhotoPicker||presentationController.presentedViewController==self.avatarFilePicker)[self finishAvatarEdit];
 }
-- (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)controller{if(controller==self.modpackPicker)self.modpackPicker=nil;else if(controller==self.avatarFilePicker)[self finishAvatarEdit];}
+- (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)controller{if(controller==self.modpackPicker)self.modpackPicker=nil;else if(controller==self.avatarFilePicker)[self finishAvatarEdit];else if(controller==self.jarPicker)self.jarPicker=nil;}
 - (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls{
+    if(controller==self.jarPicker){self.jarPicker=nil;NSURL*url=urls.firstObject;if(!url||self.busy)return;dispatch_async(dispatch_get_main_queue(),^{if(controller.presentingViewController)[controller dismissViewControllerAnimated:YES completion:^{[self confirmJarURL:url];}];else [self confirmJarURL:url];});return;}
     if(controller==self.avatarFilePicker){NSString *token=self.avatarEditToken;self.avatarFilePicker=nil;NSURL *url=urls.firstObject;
         BOOL scoped=[url startAccessingSecurityScopedResource];UIImage *image=url?[UIImage imageWithContentsOfFile:url.path]:nil;if(scoped)[url stopAccessingSecurityScopedResource];
         // The system document picker dismisses itself. Present only after it leaves.
@@ -342,10 +370,15 @@ static NSString *DriftRootDirectory(void){const char *p=getenv("POJAV_GAME_DIR")
 }
 - (void)showSettings:(NSString *)route{[self.routes resetTab:4];[self.settings showSettingsRoute:route];}
 - (void)specialSetting:(NSString *)route field:(NSDictionary *)field{
-    if(self.busy)return;if([route isEqual:@"ai-providers"]){[self.routes resetTab:2];[self.ai showProviders];}else if([route isEqual:@"ai"])[self.routes resetTab:2];else {
+    if(self.busy)return;if([route isEqual:@"game-directory"]){[self showGameDirectories];return;}if([route isEqual:@"ai-providers"]){[self.routes resetTab:2];[self.ai showProviders];}else if([route isEqual:@"ai"])[self.routes resetTab:2];else {
         if(!self.specialSettings){self.specialSettings=[DriftLiveSpecialSettings new];self.specialSettings.host=self;self.specialSettings.dark=self.themeDark;__weak typeof(self)weak=self;self.specialSettings.didOpenPage=^(UIViewController*page){[weak.routes push:page tab:4];};self.specialSettings.didReturnPage=^{[weak.routes popTab:4];};self.specialSettings.canChange=^BOOL{return weak&&!weak.busy;};self.specialSettings.didChange=^{[weak.settings refreshSettings];[weak refreshWallpaper];[weak refresh];};}
         if(![self.specialSettings openRoute:route field:field])[self unbound:route];
     }
+}
+- (void)showGameDirectories{
+    if(self.busy)return;self.directoriesService=[DriftLiveDirectories new];DriftProfileConfigViewController*page=[self.directoriesService pageWithDark:self.themeDark];__weak typeof(self)weak=self;
+    self.directoriesService.canChange=^BOOL{return weak&&!weak.busy;};self.directoriesService.didReturn=^{[weak.routes popTab:4];weak.directoriesService=nil;};
+    self.directoriesService.didChange=^{[weak.routes resetTab:3];[weak.routes resetTab:1];[weak.routes resetTab:0];[weak selectDestination:4];[weak.settings refreshSettings];[weak refresh];};[self.routes push:page tab:4];
 }
 - (void)showJIT{
     __weak typeof(self) weak=self;DriftRootActionsPage *page=[[DriftRootActionsPage alloc]initWithDark:self.themeDark title:@"JIT" subtitle:[DriftLaunchCoordinator jitLabel] actions:@[@{@"title":@"Configured JIT method",@"icon":@"lightning",@"action":^{[weak showSettings:@"settings-debug"];}},@{@"title":@"Java runtime",@"icon":@"terminal",@"action":^{[weak showSettings:@"settings-java"];}},@{@"title":@"Check status",@"icon":@"refresh",@"action":^{[weak alert:[DriftLaunchCoordinator jitLabel]];}}] back:^{[weak.routes popTab:0];}];[self.routes push:page tab:0];
@@ -356,8 +389,14 @@ static NSString *DriftRootDirectory(void){const char *p=getenv("POJAV_GAME_DIR")
     self.feed.didOpenDetail=^(UIViewController*detail){[weak.routes push:detail tab:0];};
     self.feed.didReturnDetail=^{[weak.routes popTab:0];};[self.routes push:page tab:0];
 }
+- (void)pickJar{
+    if(self.busy||self.presentedViewController)return;UTType*type=[UTType typeWithFilenameExtension:@"jar"]?:UTTypeData;self.jarPicker=[[UIDocumentPickerViewController alloc]initForOpeningContentTypes:@[type] asCopy:YES];self.jarPicker.delegate=self;self.jarPicker.allowsMultipleSelection=NO;[self presentViewController:self.jarPicker animated:YES completion:nil];
+}
+- (void)confirmJarURL:(NSURL*)url{
+    if(self.busy||![url.pathExtension.lowercaseString isEqual:@"jar"])return;UIAlertController*a=[UIAlertController alertControllerWithTitle:@"Execute this JAR?" message:[NSString stringWithFormat:@"%@ can run Java code inside Air and access files allowed by the app. Only run files you trust.",url.lastPathComponent] preferredStyle:UIAlertControllerStyleAlert];__weak typeof(self)weak=self;[a addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];[a addAction:[UIAlertAction actionWithTitle:@"Execute" style:UIAlertActionStyleDefault handler:^(UIAlertAction*x){if(!weak.busy)[weak.launch launchJarAtURL:url];}]];[self presentViewController:a animated:YES completion:nil];
+}
 - (void)showTools{
-    __weak typeof(self) weak=self;DriftRootActionsPage *page=[[DriftRootActionsPage alloc]initWithDark:self.themeDark title:@"Launcher tools" subtitle:@"" actions:@[@{@"title":@"Execute JAR",@"icon":@"terminal",@"action":^{[weak unbound:@"jar"];}},@{@"title":@"Home customization",@"icon":@"palette",@"action":^{[weak showSettings:@"appearance"];}},@{@"title":@"Minecraft news",@"icon":@"news",@"action":^{[weak showFeed:NO];}},@{@"title":@"Announcements",@"icon":@"info",@"action":^{[weak showFeed:YES];}},@{@"title":@"Multiplayer / LAN",@"icon":@"globe",@"action":^{[weak unbound:@"multiplayer"];}}] back:^{[weak.routes popTab:0];}];[self.routes push:page tab:0];
+    __weak typeof(self) weak=self;DriftRootActionsPage *page=[[DriftRootActionsPage alloc]initWithDark:self.themeDark title:@"Launcher tools" subtitle:@"" actions:@[@{@"title":@"Execute JAR",@"icon":@"terminal",@"action":^{[weak pickJar];}},@{@"title":@"Home customization",@"icon":@"palette",@"action":^{[weak showSettings:@"appearance"];}},@{@"title":@"Minecraft news",@"icon":@"news",@"action":^{[weak showFeed:NO];}},@{@"title":@"Announcements",@"icon":@"info",@"action":^{[weak showFeed:YES];}},@{@"title":@"Multiplayer / LAN",@"icon":@"globe",@"action":^{[weak showMultiplayer:0 identifier:PLProfiles.current.selectedProfileName];}}] back:^{[weak.routes popTab:0];}];[self.routes push:page tab:0];
 }
 - (void)alert:(NSString *)message{UIAlertController *a=[UIAlertController alertControllerWithTitle:@"Air" message:message preferredStyle:UIAlertControllerStyleAlert];[a addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];UIViewController *presenter=self;while(presenter.presentedViewController)presenter=presenter.presentedViewController;[presenter presentViewController:a animated:YES completion:nil];}
 - (void)unbound:(NSString *)route{

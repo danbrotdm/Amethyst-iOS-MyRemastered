@@ -5,7 +5,9 @@ launch=(root/'DriftLaunchCoordinator.m').read_text()
 assert 'LauncherRightPanelViewController' not in launch
 assert 'item.rawTask!=self.task' in launch
 assert 'item.state==DownloadTaskStateCompleted' in launch
-assert launch.index('item.state==DownloadTaskStateCompleted') < launch.index('[self invokeAfterJITEnabled:^{')
+game=launch[launch.index('- (void)downloadChanged:'):launch.index('- (void)presentJITPrompt:')]
+assert game.index('item.state==DownloadTaskStateCompleted') < game.index('[self invokeAfterJITEnabled:^{')
+assert 'launchDownloadVerified=YES' in game and 'launchSelectionIsCurrent' in game
 assert 'weak.task!=task||!weak.verified||weak.launchHandoffPending' in launch
 assert '[weak launchSelectionIsCurrent]' in launch and 'UIKit_launchMinecraftSurfaceVC(window,metadata)' in launch
 for key in ('launchStore','launchAccountId','launchVersionId','launchGameDirectory','launchProfileDirectory'):

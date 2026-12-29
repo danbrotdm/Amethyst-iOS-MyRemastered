@@ -26,6 +26,8 @@ jobs:
             Natives/BackgroundManager.h
             Natives/DriftRuntimeXZ.h
             Natives/DriftServerNBT.h
+            Natives/TerracottaManager.h
+            Natives/TerracottaBridge.h
             Natives/PLTaskStages.h
             Natives/DriftLiveLoader.h
             Natives/DriftLiveLoader.m
@@ -42,6 +44,7 @@ jobs:
             Natives/DriftLiveResources.m
             Natives/ModUpdateService.h
             Natives/DriftLaunchCoordinator.h
+            Natives/JavaGUIViewController.h
             Natives/DriftLaunchCoordinator.m
             Natives/DriftNativeRootViewController.h
             Natives/DriftNativeRootViewController.m

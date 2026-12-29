@@ -20,7 +20,7 @@ with tempfile.TemporaryDirectory(prefix='drift-visual-') as tmp:
     sources=list((root/'Natives/Drift').glob('*.m'))+list((root/'tests/drift-native').glob('*.m'))+[root/'Natives/PLProfiles.m']
     sdk=run('xcrun','--sdk','iphonesimulator','--show-sdk-path')
     base=['xcrun','--sdk','iphonesimulator','clang','-target',platform.machine()+'-apple-ios14.0-simulator','-isysroot',sdk,'-fobjc-arc','-fblocks']
-    adapters=('DriftLiveDownloadCenterViewController.m','DriftLiveProfileLibrary.m','DriftLiveCatalog.m','DriftLiveAssetInstaller.m','DriftLiveInstanceCreation.m','DriftLiveSettings.m','DriftLiveAccounts.m','DriftLiveAI.m','AI/AiAgent.m','DriftLaunchCoordinator.m','DriftNativeRootViewController.m','DriftLiveResources.m','DriftLiveProfileConfig.m','DriftLiveInstanceStorage.m','DriftLiveFeed.m','DriftLiveSpecialSettings.m','DriftLiveRuntime.m','DriftLiveServers.m','ModpackExportService.m','DriftLiveLoader.m','PLProfiles.m')
+    adapters=('DriftLiveDownloadCenterViewController.m','DriftLiveProfileLibrary.m','DriftLiveCatalog.m','DriftLiveAssetInstaller.m','DriftLiveInstanceCreation.m','DriftLiveSettings.m','DriftLiveAccounts.m','DriftLiveAI.m','AI/AiAgent.m','DriftLaunchCoordinator.m','DriftNativeRootViewController.m','DriftLiveResources.m','DriftLiveProfileConfig.m','DriftLiveInstanceStorage.m','DriftLiveFeed.m','DriftLiveSpecialSettings.m','DriftLiveRuntime.m','DriftLiveServers.m','DriftLiveMultiplayer.m','DriftLiveDirectories.m','ModpackExportService.m','DriftLiveLoader.m','PLProfiles.m')
     syntax_failures=[]
     for adapter in adapters:
         print(f'Checking native adapter: {adapter}',flush=True)

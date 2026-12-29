@@ -44,6 +44,12 @@ static inline NSDictionary *PLParseVersionIdentity(NSString *versionId) {
         return @{@"loader": @"neoforge", @"loaderVersion": loaderVersion, @"minecraft": mcVersion};
     }
 
+    // OptiFine variant (exact installed id is still preserved elsewhere).
+    NSRange opti = [versionId rangeOfString:@"-OptiFine_"];
+    if (opti.location != NSNotFound) {
+        return @{@"minecraft":[versionId substringToIndex:opti.location],
+                 @"loader":@"optifine",@"loaderVersion":[versionId substringFromIndex:opti.location+opti.length]};
+    }
     // 纯 mc 版本（无 loader）
     return @{@"minecraft": versionId};
 }

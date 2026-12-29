@@ -35,6 +35,9 @@ extern NSMutableArray<NSDictionary *> *remoteVersionList;
 #import "VersionDataMigration.h"
 extern NSString *amePCLVersionGameDirAbsolute(NSDictionary *,NSString *);
 #import "AMEGlassStyle.h"
+#import "utils.h"
+#import "Drift/DriftSettingsSchema.h"
+#import "Drift/DriftFeedViewController.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <PhotosUI/PhotosUI.h>
 extern BOOL AmeGameLandscapeLockActive(void);
@@ -81,7 +84,7 @@ static NSString *DriftRootDirectory(void){const char *p=getenv("POJAV_GAME_DIR")
 @property(nonatomic,strong) DriftLiveProfileConfig *profileConfig;
 @property(nonatomic,strong) DriftLiveInstanceStorage *storageService;
 @property(nonatomic,strong) DriftLiveFeed *feed;
-@property(nonatomic,strong) DriftLiveSpecialSettings *specialSettings;
+@property(nonatomic,strong) DriftLiveSpecialSettings *specialSettings,*homeSpecialSettings;
 @property(nonatomic,strong) DriftLiveServers *serverService;
 @property(nonatomic,strong) DriftLiveMultiplayer *multiplayerService;
 @property(nonatomic,strong) DriftLiveDirectories *directoriesService;
@@ -116,10 +119,10 @@ static NSString *DriftRootDirectory(void){const char *p=getenv("POJAV_GAME_DIR")
 - (void)viewDidAppear:(BOOL)animated{[super viewDidAppear:animated];[self.launch hostDidAppear];[self refresh];if(self.appearanceRebuildQueued)[self scheduleAppearance:nil];}
 - (void)viewDidDisappear:(BOOL)animated{[super viewDidDisappear:animated];[self.launch hostDidDisappear];}
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations{return AmeGameLandscapeLockActive()?UIInterfaceOrientationMaskLandscape:UIInterfaceOrientationMaskAllButUpsideDown;}
-- (BOOL)busy{return self.launch.busy||self.accountService.busy||self.creationService.busy||self.aiService.busy||self.resourceService.busy||self.profileConfig.busy||self.storageService.busy||self.profileActionBusy||self.specialSettings.busy||self.avatarEditToken.length;}
+- (BOOL)busy{return self.launch.busy||self.accountService.busy||self.creationService.busy||self.aiService.busy||self.resourceService.busy||self.profileConfig.busy||self.storageService.busy||self.profileActionBusy||self.specialSettings.busy||self.homeSpecialSettings.busy||self.avatarEditToken.length;}
 - (void)bindRoutes{
     __weak typeof(self) weak=self;
-    self.canSelectTab=^BOOL(NSInteger index){if(weak.accountService.busy||weak.avatarEditToken.length)return index==0;if(weak.specialSettings.busy)return index==4||index==1;if(weak.resourceService.busy||weak.profileConfig.busy||weak.storageService.busy||weak.profileActionBusy)return index==3;if(weak.launch.busy)return index==0||index==1;return YES;};
+    self.canSelectTab=^BOOL(NSInteger index){if(weak.accountService.busy||weak.avatarEditToken.length)return index==0;if(weak.homeSpecialSettings.busy)return index==0||index==1;if(weak.specialSettings.busy)return index==4||index==1;if(weak.resourceService.busy||weak.profileConfig.busy||weak.storageService.busy||weak.profileActionBusy)return index==3;if(weak.launch.busy)return index==0||index==1;return YES;};
     self.didSelectTab=^(NSInteger index){[weak refresh];if(weak.appearanceRebuildQueued&&!weak.busy)[weak scheduleAppearance:nil];if(weak.launch.busy&&index==1)[weak.downloads showDownloadCenter];if(weak.launchPage&&!weak.launch.busy&&index==0&&[weak.routes topOfTab:0]==weak.launchPage){weak.launchPage=nil;[weak.routes popTab:0];}};
     self.home.didAct=^(DriftHomeAction action,NSString *identifier){[weak homeAction:action identifier:identifier];};
     self.instances.didAct=^(DriftInstanceAction action,NSString *identifier,NSString *route){[weak instanceAction:action identifier:identifier route:route];};
@@ -153,7 +156,7 @@ static NSString *DriftRootDirectory(void){const char *p=getenv("POJAV_GAME_DIR")
     NSString*theme=getPrefObject(@"general.ui_theme");BOOL dark=[theme isEqual:@"dark"]||(![theme isEqual:@"light"]&&UIScreen.mainScreen.traitCollection.userInterfaceStyle!=UIUserInterfaceStyleLight);BOOL liquid=AMEGlassStyleUsesLiquidGlass();
     DriftConfigurePalette(getPrefObject(@"general.accent_color"),getPrefObject(@"general.text_color"),getPrefObject(@"general.card_color"),AMEGlassStyleHandDrawnOverlayEnabled());
     self.themeDark=dark;self.themeLiquid=liquid;self.didSelectTab=nil;
-    self.specialSettings=nil;self.accountPage=nil;self.feed=nil;self.resourceService=nil;self.profileConfig=nil;self.storageService=nil;
+    self.specialSettings=nil;self.homeSpecialSettings=nil;self.accountPage=nil;self.feed=nil;self.resourceService=nil;self.profileConfig=nil;self.storageService=nil;
     self.homeController=[UIViewController new];self.home=[[DriftHomeView alloc]initWithLiquid:liquid];self.homeController.view=self.home;
     self.downloads=[self.catalogService makeDownloadTabWithDark:dark liquid:liquid];self.ai=[self.aiService makeAIWithDark:dark liquid:liquid];self.instances=[[DriftInstancesViewController alloc]initWithDark:dark picker:NO];self.settings=[self.settingsService makeSettingsWithDark:dark];
     self.routes=[[DriftRouteStack alloc]initWithShell:self roots:@[self.homeController,self.downloads,self.ai,self.instances,self.settings]];
@@ -370,7 +373,7 @@ static NSString *DriftRootDirectory(void){const char *p=getenv("POJAV_GAME_DIR")
 }
 - (void)showSettings:(NSString *)route{[self.routes resetTab:4];[self.settings showSettingsRoute:route];}
 - (void)specialSetting:(NSString *)route field:(NSDictionary *)field{
-    if(self.busy)return;if([route isEqual:@"game-directory"]){[self showGameDirectories];return;}if([route isEqual:@"ai-providers"]){[self.routes resetTab:2];[self.ai showProviders];}else if([route isEqual:@"ai"])[self.routes resetTab:2];else {
+    if(self.busy)return;if([route isEqual:@"licenses"]){[self showLicenses];return;}if([route isEqual:@"build-info"]){[self showBuildInfo];return;}if([route isEqual:@"game-directory"]){[self showGameDirectories];return;}if([route isEqual:@"ai-providers"]){[self.routes resetTab:2];[self.ai showProviders];}else if([route isEqual:@"ai"])[self.routes resetTab:2];else {
         if(!self.specialSettings){self.specialSettings=[DriftLiveSpecialSettings new];self.specialSettings.host=self;self.specialSettings.dark=self.themeDark;__weak typeof(self)weak=self;self.specialSettings.didOpenPage=^(UIViewController*page){[weak.routes push:page tab:4];};self.specialSettings.didReturnPage=^{[weak.routes popTab:4];};self.specialSettings.canChange=^BOOL{return weak&&!weak.busy;};self.specialSettings.didChange=^{[weak.settings refreshSettings];[weak refreshWallpaper];[weak refresh];};}
         if(![self.specialSettings openRoute:route field:field])[self unbound:route];
     }
@@ -380,8 +383,44 @@ static NSString *DriftRootDirectory(void){const char *p=getenv("POJAV_GAME_DIR")
     self.directoriesService.canChange=^BOOL{return weak&&!weak.busy;};self.directoriesService.didReturn=^{[weak.routes popTab:4];weak.directoriesService=nil;};
     self.directoriesService.didChange=^{[weak.routes resetTab:3];[weak.routes resetTab:1];[weak.routes resetTab:0];[weak selectDestination:4];[weak.settings refreshSettings];[weak refresh];};[self.routes push:page tab:4];
 }
+- (NSArray*)jitFields{
+    NSDictionary*field=nil;for(NSDictionary*f in DriftSettingsFields())if([f[@"id"] isEqual:@"debug.jit_enabler"]){field=f;break;}
+    NSArray*values=field[@"options"],*labels=field[@"labels"];NSMutableArray*options=[NSMutableArray array];for(NSUInteger i=0;i<values.count;i++)[options addObject:@{@"value":values[i],@"label":labels[i]}];
+    NSString*key=AMEJITConfiguredEnablerKey(),*guidanceKey=AMEJITConfiguredEnablerGuidanceKey(),*method=AMEJITConfiguredEnablerDisplayName()?:key;
+    NSString*guidance=guidanceKey.length?localize(guidanceKey,nil):[NSString stringWithFormat:@"Connect using %@ when Air requests JIT during launch. Return to Air and check the status. Opening an enabler alone does not prove acceleration is active.",method];
+    return @[@{@"key":@"method",@"title":@"JIT method",@"kind":@"picker",@"value":key,@"options":options},@{@"key":@"status",@"title":@"Current status",@"kind":@"read",@"value":[DriftLaunchCoordinator jitLabel]},@{@"key":@"guidance",@"title":guidance?:@"Follow the selected enabler's instructions.",@"kind":@"read",@"value":@""},@{@"key":@"check",@"title":@"Check current status",@"kind":@"route",@"value":@"Check"}];
+}
+- (void)showJITSetup{
+    if(self.busy)return;DriftProfileConfigViewController*page=[[DriftProfileConfigViewController alloc]initWithTitle:@"Set up JIT" dark:self.themeDark];
+    [page applyName:@"Existing JIT workflow" fields:[self jitFields]];__weak typeof(self)weak=self;__weak DriftProfileConfigViewController*weakPage=page;
+    page.didReturn=^{[weak.routes popTab:0];};
+    page.didOpenRoute=^(NSString*r){if([r isEqual:@"check"])[weakPage applyName:@"Existing JIT workflow" fields:[weak jitFields]];};
+    page.writeValue=^(NSString*k,NSString*v,void(^reply)(NSString*)){if(weak.busy||![k isEqual:@"method"]){reply(@"Wait until the current operation finishes.");return;}NSDictionary*picker=[weak jitFields].firstObject;BOOL valid=NO;for(NSDictionary*o in picker[@"options"])if([o[@"value"] isEqual:v])valid=YES;if(!valid){reply(@"Unsupported JIT method.");return;}setPrefObject(@"debug.jit_enabler",v);if(![AMEJITConfiguredEnablerKey() isEqual:v]){reply(@"Could not save method.");return;}[weakPage applyName:@"Existing JIT workflow" fields:[weak jitFields]];[weak refresh];reply(nil);};
+    [self.routes push:page tab:0];
+}
+- (void)showHomeRuntimes{
+    if(self.busy)return;self.homeSpecialSettings=[DriftLiveSpecialSettings new];self.homeSpecialSettings.host=self;self.homeSpecialSettings.dark=self.themeDark;__weak typeof(self)weak=self;
+    self.homeSpecialSettings.didOpenPage=^(UIViewController*page){[weak.routes push:page tab:0];};
+    self.homeSpecialSettings.didReturnPage=^{[weak.routes popTab:0];};
+    self.homeSpecialSettings.canChange=^BOOL{return weak&&!weak.busy;};
+    self.homeSpecialSettings.didChange=^{[weak.settings refreshSettings];[weak refresh];};
+    [self.homeSpecialSettings openRoute:@"runtimes" field:@{}];
+}
 - (void)showJIT{
-    __weak typeof(self) weak=self;DriftRootActionsPage *page=[[DriftRootActionsPage alloc]initWithDark:self.themeDark title:@"JIT" subtitle:[DriftLaunchCoordinator jitLabel] actions:@[@{@"title":@"Configured JIT method",@"icon":@"lightning",@"action":^{[weak showSettings:@"settings-debug"];}},@{@"title":@"Java runtime",@"icon":@"terminal",@"action":^{[weak showSettings:@"settings-java"];}},@{@"title":@"Check status",@"icon":@"refresh",@"action":^{[weak alert:[DriftLaunchCoordinator jitLabel]];}}] back:^{[weak.routes popTab:0];}];[self.routes push:page tab:0];
+    __weak typeof(self) weak=self;DriftRootActionsPage *page=[[DriftRootActionsPage alloc]initWithDark:self.themeDark title:@"JIT" subtitle:[DriftLaunchCoordinator jitLabel] actions:@[@{@"title":@"Set up JIT",@"icon":@"lightning",@"action":^{[weak showJITSetup];}},@{@"title":@"Manage runtimes",@"icon":@"terminal",@"action":^{[weak showHomeRuntimes];}},@{@"title":@"Check status",@"icon":@"refresh",@"action":^{[weak alert:[DriftLaunchCoordinator jitLabel]];}}] back:^{[weak.routes popTab:0];}];[self.routes push:page tab:0];
+}
+- (void)showBuildInfo{
+    NSDictionary*info=NSBundle.mainBundle.infoDictionary;NSString*version=info[@"CFBundleShortVersionString"]?:@"Unknown",*build=info[@"CFBundleVersion"]?:@"Unknown";
+    DriftProfileConfigViewController*page=[[DriftProfileConfigViewController alloc]initWithTitle:@"Build information" dark:self.themeDark];
+    [page applyName:@"Air Minecraft Java launcher" fields:@[@{@"key":@"version",@"title":@"Installed version",@"kind":@"read",@"value":version},@{@"key":@"build",@"title":@"Build",@"kind":@"read",@"value":build},@{@"key":@"os",@"title":@"System version",@"kind":@"read",@"value":UIDevice.currentDevice.systemVersion},@{@"key":@"glass",@"title":@"Liquid Glass",@"kind":@"read",@"value":AMEGlassStyleUsesLiquidGlass()?@"Active":@"Native fallback"}]];__weak typeof(self)weak=self;page.didReturn=^{[weak.routes popTab:4];};[self.routes push:page tab:4];
+}
+- (void)showLicenses{
+    NSString*folder=[NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"licenses/jna"];NSMutableArray*actions=[NSMutableArray array];__weak typeof(self)weak=self;
+    for(NSString*name in @[@"LICENSE.txt",@"Apache-2.0.txt",@"NOTICE.txt",@"libffi-LICENSE.txt"]){
+        NSString*path=[folder stringByAppendingPathComponent:name];if(![NSFileManager.defaultManager fileExistsAtPath:path])continue;
+        [actions addObject:@{@"title":name,@"icon":@"info",@"action":^{NSString*body=[NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];if(!body.length){[weak alert:@"License text is unavailable."];return;}NSAttributedString*text=[[NSAttributedString alloc]initWithString:body attributes:@{NSForegroundColorAttributeName:DriftColor(DriftText,weak.themeDark,NO),NSFontAttributeName:[UIFont systemFontOfSize:14]}];DriftArticleViewController*article=[[DriftArticleViewController alloc]initWithTitle:name subtitle:@"Bundled third-party license" body:text linkTitle:nil dark:weak.themeDark];article.didReturn=^{[weak.routes popTab:4];};[weak.routes push:article tab:4];}}];
+    }
+    DriftRootActionsPage*page=[[DriftRootActionsPage alloc]initWithDark:self.themeDark title:@"Licenses" subtitle:actions.count?@"Third-party notices included in this build.":@"No license files were found in this build." actions:actions back:^{[weak.routes popTab:4];}];[self.routes push:page tab:4];
 }
 - (void)showFeed:(BOOL)announcements{
     if(self.busy)return;self.feed=[DriftLiveFeed new];DriftFeedViewController*page=[self.feed pageForAnnouncements:announcements dark:self.themeDark];__weak typeof(self)weak=self;

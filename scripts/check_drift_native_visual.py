@@ -43,7 +43,7 @@ with tempfile.TemporaryDirectory(prefix='drift-visual-') as tmp:
         print('Simulator booted and test host installed',flush=True)
         data=Path(sim('get_app_container',device,bundle,'data'))/'Documents'
         results={}
-        for screen,orientation in [(screen,o) for screen in ['home','downloads','instances','instance-detail','catalog','asset-review','settings','accounts','ai','ai-chat'] for o in ['portrait','landscape-left','landscape-right']]+[(screen,o) for screen in ['create-review','modpack-review','settings-panel','accounts-add','ai-provider','launch-progress','resources','resource-detail','loader-picker','loader-version','avatar-crop','news'] for o in ['portrait','landscape-left']]:
+        for screen,orientation in [(screen,o) for screen in ['home','downloads','instances','instance-detail','catalog','asset-review','settings','accounts','ai','ai-chat'] for o in ['portrait','landscape-left','landscape-right']]+[(screen,o) for screen in ['create-review','modpack-review','settings-panel','accounts-add','ai-provider','launch-progress','resources','resource-detail','loader-picker','loader-version','avatar-crop','news','controls-editor'] for o in ['portrait','landscape-left']]:
             capture=orientation if screen=='home' else screen+'-'+orientation
             for name in ('result.txt','stage.txt'):(data/name).unlink(missing_ok=True)
             print(f'Launching {screen} {orientation}',flush=True)

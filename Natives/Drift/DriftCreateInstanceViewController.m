@@ -40,9 +40,10 @@ typedef NS_ENUM(NSInteger,DriftCreatePage){DriftCreateForm,DriftCreateVersions,D
 @property(nonatomic,strong) UITextField *name;
 @property(nonatomic,strong) UISearchTextField *search;
 @property(nonatomic,copy,nullable) NSString *error;
+@property(nonatomic,strong) NSMutableDictionary<NSString*,NSString*> *chosenControls;
 @end
 @implementation DriftCreateInstanceViewController
-- (instancetype)initWithDark:(BOOL)dark version:(nullable DriftCatalogRecord *)version{if((self=[super initWithNibName:nil bundle:nil])){_dark=dark;_version=version;_versions=@[];}return self;}
+- (instancetype)initWithDark:(BOOL)dark version:(nullable DriftCatalogRecord *)version{if((self=[super initWithNibName:nil bundle:nil])){_dark=dark;_version=version;_versions=@[];_chosenControls=[NSMutableDictionary dictionary];_controlOptions=@{};}return self;}
 - (void)viewDidLoad{
     [super viewDidLoad];self.view.backgroundColor=UIColor.clearColor;
     self.heading=DriftCreateLabel(@"",25,UIFontWeightBold,DriftColor(DriftText,self.dark,NO));__weak typeof(self) weakSelf=self;
@@ -54,6 +55,14 @@ typedef NS_ENUM(NSInteger,DriftCreatePage){DriftCreateForm,DriftCreateVersions,D
 }
 - (void)applyLoaderChoice:(DriftLoaderChoice *)choice{if(![choice.minecraft isEqual:self.version.identifier]||!choice.installedVersionIdentifier)return;self.loaderChoice=choice;if(self.isViewLoaded)[self render];}
 - (NSString *)loaderLabel{return self.loaderChoice&&![self.loaderChoice.kind isEqual:@"vanilla"]?[NSString stringWithFormat:@"%@ %@",self.loaderChoice.kind.capitalizedString,self.loaderChoice.label]:@"Vanilla";}
+- (NSDictionary*)selectedControls{return self.chosenControls.copy;}
+- (NSString*)controlLabel:(NSString*)key{return self.chosenControls[key].stringByDeletingPathExtension?:@"Global default";}
+- (void)chooseControl:(NSString*)key{
+    UIAlertController*a=[UIAlertController alertControllerWithTitle:[key isEqual:@"defaultTouchCtrl"]?@"Touch layout":@"Controller layout" message:@"Choose a saved layout or follow the global default." preferredStyle:UIAlertControllerStyleActionSheet];__weak typeof(self)w=self;
+    [a addAction:[UIAlertAction actionWithTitle:@"Global default" style:UIAlertActionStyleDefault handler:^(UIAlertAction*x){[w.chosenControls removeObjectForKey:key];[w render];}]];
+    for(NSString*f in self.controlOptions[key])[a addAction:[UIAlertAction actionWithTitle:f.stringByDeletingPathExtension style:UIAlertActionStyleDefault handler:^(UIAlertAction*x){w.chosenControls[key]=f;[w render];}]];
+    [a addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];a.popoverPresentationController.sourceView=self.view;a.popoverPresentationController.sourceRect=CGRectMake(CGRectGetMidX(self.view.bounds),CGRectGetMidY(self.view.bounds),1,1);[self presentViewController:a animated:YES completion:nil];
+}
 - (void)render{
     DriftCreateClear(self.body);[self.name removeFromSuperview];[self.search removeFromSuperview];__weak typeof(self) weakSelf=self;
     self.heading.text=self.page==DriftCreateForm?NSLocalizedString(@"New instance",nil):self.page==DriftCreateVersions?NSLocalizedString(@"Choose Minecraft version",nil):NSLocalizedString(@"Review new instance",nil);
@@ -65,6 +74,7 @@ typedef NS_ENUM(NSInteger,DriftCreatePage){DriftCreateForm,DriftCreateVersions,D
         void (^loader)(void)=nil;if(self.didRequestLoader)loader=^{weakSelf.didRequestLoader(weakSelf.version);};
         [self.body addArrangedSubview:DriftCreateRow(NSLocalizedString(@"Mod loader",nil),[self loaderLabel],@"drift.create.loader",self.dark,loader)];
         [self.body addArrangedSubview:DriftCreateRow(NSLocalizedString(@"Game directory",nil),NSLocalizedString(@"New isolated directory",nil),nil,self.dark,nil)];
+        if(self.controlOptions.count){[self.body addArrangedSubview:DriftCreateRow(@"Touch layout",[self controlLabel:@"defaultTouchCtrl"],@"drift.create.touch",self.dark,self.page==DriftCreateForm?^{[weakSelf chooseControl:@"defaultTouchCtrl"];}:(void(^)(void))nil)];[self.body addArrangedSubview:DriftCreateRow(@"Controller layout",[self controlLabel:@"defaultGamepadCtrl"],@"drift.create.gamepad",self.dark,self.page==DriftCreateForm?^{[weakSelf chooseControl:@"defaultGamepadCtrl"];}:(void(^)(void))nil)];}
         [self.body addArrangedSubview:DriftCreateButton(NSLocalizedString(@"Review new instance",nil),@"drift.create.review",YES,self.dark,^{[weakSelf review];})];
         void (^startImport)(void)=nil;if(self.didRequestImport)startImport=^{weakSelf.didRequestImport();};
         [self.body addArrangedSubview:DriftCreateButton(NSLocalizedString(@"Import existing modpack",nil),@"drift.create.import",NO,self.dark,startImport)];
@@ -75,6 +85,7 @@ typedef NS_ENUM(NSInteger,DriftCreatePage){DriftCreateForm,DriftCreateVersions,D
         [self.body addArrangedSubview:DriftCreateRow(NSLocalizedString(@"Minecraft version",nil),self.version.identifier,nil,self.dark,nil)];
         [self.body addArrangedSubview:DriftCreateRow(NSLocalizedString(@"Mod loader",nil),[self loaderLabel],nil,self.dark,nil)];
         [self.body addArrangedSubview:DriftCreateRow(NSLocalizedString(@"Game directory",nil),NSLocalizedString(@"New isolated directory",nil),nil,self.dark,nil)];
+        if(self.controlOptions.count){[self.body addArrangedSubview:DriftCreateRow(@"Touch layout",[self controlLabel:@"defaultTouchCtrl"],@"drift.create.touch",self.dark,self.page==DriftCreateForm?^{[weakSelf chooseControl:@"defaultTouchCtrl"];}:(void(^)(void))nil)];[self.body addArrangedSubview:DriftCreateRow(@"Controller layout",[self controlLabel:@"defaultGamepadCtrl"],@"drift.create.gamepad",self.dark,self.page==DriftCreateForm?^{[weakSelf chooseControl:@"defaultGamepadCtrl"];}:(void(^)(void))nil)];}
         void (^create)(void)=nil;if(!self.creating&&!self.completed)create=^{[weakSelf create];};
         [self.body addArrangedSubview:DriftCreateButton(self.completed?NSLocalizedString(@"Created",nil):self.creating?NSLocalizedString(@"Installing…",nil):NSLocalizedString(@"Create instance",nil),@"drift.create.confirm",YES,self.dark,create)];
         if(self.creating&&self.didOpenTransfers)[self.body addArrangedSubview:DriftCreateButton(NSLocalizedString(@"Download center",nil),@"drift.create.transfers",NO,self.dark,^{weakSelf.didOpenTransfers();})];

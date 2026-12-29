@@ -12,7 +12,7 @@ static BOOL DirName(NSString*n){return [n isKindOfClass:NSString.class]&&n.lengt
 static NSDictionary*DirField(NSString*k,NSString*t,NSString*kind,NSString*v){return @{@"key":k,@"title":t,@"kind":kind,@"value":v?:@""};}
 @interface DriftLiveDirectories ()
 @property(nonatomic,weak) DriftProfileConfigViewController*page;
-@property(nonatomic,copy) NSString*newName;
+@property(nonatomic,copy) NSString*directoryName;
 @property(nonatomic,copy) NSDictionary<NSString*,NSString*>*choices;
 @end
 @implementation DriftLiveDirectories
@@ -21,23 +21,23 @@ static NSDictionary*DirField(NSString*k,NSString*t,NSString*kind,NSString*v){ret
     return (!self.canChange||self.canChange())&&!getenv("DEMO_LOCK")&&!AmeGameLandscapeLockActive()&&![m hasActiveTasks]&&![m hasTasksInStates:@[@(DownloadTaskStatePaused)]];
 }
 - (DriftProfileConfigViewController*)pageWithDark:(BOOL)dark{
-    DriftProfileConfigViewController*vc=[[DriftProfileConfigViewController alloc]initWithTitle:@"Game directories" dark:dark];self.page=vc;self.newName=@"";__weak typeof(self)w=self;
-    vc.didReturn=^{if(w.didReturn)w.didReturn();};vc.writeValue=^(NSString*k,NSString*v,void(^reply)(NSString*)){if(![k isEqual:@"new-name"]){reply(@"Invalid field.");return;}w.newName=v;[w refresh];reply(nil);};
+    DriftProfileConfigViewController*vc=[[DriftProfileConfigViewController alloc]initWithTitle:@"Game directories" dark:dark];self.page=vc;self.directoryName=@"";__weak typeof(self)w=self;
+    vc.didReturn=^{if(w.didReturn)w.didReturn();};vc.writeValue=^(NSString*k,NSString*v,void(^reply)(NSString*)){if(![k isEqual:@"new-name"]){reply(@"Invalid field.");return;}w.directoryName=v;[w refresh];reply(nil);};
     vc.didOpenRoute=^(NSString*r){if([r isEqual:@"create"])[w create];else if([r isEqual:@"refresh"])[w refresh];else if(w.choices[r])[w confirmSwitch:w.choices[r]];};[self refresh];return vc;
 }
 - (void)refresh{
     NSString*home=DirHome(),*parent=[home stringByAppendingPathComponent:@"instances"],*active=DirLink().stringByResolvingSymlinksInPath;NSMutableArray*f=[NSMutableArray arrayWithArray:@[DirField(@"current",@"Active game directory",@"read",active.lastPathComponent?:@"Unavailable"),DirField(@"refresh",@"Refresh directories",@"route",@"Refresh")]];NSMutableDictionary*choices=[NSMutableDictionary dictionary];
     if(parent.length&&[parent.stringByResolvingSymlinksInPath isEqual:parent]){
         NSArray*names=[NSFileManager.defaultManager contentsOfDirectoryAtPath:parent error:nil];for(NSString*n in [names sortedArrayUsingSelector:@selector(localizedStandardCompare:)]){NSString*p=[parent stringByAppendingPathComponent:n];if(!DirName(n)||![p.stringByResolvingSymlinksInPath isEqual:p]||![[NSFileManager.defaultManager attributesOfItemAtPath:p error:nil][NSFileType] isEqual:NSFileTypeDirectory])continue;NSString*k=[@"directory:" stringByAppendingString:n];choices[k]=n;[f addObject:DirField(k,n,[p isEqual:active]?@"read":@"route",[p isEqual:active]?@"Current":@"Switch")];}
-        [f addObject:DirField(@"new-name",@"New directory name",@"text",self.newName)];[f addObject:DirField(@"create",@"Create separate game directory",@"route",@"Create")];
+        [f addObject:DirField(@"new-name",@"New directory name",@"text",self.directoryName)];[f addObject:DirField(@"create",@"Create separate game directory",@"route",@"Create")];
     }
     self.choices=choices.copy;[self.page applyName:@"Separate game libraries. Switching never deletes an existing directory." fields:f];
 }
 - (void)message:(NSString*)info{UIAlertController*a=[UIAlertController alertControllerWithTitle:@"Game directories" message:info preferredStyle:UIAlertControllerStyleAlert];[a addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];[self.page presentViewController:a animated:YES completion:nil];}
 - (void)create{
-    NSString*name=[self.newName stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet],*home=DirHome(),*parent=[home stringByAppendingPathComponent:@"instances"];if(![self allowed]||!DirName(name)||!home.length||![parent.stringByResolvingSymlinksInPath isEqual:parent]){[self message:@"Use a unique folder name and finish active transfers first."];return;}
+    NSString*name=[self.directoryName stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet],*home=DirHome(),*parent=[home stringByAppendingPathComponent:@"instances"];if(![self allowed]||!DirName(name)||!home.length||![parent.stringByResolvingSymlinksInPath isEqual:parent]){[self message:@"Use a unique folder name and finish active transfers first."];return;}
     NSFileManager*fm=NSFileManager.defaultManager;NSString*path=[parent stringByAppendingPathComponent:name];NSError*e=nil;if([fm fileExistsAtPath:path]||![path.stringByResolvingSymlinksInPath isEqual:path]||![fm createDirectoryAtPath:parent withIntermediateDirectories:YES attributes:nil error:&e]||![fm createDirectoryAtPath:path withIntermediateDirectories:NO attributes:nil error:&e]){[self message:e.localizedDescription?:@"Directory already exists or is unavailable."];return;}
-    self.newName=@"";[self refresh];
+    self.directoryName=@"";[self refresh];
 }
 - (void)confirmSwitch:(NSString*)name{
     if(![self allowed]){[self message:@"Finish or cancel active or paused downloads and games first."];return;}

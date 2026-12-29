@@ -96,6 +96,8 @@ static void DriftSettingsSurface(UIView *v,BOOL dark){v.backgroundColor=DriftCol
         [self.body addArrangedSubview:[self fieldRow:f]];
     }
     if([self.route isEqual:@"settings-data"]||(!self.route&&query.length&&[@"Manage game directories" localizedCaseInsensitiveContainsString:query]))[self.body addArrangedSubview:[self fieldRow:@{@"id":@"route.game-directory",@"title":@"Manage game directories",@"kind":@"route",@"destination":@"game-directory"}]];
+    if([self.route isEqual:@"about"]||(!self.route&&query.length&&[@"Licenses" localizedCaseInsensitiveContainsString:query]))[self.body addArrangedSubview:[self fieldRow:@{@"id":@"route.licenses",@"title":@"Third-party licenses",@"kind":@"route",@"destination":@"licenses"}]];
+    if([self.route isEqual:@"about"]||(!self.route&&query.length&&[@"Build information" localizedCaseInsensitiveContainsString:query]))[self.body addArrangedSubview:[self fieldRow:@{@"id":@"route.build-info",@"title":@"Build information",@"kind":@"route",@"destination":@"build-info"}]];
     if(!self.body.arrangedSubviews.count)[self.body addArrangedSubview:DriftSettingsLabel(NSLocalizedString(@"No matching settings",nil),14,UIFontWeightRegular,DriftColor(DriftMuted,self.dark,NO))];
 }
 - (NSArray<NSDictionary *> *)options:(NSDictionary *)field{

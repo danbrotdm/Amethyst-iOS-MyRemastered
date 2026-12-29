@@ -12,9 +12,20 @@ void DriftCheckCatalogData(void){
     Require([DriftCatalogRecord versions:manifest query:@"" filter:3].count==1,@"Old release filter must accept alpha/beta");
     Require([DriftCatalogRecord versions:manifest query:@"" filter:0].count==3,@"Malformed manifest entry must not become a row");
 }
+static UIView *FindCatalogView(UIView *view,NSString *identifier){
+    if([view.accessibilityIdentifier isEqual:identifier])return view;
+    for(UIView *v in view.subviews){UIView *found=FindCatalogView(v,identifier);if(found)return found;}return nil;
+}
 void DriftCheckCatalog(DriftCatalogViewController *controller){
     [controller.view layoutIfNeeded];
     Require(controller.records.count==3,@"Fixture versions should render");
+    UIView *row=FindCatalogView(controller.view,@"drift.catalog.row");UIView *arrow=FindCatalogView(row,@"drift.catalog.chevron");
+    Require(row&&arrow&&CGRectGetMaxX([arrow convertRect:arrow.bounds toView:row])>=row.bounds.size.width-20,@"Catalog chevron must align with the trailing edge");
+    if(controller.view.bounds.size.width>=600){
+        UIView *search=FindCatalogView(controller.view,@"drift.catalog.search"),*center=FindCatalogView(controller.view,@"drift.catalog.center");
+        CGRect searchFrame=[search convertRect:search.bounds toView:controller.view],centerFrame=[center convertRect:center.bounds toView:controller.view];
+        Require(searchFrame.size.width<=226&&fabs(CGRectGetMidY(searchFrame)-CGRectGetMidY(centerFrame))<3,@"Wide catalog should use compact search in top toolbar");
+    }
     // Hold two responses; a late old category result must never replace the current list.
     DriftCatalogFetch fixture=controller.fetch;
     NSMutableArray *replies=[NSMutableArray array],*requests=[NSMutableArray array];

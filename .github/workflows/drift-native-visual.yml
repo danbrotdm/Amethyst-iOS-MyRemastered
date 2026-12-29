@@ -6,7 +6,7 @@ on:
 jobs:
   visual:
     runs-on: macos-26-intel
-    timeout-minutes: 50
+    timeout-minutes: 65
     permissions:
       contents: read
     steps:
@@ -14,6 +14,27 @@ jobs:
         with:
           sparse-checkout: |
             Natives/Drift
+            Natives/DriftLiveInstanceCreation.h
+            Natives/DriftLiveInstanceCreation.m
+            Natives/MinecraftResourceDownloadTask.h
+            Natives/PLDownloadClient.h
+            Natives/PLMirrorCenter.h
+            Natives/ModpackImportService.h
+            Natives/DriftLiveAssetInstaller.h
+            Natives/DriftLiveAssetInstaller.m
+            Natives/LauncherPreferences.h
+            Natives/PLCatalogState.h
+            Natives/ModDependencyResolver.h
+            Natives/ModService.h
+            Natives/ModItem.h
+            Natives/ShaderService.h
+            Natives/ShaderItem.h
+            Natives/ResourcePackService.h
+            Natives/ResourcePackItem.h
+            Natives/DataPackService.h
+            Natives/DataPackItem.h
+            Natives/WorldService.h
+            Natives/WorldItem.h
             Natives/DriftLiveCatalog.h
             Natives/DriftLiveCatalog.m
             Natives/PLPreferences.h

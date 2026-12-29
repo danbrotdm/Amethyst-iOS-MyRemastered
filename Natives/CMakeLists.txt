@@ -688,6 +688,10 @@ add_executable(AngelAuraAmethyst
   Drift/DriftProfileLibrary.m
   Drift/DriftInstancesViewController.m
   Drift/DriftCatalogViewController.m
+  Drift/DriftAssetDetailViewController.m
+  Drift/DriftCreateInstanceViewController.m
+  DriftLiveInstanceCreation.m
+  DriftLiveAssetInstaller.m
   Drift/DriftDownloadTabViewController.m
   DriftLiveCatalog.m
   DriftLiveProfileLibrary.m

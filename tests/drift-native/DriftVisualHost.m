@@ -8,6 +8,7 @@
 #import "../../Natives/Drift/DriftInstancesViewController.h"
 #import "../../Natives/Drift/DriftCatalogViewController.h"
 #import "../../Natives/Drift/DriftDownloadTabViewController.h"
+#import "../../Natives/Drift/DriftCreateInstanceViewController.h"
 
 void DriftCheckNavigation(DriftNavigationView *,DriftLayout);
 void DriftCheckHome(DriftHomeView *,DriftLayout);
@@ -16,6 +17,11 @@ void DriftCheckProfileLibrary(void);
 void DriftCheckInstances(DriftInstancesViewController *);
 void DriftCheckCatalogData(void);
 void DriftCheckCatalog(DriftCatalogViewController *);
+void DriftCheckAssetReview(DriftDownloadTabViewController *);
+DriftCreateInstanceViewController *DriftCreationFixture(void);
+DriftModpackReviewViewController *DriftModpackFixture(void);
+void DriftCheckCreation(DriftCreateInstanceViewController *);
+void DriftCheckModpackReview(DriftModpackReviewViewController *);
 void DriftCheckCatalogNavigation(DriftDownloadTabViewController *,DriftCatalogViewController *,DriftDownloadCenterViewController *);
 static DriftNavigationView *FindNav(UIView *view){
     if([view isKindOfClass:DriftNavigationView.class])return (DriftNavigationView *)view;
@@ -55,7 +61,9 @@ static void WriteTestFile(NSString *name, NSString *value) {
 @property(nonatomic,strong) DriftInstancesViewController *instances;
 @property(nonatomic,strong) DriftCatalogViewController *catalog;
 @property(nonatomic,strong) DriftDownloadTabViewController *downloadTab;
-@property(nonatomic) BOOL showDownloads,showInstances,showInstanceDetail,showCatalog;
+@property(nonatomic,strong) DriftCreateInstanceViewController *creation;
+@property(nonatomic,strong) DriftModpackReviewViewController *modpack;
+@property(nonatomic) BOOL showDownloads,showInstances,showInstanceDetail,showCatalog,showAssetReview,showCreate,showModpack;
 @property(nonatomic) NSInteger attempts;
 @property(nonatomic) UIInterfaceOrientation desired;
 @end
@@ -80,7 +88,8 @@ static void WriteTestFile(NSString *name, NSString *value) {
     NSMutableArray *history=[NSMutableArray array];for(NSString *name in @[@"Java 21",@"Fabric Loader",@"Resource pack"]){DriftDownloadRecord *r=[DriftDownloadRecord new];r.identifier=name;r.name=name;r.status=@"Completed";r.successful=YES;[history addObject:r];}
     [self.downloads applyTransfers:@[transfer] history:history];
     NSString *screen=NSProcessInfo.processInfo.environment[@"DRIFT_TEST_SCREEN"];
-    self.showCatalog=[screen isEqualToString:@"catalog"];
+    self.showAssetReview=[screen isEqualToString:@"asset-review"];
+    self.showCatalog=self.showAssetReview||[screen isEqualToString:@"catalog"];
     if(self.showCatalog){
         self.catalog=[[DriftCatalogViewController alloc]initWithDark:YES liquid:YES];
         self.catalog.fetch=^(DriftCatalogRequest *request,DriftCatalogReply reply){reply([DriftCatalogRecord versions:@[@{@"id":@"26.4",@"type":@"release"},@{@"id":@"26.5-snapshot",@"type":@"snapshot"},@{@"id":@"1.21.1",@"type":@"release"}] query:request.query filter:request.versionFilter],NO,nil);};
@@ -96,11 +105,14 @@ static void WriteTestFile(NSString *name, NSString *value) {
         @"old-profile":@{@"name":@"Vanilla 1.20.4",@"lastVersionId":@"1.20.4",@"lastPlayed":@(now-3*86400)}
     };
     [self.instances applyLibrary:[[DriftProfileLibrary alloc]initWithProfiles:fixture selectedIdentifier:@"vanilla-profile"]];
-    [self.shell registerDestination:self.instances atIndex:3];
     NSString *testScreen=NSProcessInfo.processInfo.environment[@"DRIFT_TEST_SCREEN"];
+    self.showCreate=[testScreen isEqual:@"create-review"];self.showModpack=[testScreen isEqual:@"modpack-review"];
+    if(self.showCreate){self.creation=DriftCreationFixture();[self.shell registerDestination:self.creation atIndex:3];}
+    else if(self.showModpack){self.modpack=DriftModpackFixture();[self.shell registerDestination:self.modpack atIndex:3];}
+    else [self.shell registerDestination:self.instances atIndex:3];
     self.showInstanceDetail=[testScreen isEqualToString:@"instance-detail"];
     self.showInstances=self.showInstanceDetail||[testScreen isEqualToString:@"instances"];
-    if(self.showInstances)[self.shell selectDestination:3];
+    if(self.showInstances||self.showCreate||self.showModpack)[self.shell selectDestination:3];
     else if(self.showDownloads||self.showCatalog)[self.shell selectDestination:1];
     self.window.rootViewController=self.shell;[self.window makeKeyAndVisible];
     WriteTestFile(@"stage.txt",@"window visible");
@@ -126,7 +138,9 @@ static void WriteTestFile(NSString *name, NSString *value) {
         DriftCheckNavigation(FindNav(self.shell.view),layout);
         DriftCheckProfileLibrary();DriftCheckCatalogData();
         if(self.showDownloads){if(self.shell.selectedIndex!=1)@throw [NSException exceptionWithName:@"DownloadRoute" reason:@"Destination not selected" userInfo:nil];DriftCheckDownloads(self.downloads);}
-        else if(self.showCatalog){if(self.shell.selectedIndex!=1)@throw [NSException exceptionWithName:@"CatalogRoute" reason:@"Destination not selected" userInfo:nil];DriftCheckCatalog(self.catalog);DriftCheckCatalogNavigation(self.downloadTab,self.catalog,self.downloads);}
+        else if(self.showCreate)DriftCheckCreation(self.creation);
+        else if(self.showModpack)DriftCheckModpackReview(self.modpack);
+        else if(self.showCatalog){if(self.shell.selectedIndex!=1)@throw [NSException exceptionWithName:@"CatalogRoute" reason:@"Destination not selected" userInfo:nil];DriftCheckCatalog(self.catalog);DriftCheckCatalogNavigation(self.downloadTab,self.catalog,self.downloads);if(self.showAssetReview)DriftCheckAssetReview(self.downloadTab);}
         else if(self.showInstances){if(self.shell.selectedIndex!=3)@throw [NSException exceptionWithName:@"InstanceRoute" reason:@"Destination not selected" userInfo:nil];DriftCheckInstances(self.instances);if(self.showInstanceDetail&&![self.instances showProfileIdentifier:@"fabric-profile"])@throw [NSException exceptionWithName:@"InstanceRoute" reason:@"Unable to show detail" userInfo:nil];[self.instances.view layoutIfNeeded];}
         else DriftCheckHome(self.home,layout);
         WriteTestFile(@"stage.txt",@"native layout assertions passed; ready for simulator screenshot");

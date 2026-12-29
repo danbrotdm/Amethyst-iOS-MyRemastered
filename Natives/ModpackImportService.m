@@ -16,6 +16,7 @@
 //
 
 #import "ModpackImportService.h"
+#import "Drift/DriftImportGate.h"
 #import <UIKit/UIKit.h>
 #import "installer/FabricUtils.h"
 #import "installer/modpack/ModpackUtils.h"
@@ -109,6 +110,15 @@ static NSString *ameSafeZipDestination(NSString *fileName, NSString *baseDir) {
         return nil;
     }
     return dest;
+}
+
+// Unknown/malformed entries are never assumed optional. Server-only entries
+// are deliberately excluded by the existing client-environment filter.
+static BOOL DriftModpackFileRequired(id fileInfo,BOOL curseForge){
+    if(![fileInfo isKindOfClass:NSDictionary.class])return YES;
+    if(curseForge){id required=fileInfo[@"required"];return ![required isKindOfClass:NSNumber.class]||[required boolValue];}
+    id env=fileInfo[@"env"];id client=[env isKindOfClass:NSDictionary.class]?env[@"client"]:nil;
+    return ![client isKindOfClass:NSString.class]||![client isEqual:@"optional"];
 }
 
 @implementation ModpackImportService
@@ -1094,9 +1104,23 @@ static NSString *ameSafeZipDestination(NSString *fileName, NSString *baseDir) {
 
     NSString *filePath = modpackInfo[@"filePath"];
     NSString *format = modpackInfo[@"format"];
+    NSString *validatedId = [modpackInfo[@"id"] isKindOfClass:NSString.class] ? modpackInfo[@"id"] : nil;
+    const char *rootEnv=getenv("POJAV_GAME_DIR");
+    NSString *gameRootAtStart=rootEnv?[@(rootEnv) stringByResolvingSymlinksInPath]:nil;
+    if(!gameRootAtStart.length){if(error)*error=[NSError errorWithDomain:@"ModpackImportError" code:2010 userInfo:@{NSLocalizedDescriptionKey:NSLocalizedString(@"Game directory unavailable.",nil)}];return NO;}
+    NSString *profileStoreAtStart=PLProfiles.current.profilePath.stringByResolvingSymlinksInPath;
+    BOOL (^sameTarget)(void)=^BOOL{
+        const char *env=getenv("POJAV_GAME_DIR");
+        NSString *root=env?[@(env) stringByResolvingSymlinksInPath]:nil;
+        return gameRootAtStart.length&&profileStoreAtStart.length&&[root isEqual:gameRootAtStart]&&[PLProfiles.current.profilePath.stringByResolvingSymlinksInPath isEqual:profileStoreAtStart];
+    };
+    if(!validatedId.length||[validatedId isEqual:@"."]||[validatedId isEqual:@".."]||![validatedId.lastPathComponent isEqual:validatedId]||[validatedId containsString:@"\\"]||!sameTarget()||
+       ![self.customGameDir.stringByResolvingSymlinksInPath isEqual:[gameRootAtStart stringByAppendingPathComponent:@"custom_gamedir"]]){
+        if(error)*error=[NSError errorWithDomain:@"ModpackImportError" code:2010 userInfo:@{NSLocalizedDescriptionKey:NSLocalizedString(@"Invalid or changed import destination.",nil)}];return NO;
+    }
 
     NSFileManager *fm = [NSFileManager defaultManager];
-    if (![fm fileExistsAtPath:filePath]) {
+    if (!filePath.length||![fm fileExistsAtPath:filePath]) {
         if (error) {
             // ★ [MODPACK-LOCAL] 导入期「文件不存在」给出具体原因（旧行为：只报笼统 i18n_str_534，
             // 用户完全无法判断是授权丢失、副本被清理还是外部文件未实体化）。
@@ -1152,13 +1176,16 @@ static NSString *ameSafeZipDestination(NSString *fileName, NSString *baseDir) {
     NSString *gameDirAbsolute = [self absoluteGameDirForModpackId:modpackId];
     NSString *gameDirRelative = [self relativeGameDirForModpackId:modpackId];
 
-    // 清理可能存在的旧目录
+    // Import owns only a new directory. Never remove an existing instance,
+    // including a retried import id or a path created by another operation.
     if ([fm fileExistsAtPath:gameDirAbsolute]) {
-        [fm removeItemAtPath:gameDirAbsolute error:nil];
+        NSError *collision=[NSError errorWithDomain:@"ModpackImportError" code:2011 userInfo:@{NSLocalizedDescriptionKey:NSLocalizedString(@"An instance directory already exists. Choose a fresh import.",nil)}];
+        if(error)*error=collision;[manager updateTaskWithId:taskId error:collision];
+        [self cleanupAbortedImportWithGameDir:nil mainTaskFailed:YES];return NO;
     }
     NSError *dirError = nil;
     if (![fm createDirectoryAtPath:gameDirAbsolute
-       withIntermediateDirectories:YES
+       withIntermediateDirectories:NO
                         attributes:nil
                              error:&dirError]) {
         if (error) *error = dirError;
@@ -1246,6 +1273,10 @@ static NSString *ameSafeZipDestination(NSString *fileName, NSString *baseDir) {
     NSString *minecraftVersion = modpackInfo[@"minecraftVersion"];
     NSString *versionId = [self versionIdForModpack:modpackInfo];
 
+    if(!sameTarget()){
+        NSError *changed=[NSError errorWithDomain:@"ModpackImportError" code:2010 userInfo:@{NSLocalizedDescriptionKey:NSLocalizedString(@"Import destination changed.",nil)}];if(error)*error=changed;
+        [manager updateTaskWithId:taskId error:changed];[self cleanupAbortedImportWithGameDir:gameDirAbsolute mainTaskFailed:YES];return NO;
+    }
     NSError *loaderError = nil;
     BOOL loaderSuccess = [self installModLoader:loader
                                  loaderVersion:loaderVersion
@@ -1262,6 +1293,12 @@ static NSString *ameSafeZipDestination(NSString *fileName, NSString *baseDir) {
         [manager updateTaskWithId:taskId stageAtIndex:3 status:PLTaskStageStatusCompleted];
     }
 
+    // A failed loader is not a usable profile, and running the game-file
+    // stage against a changed target may install into the wrong directory.
+    if(!loaderSuccess||!sameTarget()){
+        NSError *failure=loaderError?:[NSError errorWithDomain:@"ModpackImportError" code:2012 userInfo:@{NSLocalizedDescriptionKey:NSLocalizedString(@"Unable to verify the mod loader and import destination.",nil)}];
+        if(error)*error=failure;[manager updateTaskWithId:taskId error:failure];[self cleanupAbortedImportWithGameDir:gameDirAbsolute mainTaskFailed:YES];return NO;
+    }
     // 阶段3 完成 → 阶段4（下载游戏文件）进行中
     [manager updateTaskWithId:taskId currentStageIndex:4];
     [manager updateTaskWithId:taskId stageAtIndex:4 status:PLTaskStageStatusRunning];
@@ -1301,6 +1338,14 @@ static NSString *ameSafeZipDestination(NSString *fileName, NSString *baseDir) {
         return NO;
     }
 
+    // Verify the real transfer result before publishing a profile. The
+    // existing download services may return a warning/partial result.
+    NSUInteger requiredSkipped=0;
+    for(NSDictionary *f in self.skippedDownloadFiles)if(![f[@"required"] isEqual:@NO])requiredSkipped++;
+    if(!DriftMayPublishImportedProfile(loaderSuccess,versionDLOK,self.failedFiles.count+requiredSkipped,sameTarget(),self.cancelled)){
+        NSError *failure=versionDLError?:[NSError errorWithDomain:@"ModpackImportError" code:2013 userInfo:@{NSLocalizedDescriptionKey:NSLocalizedString(@"Import did not verify all required game files; no profile was published.",nil),@"failedFiles":self.failedFiles?:@[],@"skippedFiles":self.skippedDownloadFiles?:@[]}];
+        if(error)*error=failure;[manager updateTaskWithId:taskId error:failure];[self cleanupAbortedImportWithGameDir:gameDirAbsolute mainTaskFailed:YES];return NO;
+    }
     // 阶段4 完成 → 阶段5（完成配置）进行中
     [manager updateTaskWithId:taskId currentStageIndex:5];
     [manager updateTaskWithId:taskId stageAtIndex:5 status:PLTaskStageStatusRunning];
@@ -1609,20 +1654,20 @@ static NSString *ameSafeZipDestination(NSString *fileName, NSString *baseDir) {
     //（Task 3.3：旧实现在主循环串行执行 HEAD 文件名解析，逐文件最多 15s 超时，是导入缓慢主因之一）。
     NSMutableArray<NSDictionary *> *pendingFiles = [NSMutableArray arrayWithCapacity:files.count];
     NSUInteger skippedServerOnly = 0;
-    NSUInteger skippedMissingMeta = 0;
+    NSUInteger skippedMissingMeta = 0, missingRequiredMeta=0;
     for (NSDictionary *fileInfo in files) {
         // 取消检查点
         if ([self checkCancelledWithError:error]) {
             return NO;
         }
         if (![fileInfo isKindOfClass:[NSDictionary class]]) {
-            skippedMissingMeta++;
+            skippedMissingMeta++;missingRequiredMeta++;
             continue;
         }
 
         if (isCurseForge) {
             if (!fileInfo[@"projectID"] || !fileInfo[@"fileID"]) {
-                skippedMissingMeta++;
+                skippedMissingMeta++;if(DriftModpackFileRequired(fileInfo,YES))missingRequiredMeta++;
                 continue;
             }
             [pendingFiles addObject:fileInfo];
@@ -1632,7 +1677,7 @@ static NSString *ameSafeZipDestination(NSString *fileName, NSString *baseDir) {
         // env 字段过滤：Modrinth 文件可声明仅 server 或仅 client 适用。
         // 启动器是客户端，跳过 env.client=="unsupported" 的文件（避免下载服务端专用 mod）。
         // env 缺失或 env.client=="required"/"optional" 时正常下载。
-        NSDictionary *env = fileInfo[@"env"];
+        NSDictionary *env = [fileInfo[@"env"] isKindOfClass:NSDictionary.class]?fileInfo[@"env"]:nil;
         NSString *clientEnv = env[@"client"];
         if ([clientEnv isKindOfClass:[NSString class]] && [clientEnv isEqualToString:@"unsupported"]) {
             skippedServerOnly++;
@@ -1644,7 +1689,7 @@ static NSString *ameSafeZipDestination(NSString *fileName, NSString *baseDir) {
         if (![downloads.firstObject isKindOfClass:[NSString class]] || ![fileInfo[@"path"] isKindOfClass:[NSString class]]) {
             // 关键修复：URL 为空时不应静默跳过而不计数，否则进度条永远卡住、用户也无法感知有缺失。
             // 预筛剔除并计入警告计数（与旧行为一致：不算失败，仅日志提示）。
-            skippedMissingMeta++;
+            skippedMissingMeta++;if(DriftModpackFileRequired(fileInfo,NO))missingRequiredMeta++;
             NSLog(@"[ModpackImport] Warning: Modrinth file %@ missing download URL, skipping", fileInfo[@"path"]);
             continue;
         }
@@ -1657,6 +1702,9 @@ static NSString *ameSafeZipDestination(NSString *fileName, NSString *baseDir) {
         NSLog(@"[ModpackImport] Warning: %lu files skipped due to missing download metadata", (unsigned long)skippedMissingMeta);
     }
 
+    if(missingRequiredMeta>0){
+        if(error)*error=[NSError errorWithDomain:@"ModpackImportError" code:2014 userInfo:@{NSLocalizedDescriptionKey:[NSString stringWithFormat:NSLocalizedString(@"%lu required files have incomplete download metadata.",nil),(unsigned long)missingRequiredMeta]}];return NO;
+    }
     NSUInteger total = pendingFiles.count;
 
     // ---------- 第 2 步：并发下载（dispatch_group + 12 槽限流） ----------
@@ -1970,6 +2018,7 @@ static NSString *ameSafeZipDestination(NSString *fileName, NSString *baseDir) {
                             @"fileName": fileName ?: @"(unknown)",
                             @"url": recordURL,
                             @"reason": dlError.localizedDescription ?: @"404 Not Found",
+                            @"required": @(DriftModpackFileRequired(fileInfo,isCurseForge)),
                             @"format": isCurseForge ? @"curseforge" : @"modrinth"
                         }];
                     }

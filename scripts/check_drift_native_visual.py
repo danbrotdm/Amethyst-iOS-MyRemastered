@@ -23,6 +23,8 @@ with tempfile.TemporaryDirectory(prefix='drift-visual-') as tmp:
     subprocess.run(['xcrun','--sdk','iphonesimulator','clang','-target',platform.machine()+'-apple-ios14.0-simulator','-isysroot',sdk,'-fobjc-arc','-fblocks','-fsyntax-only',str(root/'Natives/DriftLiveDownloadCenterViewController.m')],check=True)
     subprocess.run(['xcrun','--sdk','iphonesimulator','clang','-target',platform.machine()+'-apple-ios14.0-simulator','-isysroot',sdk,'-fobjc-arc','-fblocks','-fsyntax-only',str(root/'Natives/DriftLiveProfileLibrary.m')],check=True)
     subprocess.run(['xcrun','--sdk','iphonesimulator','clang','-target',platform.machine()+'-apple-ios14.0-simulator','-isysroot',sdk,'-fobjc-arc','-fblocks','-I',str(root/'Natives'),'-I',str(root/'Natives/external/UnzipKit'),'-fsyntax-only',str(root/'Natives/DriftLiveCatalog.m')],check=True)
+    subprocess.run(['xcrun','--sdk','iphonesimulator','clang','-target',platform.machine()+'-apple-ios14.0-simulator','-isysroot',sdk,'-fobjc-arc','-fblocks','-I',str(root/'Natives'),'-I',str(root/'Natives/external/UnzipKit'),'-fsyntax-only',str(root/'Natives/DriftLiveAssetInstaller.m')],check=True)
+    subprocess.run(['xcrun','--sdk','iphonesimulator','clang','-target',platform.machine()+'-apple-ios14.0-simulator','-isysroot',sdk,'-fobjc-arc','-fblocks','-I',str(root/'Natives'),'-fsyntax-only',str(root/'Natives/DriftLiveInstanceCreation.m')],check=True)
     plist={'CFBundleIdentifier':bundle,'CFBundleName':'DriftVisual','CFBundleExecutable':'DriftVisual','CFBundlePackageType':'APPL','CFBundleVersion':'1','CFBundleShortVersionString':'1.0','UIDeviceFamily':[1],'CFBundleSupportedPlatforms':['iPhoneSimulator'],'MinimumOSVersion':'14.0',
            'UISupportedInterfaceOrientations':['UIInterfaceOrientationPortrait','UIInterfaceOrientationLandscapeLeft','UIInterfaceOrientationLandscapeRight'],
            'UILaunchScreen':{},'UIApplicationSceneManifest':{'UIApplicationSupportsMultipleScenes':False,'UISceneConfigurations':{'UIWindowSceneSessionRoleApplication':[{'UISceneConfigurationName':'Default Configuration','UISceneDelegateClassName':'DriftTestScene'}]}}}
@@ -36,7 +38,7 @@ with tempfile.TemporaryDirectory(prefix='drift-visual-') as tmp:
         sim('boot',device);sim('bootstatus',device,'-b');sim('install',device,str(app))
         print('Simulator booted and test host installed',flush=True)
         data=Path(sim('get_app_container',device,bundle,'data'))/'Documents'
-        for screen,orientation in [(screen,o) for screen in ['home','downloads','instances','instance-detail','catalog'] for o in ['portrait','landscape-left','landscape-right']]:
+        for screen,orientation in [(screen,o) for screen in ['home','downloads','instances','instance-detail','catalog','asset-review'] for o in ['portrait','landscape-left','landscape-right']]+[(screen,o) for screen in ['create-review','modpack-review'] for o in ['portrait','landscape-left']]:
             capture=orientation if screen=='home' else screen+'-'+orientation
             for name in ('result.txt','stage.txt'):(data/name).unlink(missing_ok=True)
             print(f'Launching {screen} {orientation}',flush=True)

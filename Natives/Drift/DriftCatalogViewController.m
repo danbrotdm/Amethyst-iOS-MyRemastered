@@ -57,7 +57,8 @@ static UIStackView *DriftCatalogStack(NSArray *views,UILayoutConstraintAxis axis
         _tile=[UIImageView new];_tile.contentMode=UIViewContentModeScaleAspectFit;_tile.layer.cornerRadius=11;_tile.clipsToBounds=YES;[_tile.widthAnchor constraintEqualToConstant:36].active=YES;[_tile.heightAnchor constraintEqualToConstant:36].active=YES;
         _nameLabel=DriftCatalogLabel(@"",15,UIFontWeightSemibold,UIColor.labelColor);_nameLabel.numberOfLines=2;
         _summary=DriftCatalogLabel(@"",12,UIFontWeightRegular,UIColor.secondaryLabelColor);_summary.numberOfLines=2;
-        _arrow=DriftCatalogLabel(@"›",18,UIFontWeightRegular,UIColor.secondaryLabelColor);[_arrow setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+        _arrow=DriftCatalogLabel(@"›",18,UIFontWeightRegular,UIColor.secondaryLabelColor);_arrow.accessibilityIdentifier=@"drift.catalog.chevron";_arrow.textAlignment=NSTextAlignmentRight;
+        [_arrow.widthAnchor constraintEqualToConstant:18].active=YES;[_arrow setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
         _textStack=DriftCatalogStack(@[_nameLabel,_summary],UILayoutConstraintAxisVertical,2);
         UIStackView *row=DriftCatalogStack(@[_tile,_textStack,_arrow],UILayoutConstraintAxisHorizontal,10);row.translatesAutoresizingMaskIntoConstraints=NO;[_pill addSubview:row];
         [NSLayoutConstraint activateConstraints:@[[_pill.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor],[_pill.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor],[_pill.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:4],[_pill.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-4],[row.leadingAnchor constraintEqualToAnchor:_pill.leadingAnchor constant:12],[row.trailingAnchor constraintEqualToAnchor:_pill.trailingAnchor constant:-12],[row.topAnchor constraintEqualToAnchor:_pill.topAnchor constant:8],[row.bottomAnchor constraintEqualToAnchor:_pill.bottomAnchor constant:-8],[_pill.heightAnchor constraintGreaterThanOrEqualToConstant:54]]];
@@ -84,7 +85,10 @@ static UIStackView *DriftCatalogStack(NSArray *views,UILayoutConstraintAxis axis
 @property(nonatomic,strong) UISearchTextField *search;
 @property(nonatomic,strong) UILabel *subtitle;
 @property(nonatomic,strong) UIButton *filter,*advanced,*importButton;
-@property(nonatomic,strong) UIStackView *categories;
+@property(nonatomic,strong) UIStackView *categories,*root,*header,*searchRow,*heading;
+@property(nonatomic,strong) UIView *categoryStrip,*centerGlass;
+@property(nonatomic,strong) UISegmentedControl *options;
+@property(nonatomic,strong) NSLayoutConstraint *wideSearchWidth;
 @property(nonatomic,strong) UIView *emptyPanel;
 @property(nonatomic,strong) UILabel *emptyText;
 @property(nonatomic,strong) UIButton *retry;
@@ -97,27 +101,37 @@ static UIStackView *DriftCatalogStack(NSArray *views,UILayoutConstraintAxis axis
     [super viewDidLoad];self.view.backgroundColor=UIColor.clearColor;
     UILabel *title=DriftCatalogLabel(NSLocalizedString(@"Downloads",nil),25,UIFontWeightBold,DriftColor(DriftText,self.dark,NO));
     self.subtitle=DriftCatalogLabel(NSLocalizedString(@"Find versions and community content.",nil),13,UIFontWeightRegular,DriftColor(DriftMuted,self.dark,NO));self.subtitle.hidden=self.wide;
-    UIStackView *heading=DriftCatalogStack(@[title,self.subtitle],UILayoutConstraintAxisVertical,4);
-    UIVisualEffectView *glass=DriftGlass(self.liquid,self.dark,YES,20);[glass.widthAnchor constraintEqualToConstant:44].active=YES;[glass.heightAnchor constraintEqualToConstant:44].active=YES;
+    UIStackView *heading=DriftCatalogStack(@[title,self.subtitle],UILayoutConstraintAxisVertical,4);self.heading=heading;
+    UIVisualEffectView *glass=DriftGlass(self.liquid,self.dark,YES,20);self.centerGlass=glass;[glass.widthAnchor constraintEqualToConstant:44].active=YES;[glass.heightAnchor constraintEqualToConstant:44].active=YES;
     UIButton *center=DriftCatalogButton(@"",self.dark);[center setImage:DriftIcon(@"download",YES) forState:UIControlStateNormal];center.tintColor=DriftColor(DriftText,self.dark,NO);center.accessibilityLabel=NSLocalizedString(@"Download center",nil);center.accessibilityIdentifier=@"drift.catalog.center";
     center.translatesAutoresizingMaskIntoConstraints=NO;[glass.contentView addSubview:center];[NSLayoutConstraint activateConstraints:@[[center.leadingAnchor constraintEqualToAnchor:glass.contentView.leadingAnchor],[center.trailingAnchor constraintEqualToAnchor:glass.contentView.trailingAnchor],[center.topAnchor constraintEqualToAnchor:glass.contentView.topAnchor],[center.bottomAnchor constraintEqualToAnchor:glass.contentView.bottomAnchor]]];[center addTarget:self action:@selector(openCenter) forControlEvents:UIControlEventTouchUpInside];
-    UIStackView *header=DriftCatalogStack(@[heading,glass],UILayoutConstraintAxisHorizontal,10);
-    UIScrollView *strip=[UIScrollView new];strip.showsHorizontalScrollIndicator=NO;strip.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;[strip.heightAnchor constraintEqualToConstant:44].active=YES;
+    UIStackView *header=DriftCatalogStack(@[heading,glass],UILayoutConstraintAxisHorizontal,12);self.header=header;
+    UIScrollView *strip=[UIScrollView new];self.categoryStrip=strip;strip.showsHorizontalScrollIndicator=NO;strip.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;[strip.heightAnchor constraintEqualToConstant:44].active=YES;
     self.categories=DriftCatalogStack(@[],UILayoutConstraintAxisHorizontal,6);self.categories.translatesAutoresizingMaskIntoConstraints=NO;[strip addSubview:self.categories];[NSLayoutConstraint activateConstraints:@[[self.categories.leadingAnchor constraintEqualToAnchor:strip.contentLayoutGuide.leadingAnchor],[self.categories.trailingAnchor constraintEqualToAnchor:strip.contentLayoutGuide.trailingAnchor],[self.categories.topAnchor constraintEqualToAnchor:strip.contentLayoutGuide.topAnchor],[self.categories.bottomAnchor constraintEqualToAnchor:strip.contentLayoutGuide.bottomAnchor],[self.categories.heightAnchor constraintEqualToAnchor:strip.frameLayoutGuide.heightAnchor]]];
     for(NSUInteger i=0;i<DriftCatalogKinds().count;i++){UIButton *chip=DriftCatalogButton(DriftCatalogNames()[i],self.dark);chip.tag=i;[chip addTarget:self action:@selector(categoryTapped:) forControlEvents:UIControlEventTouchUpInside];[self.categories addArrangedSubview:chip];}
     self.search=[UISearchTextField new];self.search.accessibilityIdentifier=@"drift.catalog.search";self.search.textColor=DriftColor(DriftText,self.dark,NO);self.search.backgroundColor=DriftColor(DriftRaisedSurface,self.dark,NO);[self.search.heightAnchor constraintGreaterThanOrEqualToConstant:44].active=YES;[self.search addTarget:self action:@selector(searchChanged) forControlEvents:UIControlEventEditingChanged];
     self.filter=DriftCatalogButton(@"All",self.dark);self.filter.showsMenuAsPrimaryAction=YES;self.filter.accessibilityIdentifier=@"drift.catalog.filter";[self.filter setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-    self.advanced=DriftCatalogButton(@"",self.dark);[self.advanced setImage:DriftIcon(@"filter",YES) forState:UIControlStateNormal];self.advanced.accessibilityLabel=NSLocalizedString(@"Catalog filters",nil);[self.advanced.widthAnchor constraintEqualToConstant:44].active=YES;[self.advanced addTarget:self action:@selector(openFilters) forControlEvents:UIControlEventTouchUpInside];
-    self.importButton=DriftCatalogButton(@"",self.dark);[self.importButton setImage:DriftIcon(@"import",YES) forState:UIControlStateNormal];self.importButton.accessibilityLabel=NSLocalizedString(@"Import modpack",nil);[self.importButton.widthAnchor constraintEqualToConstant:44].active=YES;[self.importButton addTarget:self action:@selector(openImport) forControlEvents:UIControlEventTouchUpInside];
-    UIStackView *searchRow=DriftCatalogStack(@[self.search,self.filter,self.advanced,self.importButton],UILayoutConstraintAxisHorizontal,8);
+    self.advanced=DriftCatalogButton(@"",self.dark);[self.advanced setImage:DriftIcon(@"filter",YES) forState:UIControlStateNormal];self.advanced.accessibilityLabel=NSLocalizedString(@"Catalog filters",nil);NSLayoutConstraint *advancedWidth=[self.advanced.widthAnchor constraintEqualToConstant:44];advancedWidth.priority=999;advancedWidth.active=YES;[self.advanced addTarget:self action:@selector(openFilters) forControlEvents:UIControlEventTouchUpInside];
+    self.importButton=DriftCatalogButton(@"",self.dark);[self.importButton setImage:DriftIcon(@"import",YES) forState:UIControlStateNormal];self.importButton.accessibilityLabel=NSLocalizedString(@"Import modpack",nil);NSLayoutConstraint *importWidth=[self.importButton.widthAnchor constraintEqualToConstant:44];importWidth.priority=999;importWidth.active=YES;[self.importButton addTarget:self action:@selector(openImport) forControlEvents:UIControlEventTouchUpInside];
+    UIStackView *searchRow=DriftCatalogStack(@[self.search,self.filter,self.advanced,self.importButton],UILayoutConstraintAxisHorizontal,8);self.searchRow=searchRow;
+    self.wideSearchWidth=[self.search.widthAnchor constraintEqualToConstant:225];self.wideSearchWidth.priority=UILayoutPriorityDefaultHigh;
+    self.options=[UISegmentedControl new];self.options.selectedSegmentTintColor=DriftColor(DriftRaisedSurface,self.dark,NO);[self.options setTitleTextAttributes:@{NSForegroundColorAttributeName:DriftColor(DriftText,self.dark,NO)} forState:UIControlStateNormal];[self.options.heightAnchor constraintGreaterThanOrEqualToConstant:38].active=YES;[self.options addTarget:self action:@selector(optionChanged:) forControlEvents:UIControlEventValueChanged];
     self.table=[[UITableView alloc]initWithFrame:CGRectZero style:UITableViewStylePlain];self.table.backgroundColor=UIColor.clearColor;self.table.separatorStyle=UITableViewCellSeparatorStyleNone;self.table.rowHeight=UITableViewAutomaticDimension;self.table.estimatedRowHeight=66;self.table.dataSource=self;self.table.delegate=self;self.table.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;self.table.keyboardDismissMode=UIScrollViewKeyboardDismissModeOnDrag;[self.table registerClass:DriftCatalogCell.class forCellReuseIdentifier:@"DriftCatalogCell"];
     self.emptyText=DriftCatalogLabel(@"",14,UIFontWeightRegular,DriftColor(DriftMuted,self.dark,NO));self.emptyText.textAlignment=NSTextAlignmentCenter;
     self.retry=DriftCatalogButton(NSLocalizedString(@"Retry",nil),self.dark);[self.retry addTarget:self action:@selector(retryPage) forControlEvents:UIControlEventTouchUpInside];
     UIStackView *empty=DriftCatalogStack(@[self.emptyText,self.retry],UILayoutConstraintAxisVertical,8);empty.frame=CGRectMake(0,0,200,120);self.emptyPanel=empty;
-    UIStackView *root=DriftCatalogStack(@[header,strip,searchRow,self.table],UILayoutConstraintAxisVertical,10);root.translatesAutoresizingMaskIntoConstraints=NO;[self.view addSubview:root];[NSLayoutConstraint activateConstraints:@[[root.topAnchor constraintEqualToAnchor:self.view.topAnchor],[root.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],[root.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],[root.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor]]];
-    [self refreshControls];[self reloadCatalog];
+    UIStackView *root=DriftCatalogStack(@[header,strip,searchRow,self.options,self.table],UILayoutConstraintAxisVertical,10);self.root=root;root.translatesAutoresizingMaskIntoConstraints=NO;[self.view addSubview:root];[NSLayoutConstraint activateConstraints:@[[root.topAnchor constraintEqualToAnchor:self.view.topAnchor],[root.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],[root.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],[root.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor]]];
+    [self layoutToolbar];[self refreshControls];[self reloadCatalog];
 }
-- (void)setDriftContentWidth:(CGFloat)width{BOOL wide=width>=600;if(wide==self.wide)return;self.wide=wide;self.subtitle.hidden=wide;[self.table reloadData];}
+- (void)layoutToolbar{
+    if(!self.isViewLoaded)return;
+    [self.header removeArrangedSubview:self.centerGlass];[self.centerGlass removeFromSuperview];
+    [self.header removeArrangedSubview:self.searchRow];[self.root removeArrangedSubview:self.searchRow];[self.searchRow removeFromSuperview];
+    if(self.wide)[self.header addArrangedSubview:self.searchRow];else [self.root insertArrangedSubview:self.searchRow atIndex:2];
+    [self.header addArrangedSubview:self.centerGlass];self.subtitle.hidden=self.wide;self.options.hidden=self.wide;self.filter.hidden=!self.wide;
+    self.wideSearchWidth.active=self.wide;
+}
+- (void)setDriftContentWidth:(CGFloat)width{BOOL wide=width>=600;if(wide==self.wide)return;self.wide=wide;[self layoutToolbar];[self.table reloadData];}
 - (void)categoryTapped:(UIButton *)b{[self selectCategory:DriftCatalogKinds()[b.tag]];}
 - (void)selectCategory:(NSString *)category{
     if(![DriftCatalogKinds() containsObject:category])return;self.category=category;
@@ -127,16 +141,23 @@ static UIStackView *DriftCatalogStack(NSArray *views,UILayoutConstraintAxis axis
 - (void)refreshControls{
     BOOL versions=[self.category isEqual:@"versions"];self.advanced.hidden=versions;self.importButton.hidden=![self.category isEqual:@"modpack"];
     NSUInteger current=[DriftCatalogKinds() indexOfObject:self.category];
-    self.search.placeholder=[NSString stringWithFormat:NSLocalizedString(@"Search %@…",nil),DriftCatalogNames()[current].lowercaseString];
+    NSString *placeholder=[NSString stringWithFormat:NSLocalizedString(@"Search %@…",nil),DriftCatalogNames()[current].lowercaseString];
+    self.search.attributedPlaceholder=[[NSAttributedString alloc]initWithString:placeholder attributes:@{NSForegroundColorAttributeName:DriftColor(DriftMuted,self.dark,NO)}];
     for(UIButton *chip in self.categories.arrangedSubviews){BOOL active=chip.tag==current;chip.backgroundColor=active?DriftColor(DriftRaisedSurface,self.dark,NO):UIColor.clearColor;chip.accessibilityTraits=active?UIAccessibilityTraitButton|UIAccessibilityTraitSelected:UIAccessibilityTraitButton;}
     NSArray *choices=versions?@[NSLocalizedString(@"All",nil),NSLocalizedString(@"Release",nil),NSLocalizedString(@"Snapshot",nil),NSLocalizedString(@"Old beta / alpha",nil)]:@[ @"Modrinth",@"CurseForge" ];
     NSUInteger selected=versions?self.versionFilter:self.source==DriftCatalogCurseForge?1:0;
+    [self.options removeAllSegments];for(NSUInteger i=0;i<choices.count;i++){[self.options insertSegmentWithTitle:choices[i] atIndex:i animated:NO];if([self.category isEqual:@"world"]&&i==0)[self.options setEnabled:NO forSegmentAtIndex:i];}self.options.selectedSegmentIndex=selected;
     [self.filter setTitle:choices[selected] forState:UIControlStateNormal];NSMutableArray *actions=[NSMutableArray array];__weak typeof(self) weakSelf=self;
     for(NSUInteger i=0;i<choices.count;i++){if([self.category isEqual:@"world"]&&i==0)continue;UIAction *option=[UIAction actionWithTitle:choices[i] image:nil identifier:nil handler:^(__kindof UIAction *a){
         if(versions)weakSelf.versionFilter=i;else{weakSelf.source=i==0?DriftCatalogModrinth:DriftCatalogCurseForge;if(weakSelf.didSetSource)weakSelf.didSetSource(weakSelf.category,weakSelf.source);}
         [weakSelf refreshControls];[weakSelf reloadCatalog];
     }];option.state=i==selected?UIMenuElementStateOn:UIMenuElementStateOff;[actions addObject:option];}
     self.filter.menu=[UIMenu menuWithChildren:actions];
+}
+- (void)optionChanged:(UISegmentedControl *)sender{
+    NSInteger selected=sender.selectedSegmentIndex;if(selected<0)return;
+    if([self.category isEqual:@"versions"])self.versionFilter=selected;else{self.source=selected==0?DriftCatalogModrinth:DriftCatalogCurseForge;if(self.didSetSource)self.didSetSource(self.category,self.source);}
+    [self refreshControls];[self reloadCatalog];
 }
 - (void)searchChanged{
     NSUInteger marker=++self.generation;self.loading=NO;self.hasMore=NO;__weak typeof(self) weakSelf=self;

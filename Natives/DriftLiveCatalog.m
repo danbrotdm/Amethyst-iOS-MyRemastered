@@ -1,5 +1,6 @@
 #import "DriftLiveCatalog.h"
 #import "DriftLiveDownloadCenterViewController.h"
+#import "DriftLiveAssetInstaller.h"
 #import "PLPreferences.h"
 #import "PLVersionManifest.h"
 #import "IconLoader.h"
@@ -10,7 +11,8 @@
 - (DriftDownloadTabViewController *)makeDownloadTabWithDark:(BOOL)dark liquid:(BOOL)liquid{
     DriftCatalogViewController *catalog=[[DriftCatalogViewController alloc]initWithDark:dark liquid:liquid];
     [self bindController:catalog];DriftLiveDownloadCenterViewController *center=[[DriftLiveDownloadCenterViewController alloc]initWithDark:dark];
-    return [[DriftDownloadTabViewController alloc]initWithCatalog:catalog center:center];
+    DriftDownloadTabViewController *tab=[[DriftDownloadTabViewController alloc]initWithCatalog:catalog center:center];
+    tab.makeAssetDetail=^DriftAssetDetailViewController *(DriftCatalogRecord *record){return [[[DriftLiveAssetInstaller alloc]init] detailForRecord:record dark:dark];};return tab;
 }
 - (void)bindController:(DriftCatalogViewController *)controller{
     controller.sourceForCategory=^DriftCatalogSource(NSString *category){

@@ -7,6 +7,7 @@
 #import "DriftLiveProfileLibrary.h"
 #import "DriftLiveCatalog.h"
 #import "DriftLiveInstanceCreation.h"
+#import "installer/ForgeProcessorExecutor.h"
 #import "DriftLiveSettings.h"
 #import "DriftLiveAccounts.h"
 #import "DriftLiveAI.h"
@@ -175,8 +176,8 @@ static NSString *DriftRootDirectory(void){const char *p=getenv("POJAV_GAME_DIR")
 - (void)showCreate:(DriftCatalogRecord *)record{
     DriftCreateInstanceViewController *vc=[self.creationService createControllerWithDark:self.themeDark version:record];__weak typeof(self) weak=self;
     vc.didRequestBack=^{if(!weak.creationService.busy)[weak.routes popTab:3];};
-    vc.didRequestLoader=^(DriftCatalogRecord *r){[weak unbound:@"loader-selection"];};vc.didRequestImport=^{[weak pickModpack];};vc.didOpenTransfers=^{[weak showTransfers];};
-    vc.didCreateProfile=^(NSString *identifier){[weak.routes resetTab:3];[weak refresh];[weak.instances showProfileIdentifier:identifier];};[self.routes push:vc tab:3];
+    __weak DriftCreateInstanceViewController *weakCreate=vc;vc.didRequestLoader=^(DriftCatalogRecord *r){if(!r.identifier.length){[weak alert:@"Choose the Minecraft version first."];return;}DriftLoaderPickerViewController *picker=[weak.creationService loaderPickerForVersion:r dark:weak.themeDark];picker.didReturn=^{[weak.routes popTab:3];};picker.didChoose=^(DriftLoaderChoice *choice){[weakCreate applyLoaderChoice:choice];[weak.routes popTab:3];};[weak.routes push:picker tab:3];};vc.didRequestImport=^{[weak pickModpack];};vc.didOpenTransfers=^{[weak showTransfers];};
+    vc.didCreateProfile=^(NSString *identifier){[weak.routes resetTab:3];[weak refresh];[weak.instances showProfileIdentifier:identifier];if([ForgeProcessorExecutor jvmUsedThisProcess])[weak alert:@"Loader installed. Restart Air before launching, because the installer already used the Java runtime."];};[self.routes push:vc tab:3];
 }
 - (void)pickModpack{
     if(self.busy||self.modpackPicker)return;UTType *mrpack=[UTType typeWithFilenameExtension:@"mrpack"];NSArray *types=mrpack?@[UTTypeZIP,mrpack]:@[UTTypeZIP,UTTypeData];UIDocumentPickerViewController *picker=[[UIDocumentPickerViewController alloc]initForOpeningContentTypes:types asCopy:YES];picker.delegate=self;self.modpackPicker=picker;[self presentViewController:picker animated:YES completion:nil];

@@ -14,6 +14,14 @@ jobs:
         with:
           sparse-checkout: |
             Natives/Drift
+            Natives/DriftLiveLoader.h
+            Natives/DriftLiveLoader.m
+            Natives/installer/FabricUtils.h
+            Natives/installer/ForgeDirectInstaller.h
+            Natives/installer/NeoForgeDirectInstaller.h
+            Natives/installer/NeoForgeVersionFetcher.h
+            Natives/installer/ForgeProcessorExecutor.h
+            Natives/MinecraftResourceUtils.h
             Natives/DriftLiveProfileConfig.h
             Natives/DriftLiveProfileConfig.m
             Natives/VersionDataMigration.h

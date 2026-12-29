@@ -14,6 +14,7 @@
 #import "../../Natives/Drift/DriftAIViewController.h"
 #import "../../Natives/Drift/DriftLaunchProgressViewController.h"
 #import "../../Natives/Drift/DriftResourceManagerViewController.h"
+#import "../../Natives/Drift/DriftLoaderPickerViewController.h"
 
 void DriftCheckNavigation(DriftNavigationView *,DriftLayout);
 void DriftCheckHome(DriftHomeView *,DriftLayout);
@@ -23,6 +24,8 @@ void DriftCheckRouteStack(void);
 void DriftCheckProfilePublication(void);
 DriftResourceManagerViewController *DriftResourceFixture(void);
 void DriftCheckResources(DriftResourceManagerViewController *,BOOL);
+DriftLoaderPickerViewController *DriftLoaderFixture(void);
+void DriftCheckLoader(DriftLoaderPickerViewController *,BOOL);
 void DriftCheckInstances(DriftInstancesViewController *);
 void DriftCheckCatalogData(void);
 void DriftCheckCatalog(DriftCatalogViewController *);
@@ -83,7 +86,8 @@ static void WriteTestFile(NSString *name, NSString *value) {
 @property(nonatomic,strong) DriftAIViewController *ai;
 @property(nonatomic,strong) DriftLaunchProgressViewController *launchPage;
 @property(nonatomic,strong) DriftResourceManagerViewController *resourcePage;
-@property(nonatomic) BOOL showResources,showResourceDetail;
+@property(nonatomic) BOOL showResources,showResourceDetail,showLoader,showLoaderVersion;
+@property(nonatomic,strong) DriftLoaderPickerViewController *loaderPage;
 @property(nonatomic,copy) NSString *aiScreen;
 @property(nonatomic) BOOL showLaunch,showDownloads,showInstances,showInstanceDetail,showCatalog,showAssetReview,showCreate,showModpack,showSettings,showSettingsPanel,showAccounts,showAccountsAdd;
 @property(nonatomic) NSInteger attempts;
@@ -129,9 +133,11 @@ static void WriteTestFile(NSString *name, NSString *value) {
     };
     [self.instances applyLibrary:[[DriftProfileLibrary alloc]initWithProfiles:fixture selectedIdentifier:@"vanilla-profile"]];
     NSString *testScreen=NSProcessInfo.processInfo.environment[@"DRIFT_TEST_SCREEN"];
+    self.showLoaderVersion=[testScreen isEqual:@"loader-version"];self.showLoader=self.showLoaderVersion||[testScreen isEqual:@"loader-picker"];
     self.showResourceDetail=[testScreen isEqual:@"resource-detail"];self.showResources=self.showResourceDetail||[testScreen isEqual:@"resources"];
     self.showCreate=[testScreen isEqual:@"create-review"];self.showModpack=[testScreen isEqual:@"modpack-review"];
-    if(self.showResources){self.resourcePage=DriftResourceFixture();[self.shell registerDestination:self.resourcePage atIndex:3];}
+    if(self.showLoader){self.loaderPage=DriftLoaderFixture();[self.shell registerDestination:self.loaderPage atIndex:3];}
+    else if(self.showResources){self.resourcePage=DriftResourceFixture();[self.shell registerDestination:self.resourcePage atIndex:3];}
     else if(self.showCreate){self.creation=DriftCreationFixture();[self.shell registerDestination:self.creation atIndex:3];}
     else if(self.showModpack){self.modpack=DriftModpackFixture();[self.shell registerDestination:self.modpack atIndex:3];}
     else [self.shell registerDestination:self.instances atIndex:3];
@@ -140,7 +146,7 @@ static void WriteTestFile(NSString *name, NSString *value) {
     if([@[@"ai",@"ai-chat",@"ai-provider"] containsObject:testScreen]){self.aiScreen=testScreen;self.ai=DriftAIFixture();[self.shell registerDestination:self.ai atIndex:2];[self.shell selectDestination:2];}
     self.showSettingsPanel=[testScreen isEqual:@"settings-panel"];self.showSettings=self.showSettingsPanel||[testScreen isEqual:@"settings"];
     if(self.showSettings){self.settings=DriftSettingsFixture();[self.shell registerDestination:self.settings atIndex:4];[self.shell selectDestination:4];}
-    else if(self.showInstances||self.showCreate||self.showModpack||self.showResources)[self.shell selectDestination:3];
+    else if(self.showInstances||self.showCreate||self.showModpack||self.showResources||self.showLoader)[self.shell selectDestination:3];
     else if(self.showDownloads||self.showCatalog)[self.shell selectDestination:1];
     self.window.rootViewController=self.shell;[self.window makeKeyAndVisible];
     WriteTestFile(@"stage.txt",@"window visible");
@@ -170,6 +176,7 @@ static void WriteTestFile(NSString *name, NSString *value) {
         else if(self.aiScreen){DriftCheckAI(self.ai,self.aiScreen);[self.ai.view layoutIfNeeded];}
         else if(self.showAccounts){DriftCheckAccounts(self.accounts,self.showAccountsAdd);[self.accounts.view layoutIfNeeded];}
         else if(self.showSettings){DriftCheckSettings(self.settings);if(self.showSettingsPanel)[self.settings showSettingsRoute:@"settings-video"];[self.settings.view layoutIfNeeded];}
+        else if(self.showLoader){DriftCheckLoader(self.loaderPage,self.showLoaderVersion);[self.loaderPage.view layoutIfNeeded];}
         else if(self.showResources){DriftCheckResources(self.resourcePage,self.showResourceDetail);[self.resourcePage.view layoutIfNeeded];}
         else if(self.showCreate)DriftCheckCreation(self.creation);
         else if(self.showModpack)DriftCheckModpackReview(self.modpack);

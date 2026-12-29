@@ -1,9 +1,12 @@
 #import <UIKit/UIKit.h>
 #import "DriftCatalogViewController.h"
+#import "DriftLoaderPickerViewController.h"
 NS_ASSUME_NONNULL_BEGIN
 @interface DriftCreateInstanceViewController : UIViewController
 @property(nonatomic,copy,nullable) void (^fetchVersions)(void (^reply)(NSArray<DriftCatalogRecord *> * _Nullable,NSError * _Nullable));
 @property(nonatomic,copy,nullable) void (^createVanilla)(NSString *,DriftCatalogRecord *,void (^reply)(NSString * _Nullable,NSError * _Nullable));
+@property(nonatomic,copy,nullable) void (^createWithLoader)(NSString *,DriftCatalogRecord *,DriftLoaderChoice *,void (^reply)(NSString * _Nullable,NSError * _Nullable));
+- (void)applyLoaderChoice:(DriftLoaderChoice *)choice;
 @property(nonatomic,copy,nullable) void (^didRequestLoader)(DriftCatalogRecord * _Nullable);
 @property(nonatomic,copy,nullable) void (^didRequestImport)(void);
 @property(nonatomic,copy,nullable) void (^didRequestBack)(void);

@@ -32,6 +32,7 @@ typedef NS_ENUM(NSInteger,DriftCreatePage){DriftCreateForm,DriftCreateVersions,D
 @property(nonatomic) NSUInteger generation;
 @property(nonatomic) DriftCreatePage page;
 @property(nonatomic,strong,nullable) DriftCatalogRecord *version;
+@property(nonatomic,strong,nullable) DriftLoaderChoice *loaderChoice;
 @property(nonatomic,copy) NSArray<DriftCatalogRecord *> *versions;
 @property(nonatomic,strong) UILabel *heading;
 @property(nonatomic,strong) UIStackView *body,*versionRows;
@@ -51,6 +52,8 @@ typedef NS_ENUM(NSInteger,DriftCreatePage){DriftCreateForm,DriftCreateVersions,D
     self.search=[UISearchTextField new];self.search.placeholder=NSLocalizedString(@"Search versions",nil);self.search.accessibilityIdentifier=@"drift.create.search";[self.search.heightAnchor constraintGreaterThanOrEqualToConstant:44].active=YES;[self.search addTarget:self action:@selector(renderVersions) forControlEvents:UIControlEventEditingChanged];
     [self render];
 }
+- (void)applyLoaderChoice:(DriftLoaderChoice *)choice{if(![choice.minecraft isEqual:self.version.identifier]||!choice.installedVersionIdentifier)return;self.loaderChoice=choice;if(self.isViewLoaded)[self render];}
+- (NSString *)loaderLabel{return self.loaderChoice&&![self.loaderChoice.kind isEqual:@"vanilla"]?[NSString stringWithFormat:@"%@ %@",self.loaderChoice.kind.capitalizedString,self.loaderChoice.label]:@"Vanilla";}
 - (void)render{
     DriftCreateClear(self.body);[self.name removeFromSuperview];[self.search removeFromSuperview];__weak typeof(self) weakSelf=self;
     self.heading.text=self.page==DriftCreateForm?NSLocalizedString(@"New instance",nil):self.page==DriftCreateVersions?NSLocalizedString(@"Choose Minecraft version",nil):NSLocalizedString(@"Review new instance",nil);
@@ -60,7 +63,7 @@ typedef NS_ENUM(NSInteger,DriftCreatePage){DriftCreateForm,DriftCreateVersions,D
         [self.body addArrangedSubview:self.name];
         [self.body addArrangedSubview:DriftCreateRow(NSLocalizedString(@"Minecraft version",nil),self.version.title?:NSLocalizedString(@"Choose version",nil),@"drift.create.version",self.dark,^{[weakSelf loadVersions];})];
         void (^loader)(void)=nil;if(self.didRequestLoader)loader=^{weakSelf.didRequestLoader(weakSelf.version);};
-        [self.body addArrangedSubview:DriftCreateRow(NSLocalizedString(@"Mod loader",nil),@"Vanilla",@"drift.create.loader",self.dark,loader)];
+        [self.body addArrangedSubview:DriftCreateRow(NSLocalizedString(@"Mod loader",nil),[self loaderLabel],@"drift.create.loader",self.dark,loader)];
         [self.body addArrangedSubview:DriftCreateRow(NSLocalizedString(@"Game directory",nil),NSLocalizedString(@"New isolated directory",nil),nil,self.dark,nil)];
         [self.body addArrangedSubview:DriftCreateButton(NSLocalizedString(@"Review new instance",nil),@"drift.create.review",YES,self.dark,^{[weakSelf review];})];
         void (^startImport)(void)=nil;if(self.didRequestImport)startImport=^{weakSelf.didRequestImport();};
@@ -70,7 +73,7 @@ typedef NS_ENUM(NSInteger,DriftCreatePage){DriftCreateForm,DriftCreateVersions,D
     }else{
         [self.body addArrangedSubview:DriftCreateRow(NSLocalizedString(@"Instance name",nil),self.name.text?:@"",nil,self.dark,nil)];
         [self.body addArrangedSubview:DriftCreateRow(NSLocalizedString(@"Minecraft version",nil),self.version.identifier,nil,self.dark,nil)];
-        [self.body addArrangedSubview:DriftCreateRow(NSLocalizedString(@"Mod loader",nil),@"Vanilla",nil,self.dark,nil)];
+        [self.body addArrangedSubview:DriftCreateRow(NSLocalizedString(@"Mod loader",nil),[self loaderLabel],nil,self.dark,nil)];
         [self.body addArrangedSubview:DriftCreateRow(NSLocalizedString(@"Game directory",nil),NSLocalizedString(@"New isolated directory",nil),nil,self.dark,nil)];
         void (^create)(void)=nil;if(!self.creating&&!self.completed)create=^{[weakSelf create];};
         [self.body addArrangedSubview:DriftCreateButton(self.completed?NSLocalizedString(@"Created",nil):self.creating?NSLocalizedString(@"Installing…",nil):NSLocalizedString(@"Create instance",nil),@"drift.create.confirm",YES,self.dark,create)];
@@ -82,7 +85,7 @@ typedef NS_ENUM(NSInteger,DriftCreatePage){DriftCreateForm,DriftCreateVersions,D
     if(self.loading){[self.versionRows addArrangedSubview:DriftCreateLabel(NSLocalizedString(@"Loading…",nil),14,UIFontWeightRegular,DriftColor(DriftMuted,self.dark,NO))];return;}
     NSString *query=self.search.text.lowercaseString?:@"";NSUInteger count=0;
     for(DriftCatalogRecord *version in self.versions){if(query.length&&![version.identifier.lowercaseString hasPrefix:query])continue;if(count++>=100)break;
-        [self.versionRows addArrangedSubview:DriftCreateRow(version.title,version.subtitle,[@"drift.create.version." stringByAppendingString:version.identifier],self.dark,^{weakSelf.version=version;if(!weakSelf.name.text.length)weakSelf.name.text=version.title;[weakSelf.search resignFirstResponder];weakSelf.page=DriftCreateForm;[weakSelf render];})];}
+        [self.versionRows addArrangedSubview:DriftCreateRow(version.title,version.subtitle,[@"drift.create.version." stringByAppendingString:version.identifier],self.dark,^{if(![weakSelf.version.identifier isEqual:version.identifier])weakSelf.loaderChoice=nil;weakSelf.version=version;if(!weakSelf.name.text.length)weakSelf.name.text=version.title;[weakSelf.search resignFirstResponder];weakSelf.page=DriftCreateForm;[weakSelf render];})];}
     if(!count)[self.versionRows addArrangedSubview:DriftCreateLabel(NSLocalizedString(@"No matching versions",nil),14,UIFontWeightRegular,DriftColor(DriftMuted,self.dark,NO))];
     if(self.error.length)[self.versionRows addArrangedSubview:DriftCreateButton(NSLocalizedString(@"Retry",nil),@"drift.create.retry",NO,self.dark,^{[weakSelf loadVersions];})];
 }
@@ -97,8 +100,10 @@ typedef NS_ENUM(NSInteger,DriftCreatePage){DriftCreateForm,DriftCreateVersions,D
     [self.name resignFirstResponder];self.error=nil;self.page=DriftCreateReview;[self render];
 }
 - (void)create{
-    if(self.creating||!self.createVanilla)return;self.creating=YES;self.error=nil;[self render];__weak typeof(self) weakSelf=self;
-    self.createVanilla(self.name.text,self.version,^(NSString *identifier,NSError *error){dispatch_block_t apply=^{__strong typeof(weakSelf) s=weakSelf;if(!s)return;s.creating=NO;s.completed=identifier.length>0;s.error=error.localizedDescription;if(identifier&&s.didCreateProfile)s.didCreateProfile(identifier);else [s render];};if(NSThread.isMainThread)apply();else dispatch_async(dispatch_get_main_queue(),apply);});
+    BOOL modded=self.loaderChoice&&![self.loaderChoice.kind isEqual:@"vanilla"];
+    if(self.creating||(modded?!self.createWithLoader:!self.createVanilla))return;self.creating=YES;self.error=nil;[self render];__weak typeof(self) weakSelf=self;
+    void (^reply)(NSString*,NSError*)=^(NSString *identifier,NSError *error){dispatch_block_t apply=^{__strong typeof(weakSelf) s=weakSelf;if(!s)return;s.creating=NO;s.completed=identifier.length>0;s.error=error.localizedDescription;if(identifier&&s.didCreateProfile)s.didCreateProfile(identifier);else [s render];};if(NSThread.isMainThread)apply();else dispatch_async(dispatch_get_main_queue(),apply);};
+    if(modded)self.createWithLoader(self.name.text,self.version,self.loaderChoice,reply);else self.createVanilla(self.name.text,self.version,reply);
 }
 - (void)back{
     if(self.creating)return;

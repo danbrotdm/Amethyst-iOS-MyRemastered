@@ -1,4 +1,5 @@
 #import "DriftLiveInstanceCreation.h"
+#import "DriftLiveLoader.h"
 #import "PLProfiles.h"
 #import "LauncherPreferences.h"
 extern NSMutableArray<NSDictionary *> *remoteVersionList;
@@ -32,8 +33,10 @@ static BOOL DriftCreationNameValid(NSString *value){return value.length&&value.l
         NSArray *versions=[manifest[@"versions"] isKindOfClass:NSArray.class]?manifest[@"versions"]:nil;reply(versions?[DriftCatalogRecord versions:versions query:@"" filter:0]:nil,error);
     }];};
     vc.createVanilla=^(NSString *name,DriftCatalogRecord *record,void (^reply)(NSString *,NSError *)){[self createVanillaWithName:name version:record completion:reply];};
+    vc.createWithLoader=^(NSString *name,DriftCatalogRecord *record,DriftLoaderChoice *choice,void(^reply)(NSString *,NSError *)){[self createWithLoaderName:name version:record choice:choice completion:reply];};
     return vc;
 }
+- (DriftLoaderPickerViewController *)loaderPickerForVersion:(DriftCatalogRecord *)version dark:(BOOL)dark{return [[DriftLiveLoader new] pickerForMinecraft:version.identifier dark:dark];}
 - (DriftModpackReviewViewController *)reviewControllerWithDark:(BOOL)dark localURL:(NSURL *)url{
     DriftModpackReviewViewController *vc=[[DriftModpackReviewViewController alloc]initWithDark:dark];
     vc.loadInfo=^(void (^reply)(NSDictionary *,NSError *)){[self parseLocalModpack:url completion:reply];};
@@ -73,7 +76,7 @@ static BOOL DriftCreationNameValid(NSString *value){return value.length&&value.l
                 NSError *dirError=nil;NSFileManager *fm=NSFileManager.defaultManager;NSString *parent=[folder stringByDeletingLastPathComponent];
                 if(![fm createDirectoryAtPath:parent withIntermediateDirectories:YES attributes:nil error:&dirError]||[fm fileExistsAtPath:folder]||![fm createDirectoryAtPath:folder withIntermediateDirectories:NO attributes:nil error:&dirError]){completion(nil,dirError?:DriftCreateError(NSLocalizedString(@"Could not create a new isolated directory.",nil)));return;}
                 NSMutableDictionary *profile=[@{@"name":name,@"lastVersionId":version.identifier,@"gameDir":[@"./" stringByAppendingString:relative],@"versionIsolation":@"1",@"type":@"custom",@"created":[NSDate date].description} mutableCopy];
-                NSError *saveError=nil;if(![fresh insertNewProfile:profile withName:name error:&saveError]){if([fm contentsOfDirectoryAtPath:folder error:nil].count==0)[fm removeItemAtPath:folder error:nil];completion(nil,saveError?:DriftCreateError(@"Could not save profile."));return;}
+                NSError *saveError=nil;if(![fresh insertNewProfile:profile withName:name error:&saveError]){NSArray *remaining=[fm contentsOfDirectoryAtPath:folder error:nil];if(remaining&&!remaining.count)[fm removeItemAtPath:folder error:nil];completion(nil,saveError?:DriftCreateError(@"Could not save profile."));return;}
                 NSData *data=[NSData dataWithContentsOfFile:fresh.profilePath];
                 id saved=data?[NSJSONSerialization JSONObjectWithData:data options:0 error:nil]:nil;
                 id savedProfiles=[saved isKindOfClass:NSDictionary.class]?saved[@"profiles"]:nil;
@@ -94,6 +97,40 @@ static BOOL DriftCreationNameValid(NSString *value){return value.length&&value.l
                 [NSThread sleepForTimeInterval:.5];
             }
             if(!ok&&!task.progress.cancelled)[task cancel];finish(ok,nil);
+        });
+    }];
+}
+- (BOOL)verifyVersion:(NSDictionary *)entry valid:(BOOL(^)(void))valid error:(NSError **)error{
+    MinecraftResourceDownloadTask *task=[MinecraftResourceDownloadTask new];task.maxRetryCount=3;self.activeTask=task;
+    NSObject *lock=[NSObject new];__block BOOL failed=NO;task.handleError=^{@synchronized(lock){failed=YES;}};
+    if(!valid())return NO;[task downloadVersion:entry];NSDate *deadline=[NSDate dateWithTimeIntervalSinceNow:30*60];BOOL ok=NO;
+    while(deadline.timeIntervalSinceNow>0&&valid()){
+        @synchronized(lock){if(failed)break;}
+        DownloadTaskItem *item=task.currentDownloadTaskItem;if(item&&(item.state==DownloadTaskStateCompleted||item.state==DownloadTaskStateFailed||item.state==DownloadTaskStateCancelled)){ok=item.state==DownloadTaskStateCompleted;break;}
+        if(task.progress.cancelled)break;[NSThread sleepForTimeInterval:.35];
+    }
+    if(!ok&&task.currentDownloadTaskItem.state!=DownloadTaskStateCancelled)[task cancel];self.activeTask=nil;
+    if(!ok&&error)*error=DriftCreateError(@"Minecraft files did not finish verification.");return ok&&valid();
+}
+- (void)createWithLoaderName:(NSString *)name version:(DriftCatalogRecord *)version choice:(DriftLoaderChoice *)choice completion:(void (^)(NSString *,NSError *))completion{
+    name=[name stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];NSString *installed=choice.installedVersionIdentifier;
+    PLProfiles *store=PLProfiles.current;NSString *root=DriftCreationRoot(),*path=store.profilePath.stringByResolvingSymlinksInPath;
+    if(self.busy||!installed.length||![choice.minecraft isEqual:version.identifier]||!root.length||!path.length||!DriftCreationNameValid(name)||store.profiles[name]||version.source!=DriftCatalogMinecraft){completion(nil,DriftCreateError(@"Choose a compatible loader and unused instance name."));return;}
+    self.busy=YES;__weak typeof(self) weak=self;
+    BOOL (^valid)(void)=^BOOL{return weak.busy&&[root isEqual:DriftCreationRoot()]&&[path isEqual:PLProfiles.current.profilePath.stringByResolvingSymlinksInPath]&&!PLProfiles.current.profiles[name];};
+    [PLVersionManifest fetchWithCompletion:^(NSDictionary *manifest,NSError *fetchError){
+        NSDictionary *entry=nil;for(NSDictionary*v in manifest[@"versions"])if([v[@"id"] isEqual:version.identifier]){entry=v;break;}
+        if(!entry||!valid()){weak.busy=NO;completion(nil,fetchError?:DriftCreateError(@"The source Minecraft version or target changed."));return;}
+        remoteVersionList=[manifest[@"versions"] mutableCopy];if([manifest[@"latest"] isKindOfClass:NSDictionary.class])setPrefObject(@"internal.latest_version",manifest[@"latest"]);
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
+            NSError *failure=nil;NSFileManager *fm=NSFileManager.defaultManager;NSString *relative=[@"custom_gamedir" stringByAppendingPathComponent:NSUUID.UUID.UUIDString],*folder=[root stringByAppendingPathComponent:relative];
+            BOOL created=valid()&&[fm createDirectoryAtPath:folder.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:&failure]&&![fm fileExistsAtPath:folder]&&[fm createDirectoryAtPath:folder withIntermediateDirectories:NO attributes:nil error:&failure];
+            BOOL ok=created&&[weak verifyVersion:entry valid:valid error:&failure]&&[[DriftLiveLoader new] prepareChoice:choice root:root gameDirectory:folder valid:valid error:&failure]&&[weak verifyVersion:@{@"id":installed,@"type":@"custom"} valid:valid error:&failure];
+            dispatch_async(dispatch_get_main_queue(),^{BOOL publish=ok&&valid();weak.busy=NO;if(!publish){NSArray *remaining=created?[fm contentsOfDirectoryAtPath:folder error:nil]:nil;if(remaining&&!remaining.count)[fm removeItemAtPath:folder error:nil];completion(nil,failure?:DriftCreateError(@"Loader setup did not verify; no profile was published."));return;}
+                NSMutableDictionary *profile=[@{@"name":name,@"lastVersionId":installed,@"gameDir":[@"./" stringByAppendingString:relative],@"versionIsolation":@"1",@"type":@"custom",@"created":[NSDate date].description} mutableCopy];
+                NSError *saveError=nil;if(![PLProfiles.current insertNewProfile:profile withName:name error:&saveError]){completion(nil,saveError?:DriftCreateError(@"Could not save the new instance."));return;}
+                [NSNotificationCenter.defaultCenter postNotificationName:@"ReloadProfileList" object:nil];completion(name,nil);
+            });
         });
     }];
 }

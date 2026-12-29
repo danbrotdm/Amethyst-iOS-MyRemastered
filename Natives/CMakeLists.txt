@@ -713,6 +713,8 @@ add_executable(AngelAuraAmethyst
   DriftLiveResources.m
   Drift/DriftProfileConfigViewController.m
   DriftLiveProfileConfig.m
+  Drift/DriftLoaderPickerViewController.m
+  DriftLiveLoader.m
 )
 
 # ★ [SWIFT-BAR] 保证 AmeTabBar.o 先于链接生成(独立 cmake 构建时走这条)

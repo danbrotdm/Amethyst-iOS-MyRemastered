@@ -36,13 +36,17 @@ static NSString *TerracottaRoleName(TerracottaRole role) {
 
 #pragma mark - Singleton
 
+static TerracottaManager *sharedInstance;
 + (instancetype)shared {
-    static TerracottaManager *instance;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        instance = [[TerracottaManager alloc] init];
+        TerracottaManager *manager = [[TerracottaManager alloc] init];
+        @synchronized(TerracottaManager.class) { sharedInstance = manager; }
     });
-    return instance;
+    return sharedInstance;
+}
++ (instancetype)existingShared {
+    @synchronized(TerracottaManager.class) { return sharedInstance; }
 }
 
 - (instancetype)init {

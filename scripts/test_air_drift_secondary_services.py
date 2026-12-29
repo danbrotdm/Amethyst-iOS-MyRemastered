@@ -18,4 +18,10 @@ assert 'RMFileHash(temp) isEqual:newHash' in mods and 'RMFileHash(old) isEqual:c
 assert '.drift-backups' in mods and 'Original retained' in mods
 assert 'NSFileTypeSymbolicLink' in dirs and 'rename(temp.fileSystemRepresentation,link.fileSystemRepresentation)' in dirs
 assert 'rename(rollback.fileSystemRepresentation,link.fileSystemRepresentation)' in dirs and 'PLProfiles updateCurrent' in dirs
+multiplayer=(root/'Natives/DriftLiveMultiplayer.m').read_text()
+page=multiplayer.split('- (DriftProfileConfigViewController*)pageWithPlayer:',1)[1].split('- (void)action:',1)[0]
+assert 'TerracottaManager.shared' not in page and '[TerracottaManager existingShared]' in page
+assert 'm=TerracottaManager.shared' in multiplayer.split('- (void)action:',1)[1]
+assert 'if(self.didReturn)self.didReturn();' in multiplayer
+assert 'if(self.didReturn)self.didReturn();' in (root/'Natives/DriftLiveFeed.m').read_text()
 print('Drift secondary services: guarded JAR, loader update, mod replacement and directory switch')

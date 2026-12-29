@@ -28,6 +28,8 @@ extern NSNotificationName TerracottaManagerStateDidChangeNotification;
 @interface TerracottaManager : NSObject
 
 + (instancetype)shared;
+/// Existing session manager, without starting the native relay.
++ (nullable instancetype)existingShared;
 
 @property(nonatomic, readonly) TerracottaStatus status;
 @property(nonatomic, readonly) TerracottaRole role;

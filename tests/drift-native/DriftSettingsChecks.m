@@ -35,4 +35,7 @@ void DriftCheckSettings(DriftSettingsViewController *vc){
     Require(Find(v,@"drift.settings.field.video.resolution")&&!Find(v,@"drift.settings.field.video.disable_game_vsync"),@"Search must expose matching actual setting");
     search.text=@"";[search sendActionsForControlEvents:UIControlEventEditingChanged];
     Require(Find(v,@"drift.settings.route.settings-java")!=nil,@"Clearing search restores settings directory");
+    Tap(v,@"drift.settings.route.settings-general");
+    Require(Find(v,@"drift.settings.field.general.appicon")&&!Find(v,@"drift.settings.field.general.custom_appicon")&&!Find(v,@"drift.settings.field.general.hidden_sidebar"),@"The native shell must not display duplicate icon actions or obsolete sidebar toggle");
+    Tap(v,@"drift.settings.back");
 }

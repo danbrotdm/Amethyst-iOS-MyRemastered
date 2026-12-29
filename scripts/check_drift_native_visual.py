@@ -15,6 +15,16 @@ runtime=next((x['identifier'] for x in reversed(info['runtimes']) if x.get('isAv
 dtype=next((x['identifier'] for x in info['devicetypes'] if x['name']=='iPhone 16 Pro'),None)
 if not runtime or not dtype: raise SystemExit('iOS 26+ iPhone 16 Pro simulator unavailable; visual gate not passed')
 bundle='com.air-devs.drift-visual-test'
+final=os.environ.get('DRIFT_FINAL_VISUAL')=='1'
+full_cases=[(screen,o) for screen in ['home','downloads','instances','instance-detail','catalog','asset-review','settings','accounts','ai','ai-chat'] for o in ['portrait','landscape-left','landscape-right']]+[(screen,o) for screen in ['create-review','modpack-review','settings-panel','accounts-add','ai-provider','launch-progress','resources','resource-detail','loader-picker','loader-version','avatar-crop','news','controls-editor'] for o in ['portrait','landscape-left']]
+suites=[(dtype,'',full_cases)]
+if final:
+    # Recheck changed surfaces and add a genuine compact-device run.
+    focus=['home','settings','settings-panel','accounts','launch-progress','create-review','controls-editor']
+    small=next((x['identifier'] for name in ('iPhone SE (3rd generation)','iPhone 13 mini') for x in info['devicetypes'] if x['name']==name),None)
+    if not small: raise SystemExit('No compact iPhone simulator available for final visual gate')
+    suites=[(dtype,'',[(screen,o) for screen in focus for o in ['portrait','landscape-left']]),(small,'compact-',[(screen,o) for screen in ['home','downloads','catalog','instances','settings','controls-editor'] for o in ['portrait','landscape-left']])]
+    (dest/'devices.json').write_text(json.dumps({'runtime':runtime,'suites':[{'device':d,'prefix':p,'cases':c} for d,p,c in suites]},indent=2))
 with tempfile.TemporaryDirectory(prefix='drift-visual-') as tmp:
     app=Path(tmp)/'DriftVisual.app';app.mkdir()
     sources=list((root/'Natives/Drift').glob('*.m'))+list((root/'tests/drift-native').glob('*.m'))+[root/'Natives/PLProfiles.m']
@@ -36,56 +46,57 @@ with tempfile.TemporaryDirectory(prefix='drift-visual-') as tmp:
     shutil.copytree(root/'Natives/resources/DriftIcons',app/'DriftIcons')
     shutil.copy2(root/'Natives/resources/DriftLandscape.jpg',app)
     subprocess.run(['codesign','--force','--sign','-',str(app)],check=True)
-    device=sim('create','Drift verification (temporary)',dtype,runtime)
-    try:
-        print('Booting isolated iPhone 16 Pro simulator',flush=True)
-        sim('boot',device);sim('bootstatus',device,'-b');sim('install',device,str(app))
-        print('Simulator booted and test host installed',flush=True)
-        data=Path(sim('get_app_container',device,bundle,'data'))/'Documents'
-        results={}
-        for screen,orientation in [(screen,o) for screen in ['home','downloads','instances','instance-detail','catalog','asset-review','settings','accounts','ai','ai-chat'] for o in ['portrait','landscape-left','landscape-right']]+[(screen,o) for screen in ['create-review','modpack-review','settings-panel','accounts-add','ai-provider','launch-progress','resources','resource-detail','loader-picker','loader-version','avatar-crop','news','controls-editor'] for o in ['portrait','landscape-left']]:
-            capture=orientation if screen=='home' else screen+'-'+orientation
-            for name in ('result.txt','stage.txt'):(data/name).unlink(missing_ok=True)
-            print(f'Launching {screen} {orientation}',flush=True)
-            with (dest/(capture+'.log')).open('w') as console:
-                host=subprocess.Popen(['xcrun','simctl','launch','--terminate-running-process','--console',device,bundle],stdout=console,stderr=console,env=dict(os.environ,SIMCTL_CHILD_DRIFT_TEST_ORIENTATION=orientation,SIMCTL_CHILD_DRIFT_TEST_SCREEN=screen))
-                try:
-                    # The Intel runner can take >90s to start the isolated
-                    # app even though its assertions finish within seconds.
-                    # Keep a bounded startup budget, not a product retry.
-                    deadline=time.monotonic()+180
-                    while not (data/'result.txt').exists() and time.monotonic()<deadline and host.poll() is None:time.sleep(.5)
-                    if not (data/'result.txt').exists():
-                        stage=(data/'stage.txt').read_text() if (data/'stage.txt').exists() else 'no app callback'
-                        subprocess.run(['xcrun','simctl','io',device,'screenshot',str(dest/(capture+'-failed.png'))],check=False)
-                        subprocess.run(['xcrun','simctl','spawn',device,'log','show','--last','3m','--style','compact','--predicate','process == "DriftVisual"'],stdout=console,stderr=console,check=False,timeout=60)
-                        for folder in (Path.home()/'Library/Logs/DiagnosticReports', Path.home()/'Library/Developer/CoreSimulator/Devices'/device/'data/Library/Logs/CrashReporter'):
-                            for report in folder.glob('DriftVisual*'):
-                                if report.is_file() and time.time()-report.stat().st_mtime < 600:
-                                    shutil.copy2(report,dest/report.name)
-                        raise RuntimeError(f'{orientation}: no result from native visual host; stage={stage}; console exit={host.poll()}')
-                    result=(data/'result.txt').read_text()
-                    if result!='ok':
-                        subprocess.run(['xcrun','simctl','io',device,'screenshot',str(dest/(capture+'-failed.png'))],check=False)
-                        results[capture]=result
-                        (dest/'results.json').write_text(json.dumps(results,indent=2))
-                        print(f'{capture}: FAILED: {result}',flush=True)
-                        continue
-                    time.sleep(1)
-                    sim('io',device,'screenshot',str(dest/(capture+'.png')))
-                finally:
-                    subprocess.run(['xcrun','simctl','terminate',device,bundle],check=False,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-                    if host.poll() is None:
-                        host.terminate()
-                        try:host.wait(timeout=10)
-                        except subprocess.TimeoutExpired:host.kill();host.wait()
+    results={}
+    for device_type,prefix,cases in suites:
+        device=sim('create','Drift verification (temporary)',device_type,runtime)
+        try:
+            print(f'Booting isolated {device_type} simulator',flush=True)
+            sim('boot',device);sim('bootstatus',device,'-b');sim('install',device,str(app))
+            print('Simulator booted and test host installed',flush=True)
+            data=Path(sim('get_app_container',device,bundle,'data'))/'Documents'
+            for screen,orientation in cases:
+                capture=prefix+(orientation if screen=='home' else screen+'-'+orientation)
+                for name in ('result.txt','stage.txt'):(data/name).unlink(missing_ok=True)
+                print(f'Launching {screen} {orientation}',flush=True)
+                with (dest/(capture+'.log')).open('w') as console:
+                    host=subprocess.Popen(['xcrun','simctl','launch','--terminate-running-process','--console',device,bundle],stdout=console,stderr=console,env=dict(os.environ,SIMCTL_CHILD_DRIFT_TEST_ORIENTATION=orientation,SIMCTL_CHILD_DRIFT_TEST_SCREEN=screen))
+                    try:
+                        # The Intel runner can take >90s to start the isolated
+                        # app even though its assertions finish within seconds.
+                        # Keep a bounded startup budget, not a product retry.
+                        deadline=time.monotonic()+180
+                        while not (data/'result.txt').exists() and time.monotonic()<deadline and host.poll() is None:time.sleep(.5)
+                        if not (data/'result.txt').exists():
+                            stage=(data/'stage.txt').read_text() if (data/'stage.txt').exists() else 'no app callback'
+                            subprocess.run(['xcrun','simctl','io',device,'screenshot',str(dest/(capture+'-failed.png'))],check=False)
+                            subprocess.run(['xcrun','simctl','spawn',device,'log','show','--last','3m','--style','compact','--predicate','process == "DriftVisual"'],stdout=console,stderr=console,check=False,timeout=60)
+                            for folder in (Path.home()/'Library/Logs/DiagnosticReports', Path.home()/'Library/Developer/CoreSimulator/Devices'/device/'data/Library/Logs/CrashReporter'):
+                                for report in folder.glob('DriftVisual*'):
+                                    if report.is_file() and time.time()-report.stat().st_mtime < 600:
+                                        shutil.copy2(report,dest/report.name)
+                            raise RuntimeError(f'{orientation}: no result from native visual host; stage={stage}; console exit={host.poll()}')
+                        result=(data/'result.txt').read_text()
+                        if result!='ok':
+                            subprocess.run(['xcrun','simctl','io',device,'screenshot',str(dest/(capture+'-failed.png'))],check=False)
+                            results[capture]=result
+                            (dest/'results.json').write_text(json.dumps(results,indent=2))
+                            print(f'{capture}: FAILED: {result}',flush=True)
+                            continue
+                        time.sleep(1)
+                        sim('io',device,'screenshot',str(dest/(capture+'.png')))
+                    finally:
+                        subprocess.run(['xcrun','simctl','terminate',device,bundle],check=False,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                        if host.poll() is None:
+                            host.terminate()
+                            try:host.wait(timeout=10)
+                            except subprocess.TimeoutExpired:host.kill();host.wait()
 
-            results[capture]='ok'
-            (dest/'results.json').write_text(json.dumps(results,indent=2))
-            print(f'{capture}: native geometry, labels and screenshot captured',flush=True)
-        failures={k:v for k,v in results.items() if v!='ok'}
-        if failures: raise RuntimeError(f'Native visual assertions failed: {failures}')
-        print('Native Home/dock/rail checks passed; inspect screenshots against V12 before calling visual fidelity complete.')
-    finally:
-        subprocess.run(['xcrun','simctl','shutdown',device],check=False)
-        subprocess.run(['xcrun','simctl','delete',device],check=False)
+                results[capture]='ok'
+                (dest/'results.json').write_text(json.dumps(results,indent=2))
+                print(f'{capture}: native geometry, labels and screenshot captured',flush=True)
+        finally:
+            subprocess.run(['xcrun','simctl','shutdown',device],check=False)
+            subprocess.run(['xcrun','simctl','delete',device],check=False)
+    failures={k:v for k,v in results.items() if v!='ok'}
+    if failures: raise RuntimeError(f'Native visual assertions failed: {failures}')
+    print('Native visual checks passed; inspect screenshots against V12 before calling visual fidelity complete.')

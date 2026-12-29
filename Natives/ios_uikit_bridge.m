@@ -2,6 +2,7 @@
 #import "AppDelegate.h"
 #import "SceneDelegate.h"
 #import "LauncherNavigationController.h"
+#import "DriftNativeRootViewController.h"
 #import "LauncherPreferences.h"
 #import "LauncherSplitViewController.h"
 #import "PLLogOutputView.h"
@@ -301,11 +302,12 @@ void UIKit_returnToSplitView() {
         } completion:^(BOOL b){
             [window resignKeyWindow];
             window.alpha = 1;
-            if (tmpRootVC) {
+            if ([tmpRootVC isKindOfClass:DriftNativeRootViewController.class]) {
                 window.rootViewController = tmpRootVC;
                 tmpRootVC = nil;
             } else {
-                window.rootViewController = [[LauncherSplitViewController alloc] initWithStyle:UISplitViewControllerStyleDoubleColumn];
+                tmpRootVC = nil;
+                window.rootViewController = [[DriftNativeRootViewController alloc] init];
             }
             [window makeKeyAndVisible];
             // ★ [GAME-LANDSCAPE] 根已换回启动器 ⇒ 这一刻再调一次 Exit（幂等）：
@@ -316,12 +318,12 @@ void UIKit_returnToSplitView() {
 }
 
 void launchInitialViewController(UIWindow *window) {
-    window.rootViewController = [[LauncherSplitViewController alloc] initWithStyle:UISplitViewControllerStyleDoubleColumn];
+    window.rootViewController = [[DriftNativeRootViewController alloc] init];
 #if 0
     if (getPrefBool(@"internal.internal_launch_on_boot")) {
         window.rootViewController = [[SurfaceViewController alloc] init];
     } else {
-        window.rootViewController = [[LauncherSplitViewController alloc] initWithStyle:UISplitViewControllerStyleDoubleColumn];
+        window.rootViewController = [[DriftNativeRootViewController alloc] init];
     }
 #endif
 }

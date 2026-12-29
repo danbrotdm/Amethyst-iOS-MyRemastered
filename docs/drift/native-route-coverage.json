@@ -1,0 +1,1186 @@
+{
+  "reference": "Drift-V12-Final.html",
+  "baseline": "35d7436ca600afa171b471c20c9fec9c4d790dec",
+  "status": "Source-level audit, not a release sign-off. Current isolated simulator fixture evidence 54/54 at ca0d8cf; latest 56-check run pending. Full application build, real integrations and phone verification remain separate.",
+  "routes": [
+    {
+      "id": "home",
+      "title": "Home",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftHomeView.m",
+        "Natives/DriftNativeRootViewController.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "account",
+      "title": "Accounts",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftAccountsViewController.m",
+        "Natives/DriftLiveAccounts.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "add-account",
+      "title": "Add account",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftAccountsViewController.m",
+        "Natives/DriftLiveAccounts.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "microsoft",
+      "title": "Microsoft sign-in",
+      "kind": "system-auth",
+      "source": [
+        "Natives/DriftLiveAccounts.m",
+        "Natives/authenticator/MicrosoftAuthenticator.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established.",
+      "limitation": "System/existing authentication; no live credentials used in fixtures."
+    },
+    {
+      "id": "local-account",
+      "title": "Local account",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftAccountsViewController.m",
+        "Natives/DriftLiveAccounts.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "demo-account",
+      "title": "Demo account",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftAccountsViewController.m",
+        "Natives/DriftLiveAccounts.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "third-party",
+      "title": "Third-party sign-in",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftAccountsViewController.m",
+        "Natives/DriftLiveAccounts.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "avatar",
+      "title": "Avatar",
+      "kind": "system-picker/native",
+      "source": [
+        "Natives/DriftNativeRootViewController.m",
+        "Natives/Drift/DriftAvatarCropViewController.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "avatar-crop",
+      "title": "Crop avatar",
+      "kind": "system-picker/native",
+      "source": [
+        "Natives/DriftNativeRootViewController.m",
+        "Natives/Drift/DriftAvatarCropViewController.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established.",
+      "limitation": "Native 256\u00d7256 output verified in isolated fixture; real user account persistence untested."
+    },
+    {
+      "id": "account-details",
+      "title": "Account details",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftAccountsViewController.m",
+        "Natives/DriftLiveAccounts.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "jit",
+      "title": "JIT status",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftHomeView.m",
+        "Natives/DriftNativeRootViewController.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "jit-setup",
+      "title": "JIT setup",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftHomeView.m",
+        "Natives/DriftNativeRootViewController.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "launch",
+      "title": "Launch progress",
+      "kind": "native/game-runtime",
+      "source": [
+        "Natives/DriftLaunchCoordinator.m",
+        "Natives/Drift/DriftLaunchProgressViewController.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "launch-error",
+      "title": "Launch failed",
+      "kind": "native/game-runtime",
+      "source": [
+        "Natives/DriftLaunchCoordinator.m",
+        "Natives/Drift/DriftLaunchProgressViewController.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established.",
+      "limitation": "Native alert with actual failure."
+    },
+    {
+      "id": "home-tools",
+      "title": "Launcher tools",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftHomeView.m",
+        "Natives/DriftNativeRootViewController.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "jar",
+      "title": "Execute JAR",
+      "kind": "native/game-runtime",
+      "source": [
+        "Natives/DriftLaunchCoordinator.m",
+        "Natives/Drift/DriftLaunchProgressViewController.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established.",
+      "limitation": "Preserves existing Java runtime surface; no actual JAR execution verified."
+    },
+    {
+      "id": "home-customize",
+      "title": "Home customization",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftHomeView.m",
+        "Natives/DriftNativeRootViewController.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "news",
+      "title": "Minecraft news",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftFeedViewController.m",
+        "Natives/DriftLiveFeed.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "news-detail",
+      "title": "News article",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftFeedViewController.m",
+        "Natives/DriftLiveFeed.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "announcements",
+      "title": "Announcements",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftFeedViewController.m",
+        "Natives/DriftLiveFeed.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "announcement-detail",
+      "title": "Announcement detail",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftFeedViewController.m",
+        "Natives/DriftLiveFeed.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "downloads",
+      "title": "Versions",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftDownloadTabViewController.m",
+        "Natives/Drift/DriftDownloadCenterViewController.m",
+        "Natives/DriftLiveDownloadCenterViewController.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "catalog-mods",
+      "title": "Mods",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftCatalogViewController.m",
+        "Natives/DriftLiveCatalog.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "catalog-shaders",
+      "title": "Shader packs",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftCatalogViewController.m",
+        "Natives/DriftLiveCatalog.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "catalog-resources",
+      "title": "Resource packs",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftCatalogViewController.m",
+        "Natives/DriftLiveCatalog.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "catalog-data",
+      "title": "Data packs",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftCatalogViewController.m",
+        "Natives/DriftLiveCatalog.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "catalog-modpacks",
+      "title": "Modpacks",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftCatalogViewController.m",
+        "Natives/DriftLiveCatalog.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "catalog-worlds",
+      "title": "Worlds",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftCatalogViewController.m",
+        "Natives/DriftLiveCatalog.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "asset-detail",
+      "title": "Catalog item detail",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftAssetDetailViewController.m",
+        "Natives/DriftLiveAssetInstaller.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "asset-versions",
+      "title": "Available versions",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftAssetDetailViewController.m",
+        "Natives/DriftLiveAssetInstaller.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "asset-file",
+      "title": "Version details",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftAssetDetailViewController.m",
+        "Natives/DriftLiveAssetInstaller.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "dependencies",
+      "title": "Dependencies",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftAssetDetailViewController.m",
+        "Natives/DriftLiveAssetInstaller.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "install-review",
+      "title": "Review installation",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftAssetDetailViewController.m",
+        "Natives/DriftLiveAssetInstaller.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "install-progress",
+      "title": "Installation progress",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftAssetDetailViewController.m",
+        "Natives/DriftLiveAssetInstaller.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "install-success",
+      "title": "Installation complete",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftAssetDetailViewController.m",
+        "Natives/DriftLiveAssetInstaller.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established.",
+      "limitation": "Transfer terminal state, not a separate mock success page."
+    },
+    {
+      "id": "install-error",
+      "title": "Installation error",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftAssetDetailViewController.m",
+        "Natives/DriftLiveAssetInstaller.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established.",
+      "limitation": "Real task error; no placeholder success."
+    },
+    {
+      "id": "loader-picker",
+      "title": "Choose mod loader",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftLoaderPickerViewController.m",
+        "Natives/DriftLiveLoader.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "loader-version",
+      "title": "Loader version",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftLoaderPickerViewController.m",
+        "Natives/DriftLiveLoader.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "modpack-import",
+      "title": "Import modpack",
+      "kind": "native/system-picker",
+      "source": [
+        "Natives/Drift/DriftCreateInstanceViewController.m",
+        "Natives/DriftLiveInstanceCreation.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "modpack-export",
+      "title": "Export modpack",
+      "kind": "native/system-picker",
+      "source": [
+        "Natives/DriftLiveInstanceStorage.m",
+        "Natives/ModpackExportService.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "tasks",
+      "title": "Download center",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftDownloadTabViewController.m",
+        "Natives/Drift/DriftDownloadCenterViewController.m",
+        "Natives/DriftLiveDownloadCenterViewController.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "task-detail",
+      "title": "Download task",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftDownloadTabViewController.m",
+        "Natives/Drift/DriftDownloadCenterViewController.m",
+        "Natives/DriftLiveDownloadCenterViewController.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "history",
+      "title": "Download history",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftDownloadTabViewController.m",
+        "Natives/Drift/DriftDownloadCenterViewController.m",
+        "Natives/DriftLiveDownloadCenterViewController.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "curseforge",
+      "title": "CurseForge API key",
+      "kind": "native/system-picker",
+      "source": [
+        "Natives/DriftLiveSpecialSettings.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "instances",
+      "title": "Instances",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftInstancesViewController.m",
+        "Natives/DriftLiveProfileLibrary.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "new-instance",
+      "title": "Create instance",
+      "kind": "native/system-picker",
+      "source": [
+        "Natives/Drift/DriftCreateInstanceViewController.m",
+        "Natives/DriftLiveInstanceCreation.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "profile",
+      "title": "Instance overview",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftInstancesViewController.m",
+        "Natives/DriftLiveProfileLibrary.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "profile-version",
+      "title": "Version & storage",
+      "kind": "native",
+      "source": [
+        "Natives/DriftLiveProfileConfig.m",
+        "Natives/Drift/DriftProfileConfigViewController.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "profile-performance",
+      "title": "Memory & performance",
+      "kind": "native",
+      "source": [
+        "Natives/DriftLiveProfileConfig.m",
+        "Natives/Drift/DriftProfileConfigViewController.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "profile-java",
+      "title": "Java & launch options",
+      "kind": "native",
+      "source": [
+        "Natives/DriftLiveProfileConfig.m",
+        "Natives/Drift/DriftProfileConfigViewController.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "profile-controls",
+      "title": "Instance controls",
+      "kind": "native",
+      "source": [
+        "Natives/DriftLiveProfileConfig.m",
+        "Natives/Drift/DriftProfileConfigViewController.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "isolation",
+      "title": "Version isolation",
+      "kind": "native",
+      "source": [
+        "Natives/DriftLiveProfileConfig.m",
+        "Natives/Drift/DriftProfileConfigViewController.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "isolation-wizard",
+      "title": "Isolation wizard",
+      "kind": "native",
+      "source": [
+        "Natives/DriftNativeRootViewController.m",
+        "Natives/DriftLiveProfileConfig.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established.",
+      "limitation": "Native recommendations, exact profile checks, no file migration by default."
+    },
+    {
+      "id": "migration",
+      "title": "Version migration",
+      "kind": "native",
+      "source": [
+        "Natives/DriftLiveProfileConfig.m",
+        "Natives/Drift/DriftProfileConfigViewController.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "game-directory",
+      "title": "Game directories",
+      "kind": "native",
+      "source": [
+        "Natives/DriftLiveDirectories.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "files",
+      "title": "Files",
+      "kind": "native/system-picker",
+      "source": [
+        "Natives/DriftLiveInstanceStorage.m",
+        "Natives/ModpackExportService.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "file-detail",
+      "title": "File detail",
+      "kind": "native/system-picker",
+      "source": [
+        "Natives/DriftLiveInstanceStorage.m",
+        "Natives/ModpackExportService.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established.",
+      "limitation": "Native action sheet / system Quick Look."
+    },
+    {
+      "id": "manage-mods",
+      "title": "Mods manager",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftResourceManagerViewController.m",
+        "Natives/DriftLiveResources.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "manage-shaders",
+      "title": "Shader packs manager",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftResourceManagerViewController.m",
+        "Natives/DriftLiveResources.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "manage-resources",
+      "title": "Resource packs manager",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftResourceManagerViewController.m",
+        "Natives/DriftLiveResources.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "manage-data",
+      "title": "Data packs manager",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftResourceManagerViewController.m",
+        "Natives/DriftLiveResources.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "manage-worlds",
+      "title": "Worlds manager",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftResourceManagerViewController.m",
+        "Natives/DriftLiveResources.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "managed-detail",
+      "title": "Resource details",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftResourceManagerViewController.m",
+        "Natives/DriftLiveResources.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "mod-updates",
+      "title": "Mod updates",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftResourceManagerViewController.m",
+        "Natives/DriftLiveResources.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "world-detail",
+      "title": "World details",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftResourceManagerViewController.m",
+        "Natives/DriftLiveResources.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "components",
+      "title": "Component installation",
+      "kind": "native",
+      "source": [
+        "Natives/DriftNativeRootViewController.m",
+        "Natives/DriftLiveLoader.m",
+        "Natives/DriftLiveAssetInstaller.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "server-settings",
+      "title": "Server settings",
+      "kind": "native",
+      "source": [
+        "Natives/DriftNativeRootViewController.m",
+        "Natives/DriftLiveServers.m",
+        "Natives/DriftLiveProfileConfig.m",
+        "Natives/DriftLiveMultiplayer.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "servers",
+      "title": "Server list",
+      "kind": "native",
+      "source": [
+        "Natives/DriftNativeRootViewController.m",
+        "Natives/DriftLiveServers.m",
+        "Natives/DriftLiveProfileConfig.m",
+        "Natives/DriftLiveMultiplayer.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "server-detail",
+      "title": "Server detail",
+      "kind": "native",
+      "source": [
+        "Natives/DriftNativeRootViewController.m",
+        "Natives/DriftLiveServers.m",
+        "Natives/DriftLiveProfileConfig.m",
+        "Natives/DriftLiveMultiplayer.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "multiplayer",
+      "title": "Multiplayer / LAN",
+      "kind": "native",
+      "source": [
+        "Natives/DriftNativeRootViewController.m",
+        "Natives/DriftLiveServers.m",
+        "Natives/DriftLiveProfileConfig.m",
+        "Natives/DriftLiveMultiplayer.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "ai",
+      "title": "AI \u2014 Chats",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftAIViewController.m",
+        "Natives/DriftLiveAI.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "chat",
+      "title": "AI conversation",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftAIViewController.m",
+        "Natives/DriftLiveAI.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "ai-providers",
+      "title": "AI provider settings",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftAIViewController.m",
+        "Natives/DriftLiveAI.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "ai-provider-edit",
+      "title": "Edit provider",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftAIViewController.m",
+        "Natives/DriftLiveAI.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "ai-system-prompt",
+      "title": "System prompt",
+      "kind": "native/system-picker",
+      "source": [
+        "Natives/DriftLiveSpecialSettings.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "settings",
+      "title": "Settings",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftSettingsViewController.m",
+        "Natives/Drift/DriftSettingsSchema.m",
+        "Natives/DriftLiveSettings.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "settings-general",
+      "title": "Appearance & launcher",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftSettingsViewController.m",
+        "Natives/Drift/DriftSettingsSchema.m",
+        "Natives/DriftLiveSettings.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "settings-mirrors",
+      "title": "Downloads & sources",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftSettingsViewController.m",
+        "Natives/Drift/DriftSettingsSchema.m",
+        "Natives/DriftLiveSettings.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "settings-video",
+      "title": "Graphics & audio",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftSettingsViewController.m",
+        "Natives/Drift/DriftSettingsSchema.m",
+        "Natives/DriftLiveSettings.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "settings-mobileglues",
+      "title": "MobileGlues",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftSettingsViewController.m",
+        "Natives/Drift/DriftSettingsSchema.m",
+        "Natives/DriftLiveSettings.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "settings-controls",
+      "title": "Controls & input",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftSettingsViewController.m",
+        "Natives/Drift/DriftSettingsSchema.m",
+        "Natives/DriftLiveSettings.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "settings-java",
+      "title": "Java & memory",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftSettingsViewController.m",
+        "Natives/Drift/DriftSettingsSchema.m",
+        "Natives/DriftLiveSettings.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "settings-debug",
+      "title": "JIT & diagnostics",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftSettingsViewController.m",
+        "Natives/Drift/DriftSettingsSchema.m",
+        "Natives/DriftLiveSettings.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "ai-settings",
+      "title": "AI settings",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftSettingsViewController.m",
+        "Natives/Drift/DriftSettingsSchema.m",
+        "Natives/DriftLiveSettings.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "settings-data",
+      "title": "Data & maintenance",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftSettingsViewController.m",
+        "Natives/Drift/DriftSettingsSchema.m",
+        "Natives/DriftLiveSettings.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "controls-touch",
+      "title": "Touch & on-screen controls",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftSettingsViewController.m",
+        "Natives/Drift/DriftSettingsSchema.m",
+        "Natives/DriftLiveSettings.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "controls-gamepad",
+      "title": "Gamepad",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftSettingsViewController.m",
+        "Natives/Drift/DriftSettingsSchema.m",
+        "Natives/DriftLiveSettings.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "controls-mouse",
+      "title": "Mouse & trackpad",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftSettingsViewController.m",
+        "Natives/Drift/DriftSettingsSchema.m",
+        "Natives/DriftLiveSettings.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "controls-keyboard",
+      "title": "Keyboard gestures",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftSettingsViewController.m",
+        "Natives/Drift/DriftSettingsSchema.m",
+        "Natives/DriftLiveSettings.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "controls-gyro",
+      "title": "Gyroscope controls",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftSettingsViewController.m",
+        "Natives/Drift/DriftSettingsSchema.m",
+        "Natives/DriftLiveSettings.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "appearance",
+      "title": "Theme & Liquid Glass",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftSettingsViewController.m",
+        "Natives/Drift/DriftSettingsSchema.m",
+        "Natives/DriftLiveSettings.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "background",
+      "title": "Launcher background",
+      "kind": "native/system-picker",
+      "source": [
+        "Natives/DriftLiveSpecialSettings.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "colors",
+      "title": "Theme colors",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftSettingsViewController.m",
+        "Natives/Drift/DriftSettingsSchema.m",
+        "Natives/DriftLiveSettings.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "app-icon",
+      "title": "App icon",
+      "kind": "native/system-picker",
+      "source": [
+        "Natives/DriftLiveSpecialSettings.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "language",
+      "title": "Language",
+      "kind": "native/system-picker",
+      "source": [
+        "Natives/DriftLiveSpecialSettings.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established.",
+      "limitation": "Effective language preference native; not all new English strings have translations."
+    },
+    {
+      "id": "runtimes",
+      "title": "Manage runtimes",
+      "kind": "native/system-picker",
+      "source": [
+        "Natives/DriftLiveSpecialSettings.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "runtime-detail",
+      "title": "Java runtime details",
+      "kind": "native/system-picker",
+      "source": [
+        "Natives/DriftLiveSpecialSettings.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established.",
+      "limitation": "Runtime selection, version labels and remove/import are on one native management page."
+    },
+    {
+      "id": "java-arguments",
+      "title": "JVM arguments",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftSettingsViewController.m",
+        "Natives/Drift/DriftSettingsSchema.m",
+        "Natives/DriftLiveSettings.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "environment",
+      "title": "Environment variables",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftSettingsViewController.m",
+        "Natives/Drift/DriftSettingsSchema.m",
+        "Natives/DriftLiveSettings.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "memory-help",
+      "title": "Memory limit info",
+      "kind": "native/system-picker",
+      "source": [
+        "Natives/DriftLiveSpecialSettings.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "touch-controller",
+      "title": "TouchController",
+      "kind": "native/system-picker",
+      "source": [
+        "Natives/DriftLiveSpecialSettings.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "controls-editor",
+      "title": "Custom controls editor",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftTouchCanvasViewController.m",
+        "Natives/DriftLiveSpecialSettings.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established.",
+      "limitation": "Restricted preview arithmetic; unsupported expressions preserved until moved. Drawer children retain original fields."
+    },
+    {
+      "id": "control-properties",
+      "title": "Control properties",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftTouchCanvasViewController.m",
+        "Natives/DriftLiveSpecialSettings.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established.",
+      "limitation": "Native per-control fields; visual editor operates on same selected map."
+    },
+    {
+      "id": "gamepad",
+      "title": "Gamepad controls",
+      "kind": "native/system-picker",
+      "source": [
+        "Natives/DriftLiveSpecialSettings.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "mouse-pointer",
+      "title": "Custom mouse pointer",
+      "kind": "native/system-picker",
+      "source": [
+        "Natives/DriftLiveSpecialSettings.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "keyboard",
+      "title": "Keyboard gesture",
+      "kind": "native/system-picker",
+      "source": [
+        "Natives/DriftLiveSpecialSettings.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "updates",
+      "title": "Updates",
+      "kind": "native/system-picker",
+      "source": [
+        "Natives/DriftLiveSpecialSettings.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "about",
+      "title": "About & updates",
+      "kind": "native",
+      "source": [
+        "Natives/Drift/DriftSettingsViewController.m",
+        "Natives/Drift/DriftSettingsSchema.m",
+        "Natives/DriftLiveSettings.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "licenses",
+      "title": "Licenses",
+      "kind": "native",
+      "source": [
+        "Natives/DriftNativeRootViewController.m",
+        "Natives/Drift/DriftFeedViewController.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "game",
+      "title": "Game HUD preview",
+      "kind": "preserved-game-runtime",
+      "source": [
+        "Natives/SurfaceViewController.m",
+        "Natives/ios_uikit_bridge.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established.",
+      "limitation": "Preserve original game runtime and HUD by request."
+    },
+    {
+      "id": "game-menu",
+      "title": "In-game menu",
+      "kind": "preserved-game-runtime",
+      "source": [
+        "Natives/SurfaceViewController.m",
+        "Natives/ios_uikit_bridge.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "game-resolution",
+      "title": "Game resolution",
+      "kind": "preserved-game-runtime",
+      "source": [
+        "Natives/SurfaceViewController.m",
+        "Natives/ios_uikit_bridge.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "logs",
+      "title": "Diagnostic logs",
+      "kind": "preserved-game-runtime",
+      "source": [
+        "Natives/SurfaceViewController.m",
+        "Natives/ios_uikit_bridge.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    },
+    {
+      "id": "crash",
+      "title": "Crash report",
+      "kind": "preserved-game-runtime",
+      "source": [
+        "Natives/SurfaceViewController.m",
+        "Natives/ios_uikit_bridge.m"
+      ],
+      "evidence": "Source mapping; full-device execution not established."
+    }
+  ],
+  "settings": {
+    "count": 96,
+    "schema": "Natives/Drift/DriftSettingsSchema.m",
+    "adapter": "Natives/DriftLiveSettings.m",
+    "special": "Natives/DriftLiveSpecialSettings.m",
+    "note": "Actual preference keys mapped; presentation fixture exercises selected controls, not every possible on-device value. The obsolete hide-sidebar preference and duplicate custom-app-icon row are accounted for but not shown in the new shell. The native App icon route handles supported bundled alternatives."
+  }
+}

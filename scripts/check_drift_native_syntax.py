@@ -27,7 +27,23 @@ sources = (
     "ProfileSettingsViewController.m",
     "VersionCardCell.m",
     "VersionManagerViewController.m",
+    "SceneDelegate.m",
+    "ios_uikit_bridge.m",
+    "UpdateChecker.m",
+    "DriftNativeRootViewController.m",
+    "DriftLaunchCoordinator.m",
+    "ModpackImportService.m",
+    "ModpackExportService.m",
+    "PLProfiles.m",
+    "TerracottaManager.m",
+    "AI/AiAgent.m",
 )
+# Every native UI component and actual adapter, not just the first prototype
+# slice, must compile against the same arm64 device SDK before packaging.
+sources = tuple(dict.fromkeys((*sources,
+    *(str(p.relative_to(native)) for p in sorted((native / "Drift").glob("*.m"))),
+    *(str(p.relative_to(native)) for p in sorted(native.glob("DriftLive*.m"))),
+)))
 sdk = subprocess.check_output(
     ["xcrun", "--sdk", "iphoneos", "--show-sdk-path"], text=True
 ).strip()

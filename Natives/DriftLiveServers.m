@@ -45,7 +45,7 @@ static NSArray*SplitAddress(NSString*address){NSString*host=address?:@"",*port=@
     NSDictionary*p=PLProfiles.current.profiles[identifier?:@""];NSString*root=ServerRoot(),*dir=amePCLVersionGameDirAbsolute(p,nil).stringByResolvingSymlinksInPath;if(![p isKindOfClass:NSDictionary.class]||!Inside(dir,root)||![[NSFileManager.defaultManager attributesOfItemAtPath:dir error:nil][NSFileType] isEqual:NSFileTypeDirectory])return nil;
     self.identifier=identifier;self.profile=p.copy;self.store=PLProfiles.current.profilePath;self.root=root;self.dir=dir;self.path=[dir stringByAppendingPathComponent:@"servers.dat"];self.dark=dark;self.query=@"";
     DriftProfileConfigViewController*page=[[DriftProfileConfigViewController alloc]initWithTitle:@"Servers" dark:dark];self.page=page;__weak typeof(self)w=self;
-    page.didReturn=^{if(w.didReturn)w.didReturn();};page.didOpenRoute=^(NSString*r){if([r isEqual:@"refresh"]){[w load];[w render];}else if([r isEqual:@"add"])[w edit:-1];else if([r hasPrefix:@"server:"])[w edit:[[r substringFromIndex:7] integerValue]];};
+    page.didReturn=^{if(self.didReturn)self.didReturn();};page.didOpenRoute=^(NSString*r){if([r isEqual:@"refresh"]){[w load];[w render];}else if([r isEqual:@"add"])[w edit:-1];else if([r hasPrefix:@"server:"])[w edit:[[r substringFromIndex:7] integerValue]];};
     page.writeValue=^(NSString*k,NSString*v,void(^reply)(NSString*)){if(![k isEqual:@"search"]){reply(@"Unsupported field.");return;}w.query=v;[w render];reply(nil);};
     [self load];[self render];return page;
 }

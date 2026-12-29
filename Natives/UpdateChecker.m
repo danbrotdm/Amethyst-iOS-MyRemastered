@@ -1,5 +1,6 @@
 #import "utils.h"
 #import "UpdateChecker.h"
+#import "DriftNativeRootViewController.h"
 #import "UpdateDialogViewController.h"
 #import "LauncherPreferences.h"
 #import <UIKit/UIKit.h>
@@ -399,6 +400,15 @@ static NSString *AMENonEmpty(NSString * _Nullable s, NSString *fallback) {
 
 + (void)presentUpdateDialogForInfo:(UpdateInfo *)info fromPresenter:(UIViewController *)presenter {
     if (presenter == nil || info == nil) return;
+    if ([presenter isKindOfClass:DriftNativeRootViewController.class]) {
+        if(presenter.presentedViewController||!presenter.viewIfLoaded.window||presenter.viewIfLoaded.window.rootViewController!=presenter)return;
+        NSString*message=[NSString stringWithFormat:@"%@ → %@%@",info.currentVersion?:@"Current",info.latestVersion?:@"Latest",info.isPrerelease?@" (preview)":@""];
+        UIAlertController*alert=[UIAlertController alertControllerWithTitle:@"Launcher update available" message:message preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"Later" style:UIAlertActionStyleCancel handler:nil]];
+        [alert addAction:[UIAlertAction actionWithTitle:@"Skip this version" style:UIAlertActionStyleDefault handler:^(UIAlertAction*a){[self skipVersion:info.latestVersion];}]];
+        [alert addAction:[UIAlertAction actionWithTitle:@"View release" style:UIAlertActionStyleDefault handler:^(UIAlertAction*a){[self openReleasePageForInfo:info];}]];
+        [presenter presentViewController:alert animated:YES completion:nil];return;
+    }
     if (presenter.presentedViewController != nil) {
         /* 已有弹窗在屏幕上（例如首次启动的翻译提示）时不能直接叠加，
            延后一拍重试一次；仍被占用就放弃，下次启动再说。 */

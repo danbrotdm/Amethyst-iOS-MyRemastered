@@ -16,9 +16,15 @@ assert 'fixedCoordinateSpace' in shell and 'toCoordinateSpace:self.view' in shel
 assert 'PLAirNotchSideFromFixedSpace(top.x, bottom.x, width)' in shell
 assert 'self.view.safeAreaInsets' in shell
 assert 'didUpdateCoordinateSpace:' in scene
-assert 'containsString:@"iphone"' in scene
-assert '[[PLAirRefinedController alloc] initWithHome:home]' in scene
-assert 'self.window.rootViewController = tabs;' in scene
+assert 'self.window.rootViewController=[[DriftNativeRootViewController alloc] init];' in scene
+assert '[[PLAirRefinedController alloc]' not in scene
+assert '[[LauncherRootViewController alloc]' not in scene
+assert '[[LauncherCardLayoutViewController alloc]' not in scene
+bridge=src("ios_uikit_bridge.m")
+assert 'if ([tmpRootVC isKindOfClass:DriftNativeRootViewController.class])' in bridge
+assert '[[LauncherSplitViewController alloc]' not in bridge
+assert '[[SurfaceViewController alloc] initWithMetadata:metadata]' in bridge
+assert 'AmeGameLandscapeLockEnter();' in bridge and 'AmeGameLandscapeLockExit();' in bridge
 assert shell.index('sharedRightPanelController = _launchPanel') < shell.index('_tabs = [AmeRootTabController tabControllerWithHomeViewController:home]')
 assert 'if (self.sharedRightPanelController)' in home_root
 assert 'AmeHomeSwitchToTab(self, 0, NO);' in home_root

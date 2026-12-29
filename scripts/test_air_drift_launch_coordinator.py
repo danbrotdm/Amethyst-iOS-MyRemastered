@@ -12,6 +12,9 @@ assert 'weak.task!=task||!weak.verified||weak.launchHandoffPending' in launch
 assert '[weak launchSelectionIsCurrent]' in launch and 'UIKit_launchMinecraftSurfaceVC(window,metadata)' in launch
 for key in ('launchStore','launchAccountId','launchVersionId','launchGameDirectory','launchProfileDirectory'):
     assert key in launch.split('- (BOOL)launchSelectionIsCurrent',1)[1].split('- (void)launchSelectedProfile',1)[0]
+assert '[auth refreshTokenWithCallback:' in launch and 'weak.authRefreshing=NO' in launch
+assert launch.index('[auth refreshTokenWithCallback:') < launch.index('[weak resolveVersionForAttempt:')
+assert 'cancelAfterAuthRefresh=YES' in launch and 'if(weak.cancelAfterAuthRefresh){[weak resetLaunchAttempt];return;}' in launch
 assert 'AMEJITWaitReadyVerified()' in launch and 'JIT26IsLikelyDebuggerKeepAttached()' in launch
 candidate=(root/'DriftNativeRootViewController.m').read_text()
 assert 'LauncherRootViewController alloc' not in candidate and 'LauncherRightPanelViewController alloc' not in candidate

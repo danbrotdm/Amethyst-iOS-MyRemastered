@@ -41,8 +41,12 @@ for raw_section,rows in inventory.items():
   # Text editor uses the exact stored value instead of opening an old page.
   dest=meta['specialSettingRoutes'].get(key,key if kind=='route' else '')
   f={'id':f'{section}.{key}','key':key,'title':row['label'],'route':routes[key],'kind':kind}
-  if dest:f['destination']=dest
-  if key in choices:f['options']=choices[key];f['labels']=labels[key]
+  # The new persistent dock/rail has no hidden legacy sidebar. The two
+  # legacy app-icon controls are one real native system-icon selection page.
+  if key=='appicon':f.update(kind='route',title='App icon',destination='app-icon')
+  if key in ('hidden_sidebar','custom_appicon'):f['legacyHidden']=1
+  if dest and key!='appicon':f['destination']=dest
+  if key in choices and key!='appicon':f['options']=choices[key];f['labels']=labels[key]
   if key in bounds:f['min'],f['max']=bounds[key]
   fields.append(f)
 directory=[{'route':route,'title':meta['groupNames'][name][0],'subtitle':meta['groupNames'][name][1],'icon':meta['groupNames'][name][2]} for route,name in meta['rootSettings']]

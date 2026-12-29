@@ -204,6 +204,10 @@ static NSString *SSHome(void){const char*p=getenv("POJAV_HOME");return p?[@(p) s
 - (void)visualTouchEditor{
     if(![self allowed]||![self touchFileCurrent]){[self alert:@"Layout changed" message:@"Reopen the selected layout before editing."];return;}
     NSString*path=self.touchMapPath;DriftTouchCanvasViewController*vc=[[DriftTouchCanvasViewController alloc]initWithMap:self.touchOriginal preferredScale:getPrefFloat(@"control.button_scale") dark:self.dark];
+    CGSize screen=self.host.view.window.windowScene.screen.bounds.size;if(screen.width<=0||screen.height<=0)screen=UIScreen.mainScreen.bounds.size;
+    CGRect game=getSafeArea(CGRectMake(0,0,MAX(screen.width,screen.height),MIN(screen.width,screen.height)));
+    if(!isfinite(game.size.width)||!isfinite(game.size.height)||game.size.width<100||game.size.height<100){[self alert:@"Invalid control area" message:@"The saved game control area is too small to preview."];return;}
+    vc.gameAreaSize=game.size;
     __weak typeof(self)w=self;__weak DriftProfileConfigViewController*parent=self.page;
     vc.saveMap=^NSString*(NSData*d){
         if(![w allowed]||![path isEqual:w.touchMapPath]||![w touchFileCurrent])return @"The selected layout changed. Reopen the editor before saving.";

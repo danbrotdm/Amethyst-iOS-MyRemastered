@@ -2,6 +2,7 @@ name: Drift native visual verification
 on:
   push:
     branches: [feature/drift-native-rebuild]
+    paths-ignore: [docs/drift/build-verification.json]
   workflow_dispatch:
 jobs:
   visual:
@@ -134,6 +135,8 @@ jobs:
           xcrun simctl list runtimes
           xcrun simctl list devicetypes
       - name: Render actual native Drift components
+        env:
+          DRIFT_FINAL_VISUAL: ${{ contains(github.event.head_commit.message, '[final-native]') && '1' || '0' }}
         run: python3 scripts/check_drift_native_visual.py drift-native-screenshots
       - uses: actions/upload-artifact@v4
         if: always()

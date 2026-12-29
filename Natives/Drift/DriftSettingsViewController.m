@@ -91,12 +91,15 @@ static void DriftSettingsSurface(UIView *v,BOOL dark){v.backgroundColor=DriftCol
     }
     for(NSDictionary *child in DriftSettingsChildRoutes(self.route?:@""))[self.body addArrangedSubview:[self directoryRow:child]];
     for(NSDictionary *f in DriftSettingsFields()){
+        if([f[@"legacyHidden"] boolValue])continue;
         if(self.route&&![f[@"route"] isEqual:self.route])continue;
         if(!self.route&&![f[@"title"] localizedCaseInsensitiveContainsString:query]&&![f[@"id"] localizedCaseInsensitiveContainsString:query])continue;
         [self.body addArrangedSubview:[self fieldRow:f]];
     }
     if([self.route isEqual:@"settings-data"]||(!self.route&&query.length&&[@"Manage game directories" localizedCaseInsensitiveContainsString:query]))[self.body addArrangedSubview:[self fieldRow:@{@"id":@"route.game-directory",@"title":@"Manage game directories",@"kind":@"route",@"destination":@"game-directory"}]];
+    if([self.route isEqual:@"settings-data"]||(!self.route&&query.length&&[@"Version isolation wizard" localizedCaseInsensitiveContainsString:query]))[self.body addArrangedSubview:[self fieldRow:@{@"id":@"route.isolation-wizard",@"title":@"Version isolation wizard",@"kind":@"route",@"destination":@"isolation-wizard"}]];
     if([self.route isEqual:@"about"]||(!self.route&&query.length&&[@"Licenses" localizedCaseInsensitiveContainsString:query]))[self.body addArrangedSubview:[self fieldRow:@{@"id":@"route.licenses",@"title":@"Third-party licenses",@"kind":@"route",@"destination":@"licenses"}]];
+    if([self.route isEqual:@"about"]||(!self.route&&query.length&&[@"Release notes" localizedCaseInsensitiveContainsString:query]))[self.body addArrangedSubview:[self fieldRow:@{@"id":@"route.about-announcements",@"title":@"Release notes & announcements",@"kind":@"route",@"destination":@"about-announcements"}]];
     if([self.route isEqual:@"about"]||(!self.route&&query.length&&[@"Build information" localizedCaseInsensitiveContainsString:query]))[self.body addArrangedSubview:[self fieldRow:@{@"id":@"route.build-info",@"title":@"Build information",@"kind":@"route",@"destination":@"build-info"}]];
     if(!self.body.arrangedSubviews.count)[self.body addArrangedSubview:DriftSettingsLabel(NSLocalizedString(@"No matching settings",nil),14,UIFontWeightRegular,DriftColor(DriftMuted,self.dark,NO))];
 }

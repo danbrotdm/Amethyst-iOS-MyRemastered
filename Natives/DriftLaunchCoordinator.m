@@ -28,7 +28,7 @@ static NSString *DriftLaunchConcrete(NSString *version){
 @interface DriftLaunchCoordinator ()
 @property(nonatomic,weak) UIViewController *host;
 @property(nonatomic,strong) MinecraftResourceDownloadTask *task;
-@property(nonatomic) BOOL launchPreparing,launchDownloadVerified,launchHandoffPending,leftForGame;
+@property(nonatomic) BOOL launchPreparing,launchDownloadVerified,launchHandoffPending,leftForGame,authRefreshing,cancelAfterAuthRefresh;
 @property(nonatomic) NSUInteger attempt;
 @property(nonatomic,readwrite) BOOL jarLaunch;
 @property(nonatomic,copy,readwrite) NSString*jarFileName;
@@ -69,7 +69,7 @@ static NSString *DriftLaunchConcrete(NSString *version){
     if(self.jitPrompt.presentingViewController&&!self.jitPrompt.isBeingDismissed)[self.jitPrompt dismissViewControllerAnimated:YES completion:nil];
     self.jitPrompt=nil;self.task=nil;
     if(self.jarStage.length&&!self.launchHandoffPending)[NSFileManager.defaultManager removeItemAtPath:self.jarStage error:nil];
-    self.jarStage=nil;self.jarFileName=nil;self.jarLaunch=NO;self.launchPreparing=NO;self.launchDownloadVerified=NO;self.launchHandoffPending=NO;self.leftForGame=NO;
+    self.jarStage=nil;self.jarFileName=nil;self.jarLaunch=NO;self.authRefreshing=NO;self.cancelAfterAuthRefresh=NO;self.launchPreparing=NO;self.launchDownloadVerified=NO;self.launchHandoffPending=NO;self.leftForGame=NO;
     self.launchProfileName=nil;self.launchVersionId=nil;self.launchConcreteVersion=nil;self.launchAccountId=nil;self.launchGameDirectory=nil;self.launchProfileDirectory=nil;self.launchStore=nil;self.progress=-1;
     if([self ownedLauncherWindow]){AmeGameLandscapeLockExit();UIApplication.sharedApplication.idleTimerDisabled=NO;}
     [self updatePhase:NSLocalizedString(@"Ready",nil)];
@@ -77,6 +77,9 @@ static NSString *DriftLaunchConcrete(NSString *version){
 - (void)fail:(NSString *)message{[self resetLaunchAttempt];if(self.didFail)self.didFail(message);}
 - (void)cancel{
     if(!self.busy||self.launchHandoffPending)return;
+    // A refresh may still save tokens into the same account. Keep other
+    // account actions fenced until its existing terminal callback arrives.
+    if(self.authRefreshing){self.cancelAfterAuthRefresh=YES;[self updatePhase:@"Finishing account check before canceling"];return;}
     MinecraftResourceDownloadTask *task=self.task;DownloadTaskItem *item=task.currentDownloadTaskItem;
     if(item.taskId.length)[DownloadTaskManager.sharedManager cancelTaskWithId:item.taskId];else [task cancel];
     [self resetLaunchAttempt];
@@ -98,8 +101,24 @@ static NSString *DriftLaunchConcrete(NSString *version){
     if(!auth){if(self.needsAccount)self.needsAccount(profile);return;}
     NSString *account=[auth.authData[@"accountId"] description],*directory=DriftLaunchDirectory();if(!account.length||!directory.length||!store.profilePath.length){if(self.didFail)self.didFail(NSLocalizedString(@"The account or game directory is unavailable.",nil));return;}
     self.launchProfileName=profile;self.launchVersionId=raw;self.launchStore=store.profilePath;self.launchAccountId=account;self.launchGameDirectory=directory;
-    self.launchPreparing=YES;self.progress=-1;NSUInteger attempt=++self.attempt;AmeGameLandscapeLockEnter();UIApplication.sharedApplication.idleTimerDisabled=YES;[self updatePhase:NSLocalizedString(@"Resolving version",nil)];
-    __weak typeof(self) weak=self;
+    self.launchPreparing=YES;self.progress=-1;NSUInteger attempt=++self.attempt;AmeGameLandscapeLockEnter();UIApplication.sharedApplication.idleTimerDisabled=YES;
+    if([auth isKindOfClass:MicrosoftAuthenticator.class]){
+        self.authRefreshing=YES;[self updatePhase:@"Checking Microsoft account"];__weak typeof(self)weak=self;
+        [auth refreshTokenWithCallback:^(id status,BOOL success){dispatch_async(dispatch_get_main_queue(),^{
+            if(!weak.busy||weak.attempt!=attempt||!weak.authRefreshing)return;
+            BOOL terminalDemo=success&&[status isKindOfClass:NSString.class]&&[status isEqual:@"DEMO"];
+            if(success&&status&&!terminalDemo){if(!weak.cancelAfterAuthRefresh)[weak updatePhase:@"Checking Microsoft account"];return;}
+            weak.authRefreshing=NO;if(weak.cancelAfterAuthRefresh){[weak resetLaunchAttempt];return;}
+            if(!success){[weak fail:[status isKindOfClass:NSError.class]?[status localizedDescription]:[status isKindOfClass:NSString.class]?status:@"Microsoft account verification failed. Select the account and sign in again."];return;}
+            if([BaseAuthenticator current]!=auth||![weak launchSelectionIsCurrent]){[weak fail:@"The selected account or instance changed. Launch again."];return;}
+            [weak resolveVersionForAttempt:attempt profile:profile raw:raw directory:directory];
+        });}];
+        return;
+    }
+    [self resolveVersionForAttempt:attempt profile:profile raw:raw directory:directory];
+}
+- (void)resolveVersionForAttempt:(NSUInteger)attempt profile:(NSString*)profile raw:(NSString*)raw directory:(NSString*)directory{
+    [self updatePhase:NSLocalizedString(@"Resolving version",nil)];__weak typeof(self) weak=self;
     [PLVersionManifest fetchWithCompletion:^(NSDictionary *manifest,NSError *error){
         if(!weak.busy||weak.attempt!=attempt)return;
         if(![weak launchSelectionIsCurrent]){[weak fail:NSLocalizedString(@"The selected account or instance changed. Launch again.",nil)];return;}

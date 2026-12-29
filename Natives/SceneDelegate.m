@@ -1,17 +1,13 @@
 #import "SceneDelegate.h"
+#import "DriftNativeRootViewController.h"
+#import "LauncherLanguageViewController.h" // notification declaration only
 #import "ios_uikit_bridge.h"
 #import "utils.h"
-#import "LauncherRootViewController.h"
-#import "LauncherCardLayoutViewController.h"
-#import "AmeRootTabController.h"   // ★ [ROOTTAB] 根标签栏控制器
-#import "LauncherLanguageViewController.h"   // ★ [I18N] 语言切换广播/语言选单
 #import "LauncherPreferences.h"
-#import "BackgroundManager.h"
 #import "UpdateChecker.h"
 // ★ [MP-RESTORE] Terracotta 联机恢复
 #import "TerracottaManager.h"
 #import "TerracottaBridge.h"
-#import "VersionIsolationWizardViewController.h"   // ★ [VI-POLISH] 版本隔离首启向导（只写设置）
 
 extern UIWindow *mainWindow;
 
@@ -89,7 +85,6 @@ extern UIWindow *mainWindow;
     // 立即应用背景（移除原来的 0.1s 延迟）：
     // 延迟会在启动时露出窗口底色形成"黑条"或"黑闪"。BackgroundManager 在其 init
     // 中已 loadSavedBackground/loadUISettings，单例首次访问即完成初始化，无需延迟。
-    [[BackgroundManager sharedManager] applyBackgroundToWindow:self.window];
 
     [self showTranslationNoticeIfNeeded];
 
@@ -130,94 +125,16 @@ extern UIWindow *mainWindow;
                                                object:nil];
 }
 
-#pragma mark - ★ [I18N] 启动器根 UI 安装 / 语言切换重建
-
-// ★ [UI-LAYOUT] 布局按设备自动判定（用户切换入口已移除；旧 general.ui_layout=card 已由
-//   PLPreferences 在启动最早期【主动迁移】为 vs，见 [UI-LAYOUT-MIGRATE]）：
-//   iPhone ⇒ 标准（LauncherRootViewController）；iPad ⇒ 卡片（LauncherCardLayoutViewController）。
-//
-//   为什么不再读 general.ui_layout：该键曾是设置页「UI 布局」的取值（vs/card）。用户可把
-//   iPhone 也设成 card ⇒ iPhone 跑 iPad 的卡片布局 ⇒ 主页错乱（群主报的那个 bug）。旧值
-//   即使仍留在 plist 里也不再影响根 VC 选择 ⇒ 存量 iPhone 不会卡在错乱态。
-//
-//   设备判定必须用【物理机型】(UIDevice.model)，不能用 idiom / traitCollection：
-//   UIKit+hook.m 的 init_hookUIKitConstructor 会把 UIDevice/Screen 的 active idiom 强制
-//   改写成 Pad 或 Phone（见 debug.debug_ipad_ui），那时 realUIIdiom、trait.userInterfaceIdiom
-//   都不可靠。LauncherRootViewController / LauncherCardLayoutViewController 内部也各自用
-//   同一套 UIDevice.model 判定（LauncherRootIsPhysicalPhone / LauncherCardLayoutIsPhysicalPhone），
-//   口径一致。
-// 按设备创建主页容器（willConnect 与语言切换重建共用同一逻辑）。
-// ★ [UI-LAYOUT-MIGRATE] 布局统一走 ameResolveUILayout()（唯一解析函数，见 LauncherPreferences.m）。
-//   它只按物理机型判定，不读遗留的 general.ui_layout —— 该键的 card 值已在启动最早期
-//   被 PLPreferences 迁移（iPhone 上写回 vs），故无论库里存过什么，iPhone 一律标准布局。
-- (UIViewController *)ameMakeLauncherHomeViewController {
-    NSString *layout = ameResolveUILayout();
-    BOOL isPad = [layout isEqualToString:@"card"];
-    // ★ [UI-LAYOUT] 内部回退开关（不暴露给设置 UI，便于以后回退/装机对照）：
-    //   仅 iPad 生效，值 "vs" ⇒ 临时强制标准布局；iPhone 端一律标准 ⇒ 无论配什么都不会
-    //   再出现 card-on-iPhone 错乱。默认空串 = 按设备自动。
-    NSString *force = getPrefObject(@"debug.debug_ui_layout_force");
-    if (isPad && [force isEqualToString:@"vs"]) {
-        NSLog(@"[UI-LAYOUT] iPad debug.debug_ui_layout_force=vs ⇒ standard(Root)");
-        return [[LauncherRootViewController alloc] init];
+#pragma mark - Native launcher root
+- (void)ameInstallLauncherRootUIWithSettingsLanguagePage:(BOOL)reloadLanguage {
+    if(reloadLanguage){
+        UIViewController*root=self.window.rootViewController;
+        if([root isKindOfClass:DriftNativeRootViewController.class])[(DriftNativeRootViewController*)root reloadNativeLanguage];
+        return; // do not replace a running game or JAR surface
     }
-    if (isPad) {
-        NSLog(@"[UI-LAYOUT] device=iPad ⇒ card layout (auto)");
-        return [[LauncherCardLayoutViewController alloc] init];
-    }
-    NSLog(@"[UI-LAYOUT] device=iPhone ⇒ standard layout (auto); legacy general.ui_layout migrated -> vs");
-    return [[LauncherRootViewController alloc] init];
+    self.window.rootViewController=[[DriftNativeRootViewController alloc] init];
 }
-
-// 安装 / 重建启动器根 UI。pushLanguagePage=YES 时（语言切换后）自动回到「设置 > 语言」
-// 页面，并在新语言下给出确认提示。
-// ★ 为什么整体重建：全启动器 2093 处 localize() 文案，大量在 viewDidLoad / cellForRow
-//   里取好；只 reloadData 无法刷新 viewDidLoad 的静态文案。换成全新实例即可让它们
-//   重新取词 —— 等价于"重启一次界面"，但不动进程、不动运行中的游戏
-//   （SurfaceViewController 不在这棵树里，且切语言只可能发生在启动器设置页）。
-- (void)ameInstallLauncherRootUIWithSettingsLanguagePage:(BOOL)pushLanguagePage {
-    UIViewController *home = [self ameMakeLauncherHomeViewController];
-    AmeRootTabController *tabs;
-    if ([[UIDevice.currentDevice.model lowercaseString] containsString:@"iphone"] &&
-        [home isKindOfClass:[LauncherRootViewController class]] &&
-        [PLAirRefinedController isSupported]) {
-        PLAirRefinedController *shell = [[PLAirRefinedController alloc] initWithHome:home];
-        tabs = shell.tabs;
-        self.window.rootViewController = shell;
-    } else {
-        tabs = [AmeRootTabController tabControllerWithHomeViewController:home];
-        self.window.rootViewController = tabs;
-    }
-    [[BackgroundManager sharedManager] applyBackgroundToWindow:self.window];
-
-    if (!pushLanguagePage) return;
-
-    const NSUInteger settingsIndex = 4;   // 与 AmeRootTabController 的标签顺序保持一致
-    if (settingsIndex >= tabs.viewControllers.count) return;
-    tabs.selectedIndex = settingsIndex;
-    UIViewController *settingsVC = tabs.viewControllers[settingsIndex];
-    if (![settingsVC isKindOfClass:[UINavigationController class]]) return;
-    UINavigationController *nav = (UINavigationController *)settingsVC;
-
-    LauncherLanguageViewController *lang = [[LauncherLanguageViewController alloc] init];
-    [nav pushViewController:lang animated:NO];
-
-    // 语言已切换的确认提示（用新语言显示），明确告诉用户"已经真的换了"。
-    dispatch_async(dispatch_get_main_queue(), ^{
-        UIAlertController *alert = [UIAlertController
-            alertControllerWithTitle:localize(@"preference.lang.switched.title", @"语言已切换")
-                             message:localize(@"preference.lang.switched.message",
-                                 @"界面已按所选语言重新加载。")
-                      preferredStyle:UIAlertControllerStyleAlert];
-        [alert addAction:[UIAlertAction actionWithTitle:localize(@"OK", nil)
-                                                  style:UIAlertActionStyleDefault
-                                                handler:nil]];
-        [lang presentViewController:alert animated:YES completion:nil];
-    });
-}
-
 - (void)handleLauncherLanguageChanged:(NSNotification *)notification {
-    // ★ [I18N] 重建根 UI ⇒ 底栏 / 主页 / 卡片 / 胶囊 / 设置页等全部重新取词。
     [self ameInstallLauncherRootUIWithSettingsLanguagePage:YES];
 }
 
@@ -260,37 +177,10 @@ extern UIWindow *mainWindow;
     [presenter presentViewController:alert animated:YES completion:nil];
 }
 
-#pragma mark - ★ [VI-FLOW] B. 版本隔离向导（每次进启动器再弹，直到用户选「以后不再提示」）
-
-// ★ [VI-FLOW]（用户修正 1 + 补充）：需求是「弹到用户主动说『以后都不弹』为止」，因此：
-//   ① 入口只【读】哨兵（ameVIWizardShouldPresent）：未落 ⇒ YES（该弹，本次进入都会出现）；
-//      已落 ⇒ NO（用户已选「以后不再提示」）。
-//   ② 弹出【不写】哨兵 —— 哨兵只由向导页里的「以后不再提示」按钮写（写点唯一）。
-//      ⇒ 用户「跳过」/ 本次关闭 ≠ 以后不弹，下次进启动器仍会再出现。
-//   ③ 手动重开：实例设置页「版本隔离向导」入口直接走 amePresentVersionIsolationWizard，
-//      不经过本哨兵 ⇒ 哨兵落了也能随时再看。
-// 可跳过：向导页自带「跳过」按钮，什么都不写。
-// 不阻碍启动：以下在 dispatch_async(主队列) 里跑，启动路径不等它。
-// 呈现兜底：若已有模态（更新提示 / 翻译提示）就挂到最顶层模态上，避免 present 失败。
+#pragma mark - Native version isolation
 - (void)amePresentVersionIsolationWizardIfNeeded {
-    if (!ameVIWizardShouldPresent()) return;   // ★ [VI-FLOW] 用户已选「以后不再提示」⇒ 不自动弹
-    [self amePresentVersionIsolationWizard];
-}
-
-// 实际弹出向导（自动入口与手动入口共用；本身不读/写哨兵）。
-- (void)amePresentVersionIsolationWizard {
-    UIViewController *presenter = self.window.rootViewController;
-    while (presenter.presentedViewController) presenter = presenter.presentedViewController;
-    if (!presenter) {
-        NSLog(@"★ [VI-FLOW] 向导：无可用 presenter，本次跳过");
-        return;
-    }
-
-    VersionIsolationWizardViewController *vc = [[VersionIsolationWizardViewController alloc] init];
-    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
-    nav.modalPresentationStyle = UIModalPresentationFormSheet;
-    [presenter presentViewController:nav animated:YES completion:nil];
-    NSLog(@"★ [VI-FLOW] 向导已弹出（只写设置、不搬文件；可跳过；可选「以后不再提示」）");
+    UIViewController*root=self.window.rootViewController;
+    if([root isKindOfClass:DriftNativeRootViewController.class])[(DriftNativeRootViewController*)root presentStartupIsolationReminder];
 }
 
 - (void)applyUITheme:(NSNotification *)notification {
@@ -314,7 +204,7 @@ extern UIWindow *mainWindow;
 }
 
 - (void)sceneDidBecomeActive:(UIScene *)scene {
-    if ([self.window.rootViewController isKindOfClass:[PLAirRefinedController class]]) {
+    if ([self.window.rootViewController isKindOfClass:[DriftNativeRootViewController class]]) {
         [self.window.rootViewController.view setNeedsLayout];
     }
 }
@@ -326,7 +216,7 @@ extern UIWindow *mainWindow;
         interfaceOrientation:(UIInterfaceOrientation)previousInterfaceOrientation
         traitCollection:(UITraitCollection *)previousTraitCollection {
     UIViewController *root = self.window.rootViewController;
-    if ([root isKindOfClass:[PLAirRefinedController class]]) [root.view setNeedsLayout];
+    if ([root isKindOfClass:[DriftNativeRootViewController class]]) [root.view setNeedsLayout];
 }
 
 - (void)sceneWillResignActive:(UIScene *)scene {

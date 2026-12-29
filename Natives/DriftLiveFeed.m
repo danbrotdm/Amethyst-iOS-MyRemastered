@@ -17,7 +17,7 @@
 - (DriftFeedViewController*)pageForAnnouncements:(BOOL)announcements dark:(BOOL)dark{
     self.announcements=announcements;self.dark=dark;self.items=[NSMutableArray array];self.page=1;
     DriftFeedViewController*vc=[[DriftFeedViewController alloc]initWithTitle:announcements?@"Announcements":@"Minecraft news" dark:dark];self.controller=vc;__weak typeof(self)w=self;
-    vc.didReturn=^{if(w.didReturn)w.didReturn();};vc.didRefresh=^{[w load:YES];};vc.didLoadMore=^{[w load:NO];};vc.didChoose=^(NSDictionary*item){[w detail:item];};[self load:NO];return vc;
+    vc.didReturn=^{if(self.didReturn)self.didReturn();};vc.didRefresh=^{[w load:YES];};vc.didLoadMore=^{[w load:NO];};vc.didChoose=^(NSDictionary*item){[w detail:item];};[self load:NO];return vc;
 }
 - (void)load:(BOOL)refresh{
     if(self.loading)return;self.loading=YES;if(refresh){self.page=1;self.more=NO;}

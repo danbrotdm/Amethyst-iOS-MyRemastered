@@ -21,6 +21,7 @@ void DriftCheckNavigation(DriftNavigationView *nav, DriftLayout layout) {
             if([child isKindOfClass:UILabel.class]) label=(UILabel *)child;
         }
         Require(icon.image!=nil && label.text.length>0,@"Missing native icon or label");
+        Require(fabs(icon.bounds.size.width-19)<.5,@"Refined native navigation glyph should be 19pt");
         Require(CGRectGetMaxY(icon.frame)<=CGRectGetMinY(label.frame),@"Native icon is not above its label");
         Require(CGRectContainsRect(control.bounds,icon.frame) && CGRectContainsRect(control.bounds,label.frame),@"Icon/label clipped");
         CGFloat scaledWidth=[label.text sizeWithAttributes:@{NSFontAttributeName:[label.font fontWithSize:label.font.pointSize*label.minimumScaleFactor]}].width;

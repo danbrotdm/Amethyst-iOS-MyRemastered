@@ -19,11 +19,13 @@ static void DriftSettingsSurface(UIView *v,BOOL dark){v.backgroundColor=DriftCol
 - (instancetype)initWithDescriptor:(NSDictionary *)entry dark:(BOOL)dark{
     if((self=[super initWithFrame:CGRectZero])){
         DriftSettingsSurface(self,dark);UIColor *ink=DriftColor(DriftText,dark,NO),*muted=DriftColor(DriftMuted,dark,NO);
-        UIImageView *icon=[[UIImageView alloc]initWithImage:DriftIcon(entry[@"icon"]?:@"settings",YES)];icon.tintColor=ink;icon.contentMode=UIViewContentModeScaleAspectFit;icon.backgroundColor=DriftColor(DriftRaisedSurface,dark,NO);icon.layer.cornerRadius=12;[icon.widthAnchor constraintEqualToConstant:40].active=YES;[icon.heightAnchor constraintEqualToConstant:40].active=YES;
-        UILabel *title=DriftSettingsLabel(NSLocalizedString(entry[@"title"],nil),15,UIFontWeightSemibold,ink),*subtitle=DriftSettingsLabel(NSLocalizedString(entry[@"subtitle"],nil),12,UIFontWeightRegular,muted);
-        UILabel *arrow=DriftSettingsLabel(@"›",17,UIFontWeightRegular,muted);arrow.textAlignment=NSTextAlignmentRight;[arrow.widthAnchor constraintEqualToConstant:16].active=YES;
-        UIStackView *row=DriftSettingsStack(@[icon,DriftSettingsStack(@[title,subtitle],UILayoutConstraintAxisVertical,3),arrow],UILayoutConstraintAxisHorizontal,10);row.translatesAutoresizingMaskIntoConstraints=NO;row.userInteractionEnabled=NO;[self addSubview:row];
-        [NSLayoutConstraint activateConstraints:@[[row.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:12],[row.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-12],[row.topAnchor constraintEqualToAnchor:self.topAnchor constant:12],[row.bottomAnchor constraintEqualToAnchor:self.bottomAnchor constant:-12],[self.heightAnchor constraintGreaterThanOrEqualToConstant:66]]];
+        NSDictionary *tones=@{@"palette":@0x83c8f8,@"download":@0x85d8c0,@"monitor":@0xb4b8fe,@"controller":@0xf1ba8c,@"java":@0xe5cb93,@"bolt":@0xb4ddf8,@"ai":@0xc4aff5,@"folder":@0xa6d1c9,@"info":@0xb8c9dc};
+        NSString *name=entry[@"icon"]?:@"settings";unsigned rgb=[tones[name] unsignedIntValue];UIColor *tone=rgb&&dark?[UIColor colorWithRed:((rgb>>16)&255)/255.0 green:((rgb>>8)&255)/255.0 blue:(rgb&255)/255.0 alpha:1]:DriftColor(DriftAccent,dark,NO);
+        UIView *icon=DriftIconWell(name,dark,tone);
+        UILabel *title=DriftSettingsLabel(NSLocalizedString(entry[@"title"],nil),14,UIFontWeightSemibold,ink),*subtitle=DriftSettingsLabel(NSLocalizedString(entry[@"subtitle"],nil),11.5,UIFontWeightRegular,muted);
+        UIImageView *arrow=[[UIImageView alloc]initWithImage:DriftGlyph(@"chevron",13)];arrow.tintColor=muted;arrow.contentMode=UIViewContentModeScaleAspectFit;[arrow.widthAnchor constraintEqualToConstant:14].active=YES;[arrow.heightAnchor constraintEqualToConstant:14].active=YES;
+        UIStackView *row=DriftSettingsStack(@[icon,DriftSettingsStack(@[title,subtitle],UILayoutConstraintAxisVertical,3),arrow],UILayoutConstraintAxisHorizontal,11);row.translatesAutoresizingMaskIntoConstraints=NO;row.userInteractionEnabled=NO;[self addSubview:row];
+        [NSLayoutConstraint activateConstraints:@[[row.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:12],[row.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-12],[row.topAnchor constraintGreaterThanOrEqualToAnchor:self.topAnchor constant:10],[row.bottomAnchor constraintLessThanOrEqualToAnchor:self.bottomAnchor constant:-10],[row.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],[self.heightAnchor constraintGreaterThanOrEqualToConstant:66]]];
         self.isAccessibilityElement=YES;self.accessibilityTraits=UIAccessibilityTraitButton;self.accessibilityLabel=[NSString stringWithFormat:@"%@, %@",title.text,subtitle.text];self.accessibilityIdentifier=[@"drift.settings.route." stringByAppendingString:entry[@"route"]];
     }return self;
 }
@@ -50,7 +52,7 @@ static void DriftSettingsSurface(UIView *v,BOOL dark){v.backgroundColor=DriftCol
     self.back=DriftSettingsButton(NSLocalizedString(@"Back",nil),self.dark);self.back.accessibilityIdentifier=@"drift.settings.back";[self.back addTarget:self action:@selector(backAction) forControlEvents:UIControlEventTouchUpInside];[self.back setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
     self.search=[UISearchTextField new];self.search.accessibilityIdentifier=@"drift.settings.search";self.search.attributedPlaceholder=[[NSAttributedString alloc]initWithString:NSLocalizedString(@"Find a setting",nil) attributes:@{NSForegroundColorAttributeName:DriftColor(DriftMuted,self.dark,NO)}];self.search.textColor=DriftColor(DriftText,self.dark,NO);self.search.backgroundColor=DriftColor(DriftRaisedSurface,self.dark,NO);[self.search.heightAnchor constraintGreaterThanOrEqualToConstant:44].active=YES;self.wideSearchWidth=[self.search.widthAnchor constraintEqualToConstant:280];self.wideSearchWidth.priority=UILayoutPriorityDefaultHigh;[self.search addTarget:self action:@selector(renderBody) forControlEvents:UIControlEventEditingChanged];
     self.toolbar=DriftSettingsStack(@[],UILayoutConstraintAxisVertical,10);
-    self.scroll=[UIScrollView new];self.scroll.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;self.scroll.keyboardDismissMode=UIScrollViewKeyboardDismissModeOnDrag;
+    self.scroll=[DriftHintScrollView new];self.scroll.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;self.scroll.keyboardDismissMode=UIScrollViewKeyboardDismissModeOnDrag;
     self.body=DriftSettingsStack(@[],UILayoutConstraintAxisVertical,8);self.body.translatesAutoresizingMaskIntoConstraints=NO;[self.scroll addSubview:self.body];
     UIStackView *root=DriftSettingsStack(@[self.toolbar,self.scroll],UILayoutConstraintAxisVertical,12);root.translatesAutoresizingMaskIntoConstraints=NO;[self.view addSubview:root];
     [NSLayoutConstraint activateConstraints:@[[root.topAnchor constraintEqualToAnchor:self.view.topAnchor],[root.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],[root.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],[root.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],[self.body.topAnchor constraintEqualToAnchor:self.scroll.contentLayoutGuide.topAnchor],[self.body.bottomAnchor constraintEqualToAnchor:self.scroll.contentLayoutGuide.bottomAnchor constant:-12],[self.body.leadingAnchor constraintEqualToAnchor:self.scroll.contentLayoutGuide.leadingAnchor],[self.body.trailingAnchor constraintEqualToAnchor:self.scroll.contentLayoutGuide.trailingAnchor],[self.body.widthAnchor constraintEqualToAnchor:self.scroll.frameLayoutGuide.widthAnchor]]];
@@ -83,10 +85,11 @@ static void DriftSettingsSurface(UIView *v,BOOL dark){v.backgroundColor=DriftCol
 - (void)renderBody{
     [self clear:self.body];NSString *query=[self.search.text?:@"" stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
     if(!self.route&&!query.length){
-        NSArray *directory=DriftSettingsDirectory();for(NSUInteger i=0;i<directory.count;){
-            UIView *a=[self directoryRow:directory[i++]];if(self.wide&&directory.count>1){
+        NSArray *directory=DriftSettingsDirectory();UIView *first=nil;for(NSUInteger i=0;i<directory.count;){
+            UIView *a=[self directoryRow:directory[i++]];if(!first)first=a;if(self.wide&&directory.count>1){
                 UIView *b=i<directory.count?[self directoryRow:directory[i++]]:[UIView new];UIStackView *pair=DriftSettingsStack(@[a,b],UILayoutConstraintAxisHorizontal,8);pair.distribution=UIStackViewDistributionFillEqually;pair.alignment=UIStackViewAlignmentFill;[self.body addArrangedSubview:pair];
             }else [self.body addArrangedSubview:a];
+            if(a!=first)[a.heightAnchor constraintEqualToAnchor:first.heightAnchor].active=YES;
         }return;
     }
     for(NSDictionary *child in DriftSettingsChildRoutes(self.route?:@""))[self.body addArrangedSubview:[self directoryRow:child]];

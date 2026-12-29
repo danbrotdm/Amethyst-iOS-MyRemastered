@@ -73,7 +73,7 @@ static void DriftInstanceSurface(UIView *view,BOOL dark,CGFloat radius){
     [self.search.heightAnchor constraintGreaterThanOrEqualToConstant:44].active=YES;[self.search addTarget:self action:@selector(filterChanged) forControlEvents:UIControlEventEditingChanged];
     self.root=DriftInstanceVertical(@[],12);self.root.translatesAutoresizingMaskIntoConstraints=NO;[self.view addSubview:self.root];
     self.toolbar=DriftInstanceVertical(@[],10);[self.root addArrangedSubview:self.toolbar];
-    self.scroll=[UIScrollView new];self.scroll.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;
+    self.scroll=[DriftHintScrollView new];self.scroll.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;
     self.scroll.keyboardDismissMode=UIScrollViewKeyboardDismissModeOnDrag;[self.root addArrangedSubview:self.scroll];
     self.body=DriftInstanceVertical(@[],8);self.body.translatesAutoresizingMaskIntoConstraints=NO;[self.scroll addSubview:self.body];
     [NSLayoutConstraint activateConstraints:@[[self.root.topAnchor constraintEqualToAnchor:self.view.topAnchor],[self.root.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],[self.root.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],[self.root.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],[self.body.topAnchor constraintEqualToAnchor:self.scroll.contentLayoutGuide.topAnchor],[self.body.bottomAnchor constraintEqualToAnchor:self.scroll.contentLayoutGuide.bottomAnchor constant:-12],[self.body.leadingAnchor constraintEqualToAnchor:self.scroll.contentLayoutGuide.leadingAnchor],[self.body.trailingAnchor constraintEqualToAnchor:self.scroll.contentLayoutGuide.trailingAnchor],[self.body.widthAnchor constraintEqualToAnchor:self.scroll.frameLayoutGuide.widthAnchor]]];
@@ -153,8 +153,10 @@ static void DriftInstanceSurface(UIView *view,BOOL dark,CGFloat radius){
     [self.body addArrangedSubview:hero];
     UIButton *play=DriftInstanceActionButton(NSLocalizedString(@"Play",nil),@"drift.instance.play",YES,self.dark);play.enabled=p.version.length>0;
     [play addTarget:self action:@selector(playViewed) forControlEvents:UIControlEventTouchUpInside];
-    if(selected)[self.body addArrangedSubview:play];
-    else{UIButton *use=DriftInstanceActionButton(NSLocalizedString(@"Set as current",nil),@"drift.instance.use",NO,self.dark);[use addTarget:self action:@selector(useViewed) forControlEvents:UIControlEventTouchUpInside];UIStackView *actions=DriftInstanceHorizontal(@[play,use],10);actions.distribution=UIStackViewDistributionFillEqually;[self.body addArrangedSubview:actions];}
+    NSLayoutConstraint *playWidth=[play.widthAnchor constraintGreaterThanOrEqualToConstant:142];playWidth.priority=UILayoutPriorityDefaultHigh;playWidth.active=YES;
+    [play setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    if(selected){UIStackView *actions=DriftInstanceHorizontal(@[play,[UIView new]],10);[self.body addArrangedSubview:actions];}
+    else{UIButton *use=DriftInstanceActionButton(NSLocalizedString(@"Set as current",nil),@"drift.instance.use",NO,self.dark);[use addTarget:self action:@selector(useViewed) forControlEvents:UIControlEventTouchUpInside];UIStackView *actions=DriftInstanceHorizontal(@[play,use],10);[use setContentHuggingPriority:UILayoutPriorityDefaultHigh forAxis:UILayoutConstraintAxisHorizontal];[actions addArrangedSubview:[UIView new]];[self.body addArrangedSubview:actions];}
     NSArray *groups=@[
        @[@"Configuration",@[@"Version & storage",@"Name, game version and isolation",@"cube",@"profile-version"],@[@"Memory & performance",@"RAM and graphics renderer",@"monitor",@"profile-performance"],@[@"Java & launch options",@"Runtime and JVM arguments",@"terminal",@"profile-java"],@[@"Controls",@"Touch and controller profiles",@"controller",@"profile-controls"]],
        @[@"Storage & sharing",@[@"Open instance directory",@"Files and folders",@"folder",@"files"],@[@"Export modpack",@"Create a portable archive",@"export",@"modpack-export"]],

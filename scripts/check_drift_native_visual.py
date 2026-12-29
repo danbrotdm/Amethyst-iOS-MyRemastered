@@ -20,10 +20,10 @@ full_cases=[(screen,o) for screen in ['home','downloads','instances','instance-d
 suites=[(dtype,'',full_cases)]
 if final:
     # Recheck changed surfaces and add a genuine compact-device run.
-    focus=['home','settings','settings-panel','accounts','launch-progress','create-review','controls-editor']
+    focus=['home','settings','settings-panel','accounts','ai','ai-chat','downloads','catalog','instances','instance-detail','launch-progress','create-review','controls-editor']
     small=next((x['identifier'] for name in ('iPhone SE (3rd generation)','iPhone 13 mini') for x in info['devicetypes'] if x['name']==name),None)
     if not small: raise SystemExit('No compact iPhone simulator available for final visual gate')
-    suites=[(dtype,'',[(screen,o) for screen in focus for o in ['portrait','landscape-left']]),(small,'compact-',[(screen,o) for screen in ['home','downloads','catalog','instances','settings','controls-editor'] for o in ['portrait','landscape-left']])]
+    suites=[(dtype,'',[(screen,o) for screen in focus for o in ['portrait','landscape-left']]+[(screen,'landscape-right') for screen in ['home','settings','ai','downloads','catalog','instances']]),(small,'compact-',[(screen,o) for screen in ['home','downloads','catalog','instances','settings','accounts','ai','controls-editor'] for o in ['portrait','landscape-left']])]
     (dest/'devices.json').write_text(json.dumps({'runtime':runtime,'suites':[{'device':d,'prefix':p,'cases':c} for d,p,c in suites]},indent=2))
 with tempfile.TemporaryDirectory(prefix='drift-visual-') as tmp:
     app=Path(tmp)/'DriftVisual.app';app.mkdir()

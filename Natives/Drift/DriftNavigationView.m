@@ -4,6 +4,8 @@
 @interface DriftNavigationItemView : UIControl
 @property(nonatomic,strong) UIImageView *glyph;
 @property(nonatomic,strong) UILabel *caption;
+@property(nonatomic,strong) UIView *selectedMark;
+@property(nonatomic) BOOL landscape;
 @end
 @implementation DriftNavigationItemView
 - (instancetype)init {
@@ -21,16 +23,18 @@
         _caption.numberOfLines=1;
         _caption.userInteractionEnabled=NO;
         [self addSubview:_glyph]; [self addSubview:_caption];
+        _selectedMark=[UIView new];_selectedMark.layer.cornerRadius=1;_selectedMark.userInteractionEnabled=NO;[_selectedMark setHidden:YES];[self addSubview:_selectedMark];
     }
     return self;
 }
 - (void)layoutSubviews {
     [super layoutSubviews];
     CGFloat w=CGRectGetWidth(self.bounds), h=CGRectGetHeight(self.bounds);
-    const CGFloat icon=23, gap=2, labelHeight=14;
+    const CGFloat icon=19, gap=3, labelHeight=13;
     CGFloat y=MAX(0,(h-icon-gap-labelHeight)/2);
     self.glyph.frame=CGRectMake((w-icon)/2,y,icon,icon);
     self.caption.frame=CGRectMake(1,y+icon+gap,MAX(0,w-2),labelHeight);
+    self.selectedMark.frame=self.landscape?CGRectMake(3,MAX(0,(h-30)/2),2,18):CGRectMake((w-18)/2,h-3,18,2);
 }
 @end
 
@@ -40,13 +44,14 @@
 @property(nonatomic,strong) NSArray<NSString *> *iconNames;
 @property(nonatomic) DriftLayout driftLayout;
 @property(nonatomic) BOOL driftDark,driftLiquid;
+@property(nonatomic) CGFloat contrastStrength;
 @end
 
 @implementation DriftNavigationView
 - (instancetype)initWithTitles:(NSArray<NSString *> *)titles liquid:(BOOL)liquid dark:(BOOL)dark {
     NSParameterAssert(titles.count==5);
     if ((self=[super initWithEffect:DriftMaterial(liquid,dark,NO)])) {
-        _driftDark=dark; _driftLiquid=liquid;
+        _driftDark=dark; _driftLiquid=liquid; _contrastStrength=-1;
         self.alpha=1;
         self.layer.cornerCurve=kCACornerCurveContinuous;
         self.clipsToBounds=YES;
@@ -80,7 +85,7 @@
     for(DriftNavigationItemView *item in self.items) {
         BOOL on=item.tag==selectedIndex;
         NSString *name=self.iconNames[item.tag];
-        item.glyph.image=DriftIcon(on?[name stringByAppendingString:@"-active"]:name,YES);
+        item.glyph.image=DriftIcon(name,YES);item.selectedMark.hidden=!on;item.selectedMark.backgroundColor=selected;
         item.glyph.tintColor=on?selected:normal;
         item.caption.textColor=on?DriftColor(DriftText,self.driftDark,NO):normal;
         item.backgroundColor=on?[selected colorWithAlphaComponent:0.16]:UIColor.clearColor;
@@ -91,10 +96,11 @@
 - (void)setLiquid:(BOOL)liquid dark:(BOOL)dark {
     if(self.driftLiquid!=liquid || self.driftDark!=dark){
         self.driftLiquid=liquid;self.driftDark=dark;
-        self.effect=DriftMaterial(liquid,dark,NO);
+        DriftSetGlassContrast(self,liquid,dark,NO,self.contrastStrength);
         [self setSelectedIndex:self.selectedIndex];
     }
 }
+- (void)setBackdropContrast:(CGFloat)strength{if(fabs(self.contrastStrength-strength)<.025)return;self.contrastStrength=strength;DriftSetGlassContrast(self,self.driftLiquid,self.driftDark,NO,strength);}
 - (void)setDriftLayout:(DriftLayout)layout {
     _driftLayout=layout;
     DriftRect r=layout.navigation;
@@ -106,15 +112,15 @@
     [super layoutSubviews];
     DriftLayout l=self.driftLayout;
     self.brand.hidden=!l.landscape||l.shortDevice;
-    self.brand.frame=CGRectMake((l.navigation.w-25)/2,9,25,25);
+    self.brand.frame=CGRectMake((l.navigation.w-19)/2,11,19,19);
     for(DriftNavigationItemView *item in self.items){
         DriftRect r=DriftNavigationItem(l,(int)item.tag);
-        item.frame=CGRectMake(r.x,r.y,r.w,r.h);
+        item.landscape=l.landscape;item.frame=CGRectMake(r.x,r.y,r.w,r.h);
         item.layer.cornerRadius=l.landscape?18:26;
-        item.caption.font=[UIFont systemFontOfSize:l.landscape?(l.shortDevice?9:9.6):(l.narrow?9.5:10.5) weight:UIFontWeightSemibold];
+        item.caption.font=[UIFont systemFontOfSize:l.narrow?9:9.2 weight:UIFontWeightSemibold];
     }
 }
 - (void)tapped:(DriftNavigationItemView *)sender {
-    if(self.didSelect) self.didSelect(sender.tag);
+    DriftSelectionFeedback();if(self.didSelect) self.didSelect(sender.tag);
 }
 @end

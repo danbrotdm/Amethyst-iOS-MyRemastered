@@ -1,5 +1,7 @@
 #import "DriftShellViewController.h"
 #import "DriftAppearance.h"
+#import "DriftVisualPolicy.h"
+#include <stdlib.h>
 #import "DriftNavigationView.h"
 #import "DriftHomeView.h"
 #import "DriftDownloadCenterViewController.h"
@@ -25,12 +27,36 @@
 @property(nonatomic,copy) NSURL *wallpaperURL;
 @property(nonatomic) BOOL customWallpaper;
 @property(nonatomic) CGFloat wallpaperOpacity;
+@property(nonatomic,strong) UIImage *sampledWallpaper;
+@property(nonatomic) CGFloat sampledAspect, sampledTop, sampledFocus, sampledBottom;
 @property(nonatomic,strong) UIViewController *activeController;
 @property(nonatomic,readwrite) NSInteger selectedIndex;
 @property(nonatomic,readwrite) DriftLayout currentLayout;
 @property(nonatomic,copy) NSArray<NSString *> *titles;
 @property(nonatomic) BOOL liquid,dark;
 @end
+
+static int DriftCompareDouble(const void *a,const void *b){double x=*(const double *)a,y=*(const double *)b;return (x>y)-(x<y);}
+static void DriftWallpaperAlphas(UIImage *image,CGFloat aspect,CGFloat *top,CGFloat *focus,CGFloat *bottom){
+    if(!image||!image.size.width||!image.size.height||aspect<=0){*top=.62;*focus=.62;*bottom=.79;return;}
+    const size_t side=48;size_t count=side*side;unsigned char pixels[48*48*4]={0};
+    UIGraphicsImageRendererFormat *format=[UIGraphicsImageRendererFormat defaultFormat];format.scale=1;format.opaque=YES;
+    CGSize canvas=CGSizeMake(side,side);UIGraphicsImageRenderer *renderer=[[UIGraphicsImageRenderer alloc]initWithSize:canvas format:format];
+    UIImage *sample=[renderer imageWithActions:^(UIGraphicsImageRendererContext *context){
+        [DriftColor(DriftBackground,YES,YES) setFill];UIRectFill(CGRectMake(0,0,side,side));
+        CGFloat imageAspect=image.size.width/image.size.height;CGFloat rw=side,rh=side;
+        if(imageAspect>aspect)rw=side*imageAspect/aspect;else rh=side*aspect/imageAspect;
+        [image drawInRect:CGRectMake((side-rw)/2,(side-rh)/2,rw,rh)];
+    }];
+    CGColorSpaceRef color=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);CGContextRef ctx=CGBitmapContextCreate(pixels,side,side,8,side*4,color,kCGImageAlphaPremultipliedLast|kCGBitmapByteOrder32Big);CGColorSpaceRelease(color);
+    if(!ctx||!sample.CGImage){if(ctx)CGContextRelease(ctx);*top=.62;*focus=.62;*bottom=.79;return;}
+    CGContextDrawImage(ctx,CGRectMake(0,0,side,side),sample.CGImage);CGContextRelease(ctx);
+    // Use the 95th percentile of all cropped samples, conservatively covering
+    // titles and controls anywhere in either orientation without dimming every image by default.
+    double required[48*48];for(size_t i=0;i<count;i++)required[i]=DriftScrimAlpha(pixels[i*4],pixels[i*4+1],pixels[i*4+2],.23);
+    qsort(required,count,sizeof(double),DriftCompareDouble);double alpha=required[(size_t)((count-1)*.95)];
+    *top=alpha;*focus=MAX(.38,alpha);*bottom=MAX(.79,alpha);
+}
 
 @implementation DriftShellViewController
 - (instancetype)initWithTitles:(NSArray<NSString *> *)titles liquid:(BOOL)liquid dark:(BOOL)dark{
@@ -79,6 +105,7 @@
         [old willMoveToParentViewController:nil];[old.view removeFromSuperview];[old removeFromParentViewController];
         [self addChildViewController:next];[self.view insertSubview:next.view belowSubview:self.navigation];
         [next didMoveToParentViewController:self];self.activeController=next;
+        if(old&&self.view.window&&!UIAccessibilityIsReduceMotionEnabled()){next.view.alpha=.92;[UIView animateWithDuration:.18 animations:^{next.view.alpha=1;}];}
     }
     self.selectedIndex=index;self.navigation.selectedIndex=index;
     BOOL home=index==0&&[next.view isKindOfClass:DriftHomeView.class];
@@ -127,21 +154,38 @@
     self.currentLayout=layout;
     self.view.backgroundColor=DriftColor(DriftBackground,self.dark,home);
     self.backdrop.hidden=!home&&!self.customWallpaper;self.backdrop.frame=b;self.wallpaperBlur.frame=b;self.wallpaperLayer.frame=b;self.gradient.frame=b;
-    self.gradient.startPoint=CGPointZero;self.gradient.endPoint=layout.landscape?CGPointMake(1,0):CGPointMake(0,1);
+    self.gradient.startPoint=CGPointZero;self.gradient.endPoint=CGPointMake(0,1);
     UIColor *base=DriftColor(DriftBackground,YES,YES);
-    if(self.customWallpaper&&!home){UIColor*overlay=DriftColor(DriftBackground,self.dark,NO);self.gradient.colors=@[(id)[overlay colorWithAlphaComponent:self.wallpaperOpacity].CGColor,(id)[overlay colorWithAlphaComponent:MIN(.96,self.wallpaperOpacity+.1)].CGColor];self.gradient.locations=@[@0,@1];}
-    else if(home){
-        if(layout.landscape){
-            self.gradient.colors=@[(id)[base colorWithAlphaComponent:.91].CGColor,(id)[base colorWithAlphaComponent:.68].CGColor,(id)[base colorWithAlphaComponent:.30].CGColor];
-            self.gradient.locations=@[@0,@.38,@1];
+    if(self.customWallpaper&&!home){
+        UIColor*overlay=DriftColor(DriftBackground,self.dark,NO);
+        CGFloat opacity=MAX(self.wallpaperOpacity,self.dark?.62:.80);
+        self.gradient.colors=@[(id)[overlay colorWithAlphaComponent:opacity].CGColor,(id)[overlay colorWithAlphaComponent:MIN(.96,opacity+.1)].CGColor];self.gradient.locations=@[@0,@1];
+    }else if(home){
+        if(self.customWallpaper){
+            CGFloat aspect=b.size.height>0?b.size.width/b.size.height:1;
+            UIImage *image=self.wallpaperURL?nil:self.backdrop.image;
+            if(self.sampledWallpaper!=image||fabs(self.sampledAspect-aspect)>.01||self.sampledFocus<=0){
+                self.sampledWallpaper=image;self.sampledAspect=aspect;CGFloat top=0,focus=0,bottom=0;DriftWallpaperAlphas(image,aspect,&top,&focus,&bottom);self.sampledTop=top;self.sampledFocus=focus;self.sampledBottom=bottom;
+            }
+            CGFloat top=self.sampledTop,focus=self.sampledFocus,bottom=MAX(self.sampledBottom,self.wallpaperOpacity);
+            CGFloat scenic=MIN(focus,MAX(.12,top*.48));
+            if(layout.landscape){self.gradient.colors=@[(id)[base colorWithAlphaComponent:top].CGColor,(id)[base colorWithAlphaComponent:focus].CGColor,(id)[base colorWithAlphaComponent:focus].CGColor,(id)[base colorWithAlphaComponent:bottom].CGColor];self.gradient.locations=@[@0,@.18,@.46,@1];}
+            else{CGFloat titleStop=layout.shortDevice?.22:.34;self.gradient.colors=@[(id)[base colorWithAlphaComponent:top].CGColor,(id)[base colorWithAlphaComponent:top].CGColor,(id)[base colorWithAlphaComponent:(layout.shortDevice?focus:scenic)].CGColor,(id)[base colorWithAlphaComponent:focus].CGColor,(id)[base colorWithAlphaComponent:bottom].CGColor];self.gradient.locations=@[@0,@.14,@(MAX(.16,titleStop-.07)),@(titleStop),@1];}
+        }else if(layout.landscape){
+            self.gradient.colors=@[(id)[base colorWithAlphaComponent:.14].CGColor,(id)[base colorWithAlphaComponent:.22].CGColor,(id)[base colorWithAlphaComponent:.39].CGColor,(id)[base colorWithAlphaComponent:.63].CGColor,(id)[base colorWithAlphaComponent:.88].CGColor];
+            self.gradient.locations=@[@0,@.14,@.29,@.56,@1];
         }else{
-            self.gradient.colors=@[(id)[base colorWithAlphaComponent:.27].CGColor,(id)[base colorWithAlphaComponent:.02].CGColor,(id)[base colorWithAlphaComponent:.46].CGColor,(id)[base colorWithAlphaComponent:.91].CGColor,(id)base.CGColor];
-            self.gradient.locations=@[@0,@.14,@.29,@.53,@.75];
+            self.gradient.colors=@[(id)[base colorWithAlphaComponent:.22].CGColor,(id)[base colorWithAlphaComponent:.03].CGColor,(id)[base colorWithAlphaComponent:.40].CGColor,(id)[base colorWithAlphaComponent:.88].CGColor,(id)base.CGColor];
+            self.gradient.locations=@[@0,@.14,@.29,@.57,@.78];
         }
     }else{self.gradient.colors=@[(id)DriftColor(DriftRaisedSurface,self.dark,NO).CGColor,(id)DriftColor(DriftBackground,self.dark,NO).CGColor];self.gradient.locations=@[@0,@.6];}
-    [self.navigation setDriftLayout:layout];
+    CGFloat glassTint=home&&self.customWallpaper?MIN(.82,MAX(.48,.48+(self.sampledTop-.23)*.86)):-1;
+    [self.navigation setBackdropContrast:glassTint];[self.navigation setDriftLayout:layout];
+    // Existing UIKit glass and wallpaper settings remain authoritative; the scrim
+    // beneath the controls is what adapts to the sampled image.
+
     UIView *v=self.activeController.view;
-    if([v isKindOfClass:DriftHomeView.class])[(DriftHomeView *)v setDriftLayout:layout];
+    if([v isKindOfClass:DriftHomeView.class]){[(DriftHomeView *)v setBackdropContrast:glassTint];[(DriftHomeView *)v setDriftLayout:layout];}
     else {
         DriftRect r=layout.content;v.frame=CGRectMake(r.x,r.y,r.w,r.h);
         if([self.activeController isKindOfClass:DriftDownloadCenterViewController.class]){

@@ -22,6 +22,8 @@ void DriftCheckProfileLibrary(void){
     Require([[library profileWithIdentifier:@"stable-b"].subtitle containsString:@"Fabric"],@"Actual loader id should be rendered");
     Require([[library profileWithIdentifier:@"stable-b"].displayVersion isEqual:@"1.21.1"]&&[[library profileWithIdentifier:@"stable-b"].version isEqual:@"fabric-loader-0.16.0-1.21.1"],@"Display Minecraft version separately without losing exact launch identity");
     Require([library profileWithIdentifier:@"does-not-exist"]==nil,@"Unknown profile identifier must not resolve");
+    DriftProfileLibrary *art=[[DriftProfileLibrary alloc]initWithProfiles:@{@"art":@{@"name":@"Art test",@"lastVersionId":@"26.4",@"driftArtwork":@"blue"},@"bad":@{@"name":@"Safe fallback",@"lastVersionId":@"26.4",@"driftArtwork":@"../../other"}} selectedIdentifier:@"art"];
+    Require(art.selected.icon!=nil&&[art.selected.version isEqual:@"26.4"]&&![[art profileWithIdentifier:@"bad"].tileColor isEqual:art.selected.tileColor],@"Artwork choice must be bounded and must not alter launch identity");
     DriftProfileLibrary *empty=[[DriftProfileLibrary alloc]initWithProfiles:@{} selectedIdentifier:@"stale"];
     Require(!empty.selected&&empty.profiles.count==0&&empty.recents.count==0,@"No sample instance may be inserted into empty model");
     DriftHomeState *home=[DriftHomeState new];home.launchEnabled=YES;home.jitTitle=@"Fixture JIT";

@@ -9,4 +9,5 @@
 - (instancetype)initWithTitles:(NSArray<NSString *> *)titles liquid:(BOOL)liquid dark:(BOOL)dark;
 - (void)setDriftLayout:(DriftLayout)layout;
 - (void)setLiquid:(BOOL)liquid dark:(BOOL)dark;
+- (void)setBackdropContrast:(CGFloat)strength;
 @end

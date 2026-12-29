@@ -268,6 +268,20 @@ static NSString *DriftRootDirectory(void){const char *p=getenv("POJAV_GAME_DIR")
     BOOL (^current)(void)=^BOOL{return [PLProfiles.current.profilePath isEqual:store]&&[DriftRootDirectory() isEqual:root]&&[PLProfiles.current.profiles[identifier] isEqual:profile];};
     UIAlertController*a=[UIAlertController alertControllerWithTitle:profile[@"name"]?:identifier message:@"Instance actions" preferredStyle:UIAlertControllerStyleAlert];
     [a addAction:[UIAlertAction actionWithTitle:@"Rename instance" style:UIAlertActionStyleDefault handler:^(UIAlertAction*x){if(current())[weak openInstanceRoute:@"profile-version" identifier:identifier];}]];
+    [a addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"Instance artwork",nil) style:UIAlertActionStyleDefault handler:^(UIAlertAction*x){
+        if(!current()||weak.busy)return;
+        UIAlertController *picker=[UIAlertController alertControllerWithTitle:NSLocalizedString(@"Instance artwork",nil) message:NSLocalizedString(@"Choose an icon. Your game directory, version and files stay unchanged.",nil) preferredStyle:UIAlertControllerStyleAlert];
+        NSArray *choices=@[@[@"default",@"Use default artwork"],@[@"grass",@"Grass block"],@[@"fabric",@"Fabric"],@[@"forge",@"Forge"],@[@"blue",@"Crystal"],@[@"amber",@"Sun"],@[@"purple",@"Adventure"]];
+        for(NSArray *choice in choices){
+            [picker addAction:[UIAlertAction actionWithTitle:NSLocalizedString(choice[1],nil) style:UIAlertActionStyleDefault handler:^(UIAlertAction *y){
+                if(!current()||weak.busy)return;NSMutableDictionary *updated=[profile mutableCopy];
+                if([choice[0] isEqual:@"default"])[updated removeObjectForKey:@"driftArtwork"];else updated[@"driftArtwork"]=choice[0];
+                NSError *error=nil;if(![PLProfiles.current replaceProfileNamed:identifier expected:profile replacement:updated newName:identifier error:&error]){[weak alert:error.localizedDescription?:@"Could not save artwork."];return;}
+                [weak refresh];[weak.instances showProfileIdentifier:identifier];
+            }]];
+        }
+        [picker addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"Cancel",nil) style:UIAlertActionStyleCancel handler:nil]];[weak presentViewController:picker animated:YES completion:nil];
+    }]];
     [a addAction:[UIAlertAction actionWithTitle:@"Duplicate instance…" style:UIAlertActionStyleDefault handler:^(UIAlertAction*x){if(current())[weak duplicateProfile:identifier expected:profile store:store root:root];}]];
     [a addAction:[UIAlertAction actionWithTitle:@"Delete instance…" style:UIAlertActionStyleDestructive handler:^(UIAlertAction*x){if(!current())return;UIAlertController*confirm=[UIAlertController alertControllerWithTitle:@"Remove instance?" message:@"Remove this profile from Air. Its existing files and world saves will remain on disk." preferredStyle:UIAlertControllerStyleAlert];[confirm addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];[confirm addAction:[UIAlertAction actionWithTitle:@"Remove profile" style:UIAlertActionStyleDestructive handler:^(UIAlertAction*y){if(!current()||weak.busy)return;NSError*e=nil;if(![PLProfiles.current removeProfileNamed:identifier expected:profile error:&e]){[weak alert:e.localizedDescription];return;}[weak refresh];[weak.routes resetTab:3];[weak.instances showProfileIdentifier:PLProfiles.current.selectedProfileName];}]];[weak presentViewController:confirm animated:YES completion:nil];}]];
     [a addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];[self presentViewController:a animated:YES completion:nil];

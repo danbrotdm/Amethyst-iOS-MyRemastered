@@ -30,7 +30,7 @@ int main(void){
     DriftLayout l=DriftMakeLayout(874,402,(DriftInsets){0,62,21,62},DriftCutoutLeft,1);
     checkNav(l,874,402);
     assert(l.landscape && l.twoColumns && eq(l.safe.left,62) && eq(l.safe.right,12));
-    assert(eq(l.navigation.x,74) && eq(l.navigation.w,64) && eq(l.content.x,150));
+    assert(eq(l.navigation.x,62) && eq(l.navigation.w,64) && eq(l.content.x,138));
     assert(eq(l.content.x+l.content.w,850));
     DriftLayout r=DriftMakeLayout(874,402,(DriftInsets){0,62,21,62},DriftCutoutRight,1);
     checkNav(r,874,402);

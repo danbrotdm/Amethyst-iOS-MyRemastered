@@ -35,7 +35,8 @@ static inline DriftLayout DriftMakeLayout(double width,double height,DriftInsets
     if(l.landscape){
         double pad=home?12:8,gap=home?12:14;
         double y=safe.top+top,bottom=height-safe.bottom-(safe.bottom==0?10:0);
-        l.navigation=(DriftRect){safe.left+pad,y,64,fmax(0,bottom-y)};
+        double leftPad=camera==DriftCutoutLeft&&safe.left>=30?0:pad;
+        l.navigation=(DriftRect){safe.left+leftPad,y,64,fmax(0,bottom-y)};
         double x=l.navigation.x+l.navigation.w+gap;
         l.content=(DriftRect){x,y,fmax(0,width-safe.right-pad-x),l.navigation.h};
     }else{

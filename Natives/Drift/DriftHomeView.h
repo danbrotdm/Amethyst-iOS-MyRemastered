@@ -33,4 +33,5 @@ typedef NS_ENUM(NSInteger,DriftHomeAction) {
 - (instancetype)initWithLiquid:(BOOL)liquid;
 - (void)applyState:(DriftHomeState *)state;
 - (void)setDriftLayout:(DriftLayout)layout;
+- (void)setBackdropContrast:(CGFloat)strength;
 @end

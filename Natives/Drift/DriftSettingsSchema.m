@@ -5,8 +5,8 @@ NSArray<NSDictionary *> *DriftSettingsDirectory(void){return @[
     @{@"route":@"settings-mirrors", @"title":@"Downloads & sources", @"subtitle":@"Providers, mirrors, speed and integrity", @"icon":@"download"},
     @{@"route":@"settings-video", @"title":@"Graphics & audio", @"subtitle":@"Renderer, resolution, sound and performance HUD", @"icon":@"monitor"},
     @{@"route":@"settings-controls", @"title":@"Controls & input", @"subtitle":@"Touch, gamepad, mouse, keyboard and gyroscope", @"icon":@"controller"},
-    @{@"route":@"settings-java", @"title":@"Java & memory", @"subtitle":@"Runtimes, RAM, JVM arguments and environment", @"icon":@"terminal"},
-    @{@"route":@"settings-debug", @"title":@"JIT & diagnostics", @"subtitle":@"JIT workflow, logs and advanced behavior", @"icon":@"lightning"},
+    @{@"route":@"settings-java", @"title":@"Java & memory", @"subtitle":@"Runtimes, RAM, JVM arguments and environment", @"icon":@"java"},
+    @{@"route":@"settings-debug", @"title":@"JIT & diagnostics", @"subtitle":@"JIT workflow, logs and advanced behavior", @"icon":@"bolt"},
     @{@"route":@"ai-settings", @"title":@"AI settings", @"subtitle":@"Provider, safety, Markdown and system prompt", @"icon":@"ai"},
     @{@"route":@"settings-data", @"title":@"Data & maintenance", @"subtitle":@"Version isolation, warnings and reset controls", @"icon":@"folder"},
     @{@"route":@"about", @"title":@"About & updates", @"subtitle":@"Build information, update checks and licenses", @"icon":@"info"}

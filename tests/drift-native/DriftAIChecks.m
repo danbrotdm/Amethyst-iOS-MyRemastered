@@ -10,6 +10,7 @@ DriftAIViewController *DriftAIFixture(void){
 }
 void DriftCheckAI(DriftAIViewController *vc,NSString *screen){
     UIView *v=vc.view;Require(Find(v,@"drift.ai.new")&&Find(v,@"drift.ai.session.performance"),@"New chat and actual session rows required");
+    UIView *newChat=Find(v,@"drift.ai.new");[v layoutIfNeeded];Require(newChat.bounds.size.height>=44&&newChat.bounds.size.width<v.bounds.size.width*.75,@"New chat must be compact in the toolbar");
     __weak DriftAIViewController *weak=vc;__block NSString *opened=nil,*sent=nil,*target=nil;
     NSArray *messages=@[@{@"role":@"user",@"content":@"How can I improve performance in my Fabric instance?"},@{@"role":@"assistant",@"content":@"Start by checking your Java runtime, renderer and resolution. Use instance-specific settings so other profiles remain unchanged."}];
     vc.openSession=^(NSString *identifier){opened=identifier;[weak applyMessages:messages session:identifier busy:NO];};

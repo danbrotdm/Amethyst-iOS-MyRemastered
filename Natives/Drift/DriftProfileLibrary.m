@@ -56,8 +56,11 @@ static NSString *DriftProfilePlayed(NSTimeInterval timestamp){
             if(summary.loader.length)[parts addObject:summary.loader];[parts addObject:DriftProfilePlayed(summary.lastPlayed)];
             summary.subtitle=[parts componentsJoinedByString:@" · "];
             BOOL fabric=[summary.loader isEqual:@"Fabric"];
-            summary.icon=DriftIcon(fabric?@"weave":@"grassblock",fabric);
-            summary.tileColor=fabric?[UIColor colorWithRed:.60 green:.43 blue:.28 alpha:1]:[UIColor colorWithRed:.34 green:.51 blue:.35 alpha:1];
+            NSString *art=DriftProfileStringValue(raw[@"driftArtwork"]);
+            NSDictionary *artwork=@{@"grass":@[@"grassblock",@0x587f55],@"fabric":@[@"weave",@0x99704a],@"forge":@[@"anvil",@0x637b9a],@"blue":@[@"shard",@0x457b9f],@"amber":@[@"sun",@0xa57542],@"purple":@[@"packs",@0x8063aa]};
+            NSArray *choice=artwork[art];if(!choice)choice=artwork[fabric?@"fabric":@"grass"];
+            unsigned rgb=[choice[1] unsignedIntValue];summary.icon=DriftIcon(choice[0],![choice[0] isEqual:@"grassblock"]);
+            summary.tileColor=[UIColor colorWithRed:((rgb>>16)&255)/255.0 green:((rgb>>8)&255)/255.0 blue:(rgb&255)/255.0 alpha:1];
             [records addObject:summary];
         }
         self.profiles=[records sortedArrayUsingComparator:^NSComparisonResult(DriftInstanceSummary *a,DriftInstanceSummary *b){

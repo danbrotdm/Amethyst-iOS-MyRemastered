@@ -8,6 +8,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic,copy,nullable) NSArray<NSNumber *> * _Nullable (^rangeForField)(NSDictionary *field);
 @property(nonatomic,copy,nullable) BOOL (^isFieldEnabled)(NSDictionary *field);
 @property(nonatomic,copy,nullable) void (^didOpenRoute)(NSString *destination,NSDictionary *field);
+@property(nonatomic,readonly,copy,nullable) NSString *currentRoute;
 - (instancetype)initWithDark:(BOOL)dark;
 - (void)setDriftContentWidth:(CGFloat)width;
 - (void)refreshSettings;

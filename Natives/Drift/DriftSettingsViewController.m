@@ -70,6 +70,7 @@ static void DriftSettingsSurface(UIView *v,BOOL dark){v.backgroundColor=DriftCol
         else{[self.toolbar addArrangedSubview:title];[self.toolbar addArrangedSubview:self.search];}
     }[self renderBody];
 }
+- (NSString*)currentRoute{return self.route;}
 - (BOOL)showSettingsRoute:(NSString *)route{
     if(!DriftSettingsRoute(route))return NO;
     if(self.route)[self.routeStack addObject:self.route];self.route=route;[self.search resignFirstResponder];self.scroll.contentOffset=CGPointZero;if(self.isViewLoaded)[self render];return YES;

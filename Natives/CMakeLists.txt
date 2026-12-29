@@ -714,6 +714,14 @@ add_executable(AngelAuraAmethyst
   Drift/DriftProfileConfigViewController.m
   DriftLiveProfileConfig.m
   DriftLiveInstanceStorage.m
+  Drift/DriftFeedViewController.m
+  DriftLiveFeed.m
+  DriftLiveSpecialSettings.m
+  DriftLiveRuntime.m
+  DriftLiveServers.m
+  DriftServerNBT.c
+  DriftRuntimeArchive.c
+  DriftRuntimeXZ.c
   Drift/DriftLoaderPickerViewController.m
   DriftLiveLoader.m
   Drift/DriftAvatarCropViewController.m
@@ -750,6 +758,7 @@ endif()
 target_link_libraries(AngelAuraAmethyst
   PUBLIC AFNetworking
   lzma
+  z
   "-F'${CMAKE_CURRENT_LIST_DIR}/build'"
   "-F'${CMAKE_CURRENT_LIST_DIR}/resources/Frameworks'"
   # ★ [MP-RESTORE] ZeroTier 链接

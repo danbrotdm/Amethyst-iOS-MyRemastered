@@ -10,12 +10,21 @@
 #import "DriftAccountsViewController.h"
 #import "DriftAIViewController.h"
 #import "DriftResourceManagerViewController.h"
+#import <AVFoundation/AVFoundation.h>
 
 @interface DriftShellViewController ()
 @property(nonatomic,strong) NSMutableDictionary<NSNumber *,UIViewController *> *destinations;
 @property(nonatomic,strong) DriftNavigationView *navigation;
 @property(nonatomic,strong) UIImageView *backdrop;
 @property(nonatomic,strong) CAGradientLayer *gradient;
+@property(nonatomic,strong) UIImage *defaultScenic;
+@property(nonatomic,strong) UIVisualEffectView *wallpaperBlur;
+@property(nonatomic,strong) AVQueuePlayer *wallpaperPlayer;
+@property(nonatomic,strong) AVPlayerLooper *wallpaperLooper;
+@property(nonatomic,strong) AVPlayerLayer *wallpaperLayer;
+@property(nonatomic,copy) NSURL *wallpaperURL;
+@property(nonatomic) BOOL customWallpaper;
+@property(nonatomic) CGFloat wallpaperOpacity;
 @property(nonatomic,strong) UIViewController *activeController;
 @property(nonatomic,readwrite) NSInteger selectedIndex;
 @property(nonatomic,readwrite) DriftLayout currentLayout;
@@ -38,8 +47,10 @@
     self.backdrop=[UIImageView new];self.backdrop.contentMode=UIViewContentModeScaleAspectFill;
     self.backdrop.clipsToBounds=YES;
     NSString *path=[NSBundle.mainBundle pathForResource:@"DriftLandscape" ofType:@"jpg"];
-    self.backdrop.image=path?[UIImage imageWithContentsOfFile:path]:nil;
+    self.defaultScenic=path?[UIImage imageWithContentsOfFile:path]:nil;self.backdrop.image=self.defaultScenic;
     [self.view addSubview:self.backdrop];
+    self.wallpaperBlur=[[UIVisualEffectView alloc]initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleRegular]];self.wallpaperBlur.hidden=YES;self.wallpaperBlur.userInteractionEnabled=NO;[self.view addSubview:self.wallpaperBlur];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(wallpaperActivityChanged) name:UIApplicationDidBecomeActiveNotification object:nil];[NSNotificationCenter.defaultCenter addObserver:self selector:@selector(pauseWallpaper) name:UIApplicationWillResignActiveNotification object:nil];
     self.gradient=[CAGradientLayer layer];[self.view.layer addSublayer:self.gradient];
     self.navigation=[[DriftNavigationView alloc] initWithTitles:self.titles liquid:self.liquid dark:YES];
     __weak typeof(self) weakSelf=self;self.navigation.didSelect=^(NSInteger index){if(!weakSelf.canSelectTab||weakSelf.canSelectTab(index))[weakSelf selectDestination:index];else weakSelf.navigation.selectedIndex=weakSelf.selectedIndex;};
@@ -83,7 +94,20 @@
     [self.navigation setLiquid:liquid dark:dark||home];
     [self.view setNeedsLayout];
 }
-- (void)setScenicImage:(UIImage *)image{[self loadViewIfNeeded];self.backdrop.image=image;}
+- (void)setScenicImage:(UIImage *)image{[self loadViewIfNeeded];self.defaultScenic=image;if(!self.customWallpaper)self.backdrop.image=image;}
+- (void)applyCustomBackground:(UIImage*)image videoURL:(NSURL*)videoURL opacity:(CGFloat)opacity blur:(CGFloat)blur{
+    [self loadViewIfNeeded];self.customWallpaper=image!=nil||videoURL!=nil;self.wallpaperOpacity=MAX(.15,MIN(.95,opacity));self.wallpaperBlur.alpha=MAX(0,MIN(1,blur));self.wallpaperBlur.hidden=!self.customWallpaper||blur<=0;
+    self.backdrop.image=image?:self.defaultScenic;
+    BOOL same=videoURL&&[self.wallpaperURL isEqual:videoURL];
+    if(!same){[self.wallpaperPlayer pause];[self.wallpaperLayer removeFromSuperlayer];self.wallpaperLayer=nil;self.wallpaperLooper=nil;self.wallpaperPlayer=nil;self.wallpaperURL=nil;
+        if(videoURL.isFileURL){self.wallpaperURL=videoURL;self.wallpaperPlayer=[AVQueuePlayer new];self.wallpaperPlayer.muted=YES;self.wallpaperLooper=[AVPlayerLooper playerLooperWithPlayer:self.wallpaperPlayer templateItem:[AVPlayerItem playerItemWithURL:videoURL]];self.wallpaperLayer=[AVPlayerLayer playerLayerWithPlayer:self.wallpaperPlayer];self.wallpaperLayer.videoGravity=AVLayerVideoGravityResizeAspectFill;[self.backdrop.layer addSublayer:self.wallpaperLayer];}}
+    [self wallpaperActivityChanged];[self.view setNeedsLayout];
+}
+- (void)pauseWallpaper{[self.wallpaperPlayer pause];}
+- (void)wallpaperActivityChanged{if(self.viewIfLoaded.window&&UIApplication.sharedApplication.applicationState==UIApplicationStateActive)[self.wallpaperPlayer play];else [self.wallpaperPlayer pause];}
+- (void)viewDidAppear:(BOOL)animated{[super viewDidAppear:animated];[self wallpaperActivityChanged];}
+- (void)viewWillDisappear:(BOOL)animated{[super viewWillDisappear:animated];[self.wallpaperPlayer pause];}
+- (void)dealloc{[NSNotificationCenter.defaultCenter removeObserver:self];[self.wallpaperPlayer pause];}
 - (DriftCutout)cutoutForWidth:(CGFloat)width{
     UIWindow *window=self.view.window;UIWindowScene *scene=window.windowScene;
     if(!scene||!UIInterfaceOrientationIsLandscape(scene.interfaceOrientation)||window.screen!=UIScreen.mainScreen||UIDevice.currentDevice.userInterfaceIdiom!=UIUserInterfaceIdiomPhone)return DriftCutoutUnknown;
@@ -102,10 +126,11 @@
     DriftLayout layout=DriftMakeLayout(b.size.width,b.size.height,(DriftInsets){s.top,s.left,s.bottom,s.right},[self cutoutForWidth:b.size.width],home);
     self.currentLayout=layout;
     self.view.backgroundColor=DriftColor(DriftBackground,self.dark,home);
-    self.backdrop.hidden=!home;self.backdrop.frame=b;self.gradient.frame=b;
+    self.backdrop.hidden=!home&&!self.customWallpaper;self.backdrop.frame=b;self.wallpaperBlur.frame=b;self.wallpaperLayer.frame=b;self.gradient.frame=b;
     self.gradient.startPoint=CGPointZero;self.gradient.endPoint=layout.landscape?CGPointMake(1,0):CGPointMake(0,1);
     UIColor *base=DriftColor(DriftBackground,YES,YES);
-    if(home){
+    if(self.customWallpaper&&!home){UIColor*overlay=DriftColor(DriftBackground,self.dark,NO);self.gradient.colors=@[(id)[overlay colorWithAlphaComponent:self.wallpaperOpacity].CGColor,(id)[overlay colorWithAlphaComponent:MIN(.96,self.wallpaperOpacity+.1)].CGColor];self.gradient.locations=@[@0,@1];}
+    else if(home){
         if(layout.landscape){
             self.gradient.colors=@[(id)[base colorWithAlphaComponent:.91].CGColor,(id)[base colorWithAlphaComponent:.68].CGColor,(id)[base colorWithAlphaComponent:.30].CGColor];
             self.gradient.locations=@[@0,@.38,@1];

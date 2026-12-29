@@ -20,7 +20,7 @@ with tempfile.TemporaryDirectory(prefix='drift-visual-') as tmp:
     sources=list((root/'Natives/Drift').glob('*.m'))+list((root/'tests/drift-native').glob('*.m'))+[root/'Natives/PLProfiles.m']
     sdk=run('xcrun','--sdk','iphonesimulator','--show-sdk-path')
     base=['xcrun','--sdk','iphonesimulator','clang','-target',platform.machine()+'-apple-ios14.0-simulator','-isysroot',sdk,'-fobjc-arc','-fblocks']
-    adapters=('DriftLiveDownloadCenterViewController.m','DriftLiveProfileLibrary.m','DriftLiveCatalog.m','DriftLiveAssetInstaller.m','DriftLiveInstanceCreation.m','DriftLiveSettings.m','DriftLiveAccounts.m','DriftLiveAI.m','AI/AiAgent.m','DriftLaunchCoordinator.m','DriftNativeRootViewController.m','DriftLiveResources.m','DriftLiveProfileConfig.m','DriftLiveInstanceStorage.m','ModpackExportService.m','DriftLiveLoader.m','PLProfiles.m')
+    adapters=('DriftLiveDownloadCenterViewController.m','DriftLiveProfileLibrary.m','DriftLiveCatalog.m','DriftLiveAssetInstaller.m','DriftLiveInstanceCreation.m','DriftLiveSettings.m','DriftLiveAccounts.m','DriftLiveAI.m','AI/AiAgent.m','DriftLaunchCoordinator.m','DriftNativeRootViewController.m','DriftLiveResources.m','DriftLiveProfileConfig.m','DriftLiveInstanceStorage.m','DriftLiveFeed.m','DriftLiveSpecialSettings.m','DriftLiveRuntime.m','DriftLiveServers.m','ModpackExportService.m','DriftLiveLoader.m','PLProfiles.m')
     syntax_failures=[]
     for adapter in adapters:
         print(f'Checking native adapter: {adapter}',flush=True)
@@ -28,7 +28,7 @@ with tempfile.TemporaryDirectory(prefix='drift-visual-') as tmp:
             syntax_failures.append(adapter)
     if syntax_failures:
         raise SystemExit('Native adapter syntax failed: '+', '.join(syntax_failures))
-    subprocess.run(base+['-framework','UIKit','-framework','CoreGraphics','-framework','QuartzCore','-framework','Foundation','-framework','UniformTypeIdentifiers',*map(str,sources),'-o',str(app/'DriftVisual')],check=True)
+    subprocess.run(base+['-framework','UIKit','-framework','CoreGraphics','-framework','QuartzCore','-framework','Foundation','-framework','UniformTypeIdentifiers','-framework','AVFoundation',*map(str,sources),'-o',str(app/'DriftVisual')],check=True)
     plist={'CFBundleIdentifier':bundle,'CFBundleName':'DriftVisual','CFBundleExecutable':'DriftVisual','CFBundlePackageType':'APPL','CFBundleVersion':'1','CFBundleShortVersionString':'1.0','UIDeviceFamily':[1],'CFBundleSupportedPlatforms':['iPhoneSimulator'],'MinimumOSVersion':'14.0',
            'UISupportedInterfaceOrientations':['UIInterfaceOrientationPortrait','UIInterfaceOrientationLandscapeLeft','UIInterfaceOrientationLandscapeRight'],
            'UILaunchScreen':{},'UIApplicationSceneManifest':{'UIApplicationSupportsMultipleScenes':False,'UISceneConfigurations':{'UIWindowSceneSessionRoleApplication':[{'UISceneConfigurationName':'Default Configuration','UISceneDelegateClassName':'DriftTestScene'}]}}}
@@ -43,7 +43,7 @@ with tempfile.TemporaryDirectory(prefix='drift-visual-') as tmp:
         print('Simulator booted and test host installed',flush=True)
         data=Path(sim('get_app_container',device,bundle,'data'))/'Documents'
         results={}
-        for screen,orientation in [(screen,o) for screen in ['home','downloads','instances','instance-detail','catalog','asset-review','settings','accounts','ai','ai-chat'] for o in ['portrait','landscape-left','landscape-right']]+[(screen,o) for screen in ['create-review','modpack-review','settings-panel','accounts-add','ai-provider','launch-progress','resources','resource-detail','loader-picker','loader-version','avatar-crop'] for o in ['portrait','landscape-left']]:
+        for screen,orientation in [(screen,o) for screen in ['home','downloads','instances','instance-detail','catalog','asset-review','settings','accounts','ai','ai-chat'] for o in ['portrait','landscape-left','landscape-right']]+[(screen,o) for screen in ['create-review','modpack-review','settings-panel','accounts-add','ai-provider','launch-progress','resources','resource-detail','loader-picker','loader-version','avatar-crop','news'] for o in ['portrait','landscape-left']]:
             capture=orientation if screen=='home' else screen+'-'+orientation
             for name in ('result.txt','stage.txt'):(data/name).unlink(missing_ok=True)
             print(f'Launching {screen} {orientation}',flush=True)

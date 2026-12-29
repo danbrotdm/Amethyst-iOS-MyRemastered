@@ -45,7 +45,7 @@ static NSArray *DriftPreferenceOptions(NSArray *values,NSArray *labels){
         if([key isEqual:@"general.glass_handdrawn"])return AMEGlassStyleUsesLiquidGlass();
         if([key isEqual:@"debug.debug_universal_script_jit"])return DeviceNeedsDebugJITMapping();
         if([key isEqual:@"debug.debug_always_attached_jit"])return getPrefBool(@"debug.debug_universal_script_jit");
-        if([key isEqual:@"general.custom_appicon"])return NO; // same availability as previous settings
+        if([key isEqual:@"general.custom_appicon"])return UIApplication.sharedApplication.supportsAlternateIcons;
         return YES;
     };
     vc.writeValue=^NSError *(NSDictionary *field,id value){
@@ -87,7 +87,7 @@ static NSArray *DriftPreferenceOptions(NSArray *values,NSArray *labels){
         UIAlertController *alert=[UIAlertController alertControllerWithTitle:colors?NSLocalizedString(@"Reset theme colors?",nil):NSLocalizedString(@"Reset all settings?",nil) message:NSLocalizedString(@"This resets preferences, not game saves.",nil) preferredStyle:UIAlertControllerStyleAlert];
         [alert addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"Cancel",nil) style:UIAlertActionStyleCancel handler:nil]];__weak typeof(self) weakSelf=self;
         [alert addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"Reset",nil) style:UIAlertActionStyleDestructive handler:^(__unused UIAlertAction *action){
-            if(colors){for(NSString *key in @[@"general.accent_color",@"general.text_color",@"general.card_color"])setPrefObject(key,@"");[NSNotificationCenter.defaultCenter postNotificationName:@"LauncherAppearanceChanged" object:nil];}else loadPreferences(YES);[weakSelf.controller refreshSettings];
+            if(colors){for(NSString *key in @[@"general.accent_color",@"general.text_color",@"general.card_color"])setPrefObject(key,@"");[NSNotificationCenter.defaultCenter postNotificationName:@"LauncherAppearanceChanged" object:nil];}else{loadPreferences(YES);[NSNotificationCenter.defaultCenter postNotificationName:@"LauncherAppearanceChanged" object:nil];}[weakSelf.controller refreshSettings];
         }]];[self.controller presentViewController:alert animated:YES completion:nil];return;
     }
     if([route isEqual:@"colors"]){

@@ -18,7 +18,7 @@ static NSArray *PCOptions(NSArray *values,NSArray *labels){NSMutableArray*a=[NSM
 @end
 @implementation DriftLiveProfileConfig
 - (DriftProfileConfigViewController *)editorForProfile:(NSString *)identifier route:(NSString *)route dark:(BOOL)dark{
-    NSDictionary*titles=@{@"profile-version":@"Version & storage",@"profile-performance":@"Memory & performance",@"profile-java":@"Java & launch options",@"profile-controls":@"Controls",@"server-settings":@"Servers"};
+    NSDictionary*titles=@{@"profile-version":@"Version & storage",@"profile-performance":@"Memory & performance",@"profile-java":@"Java & launch options",@"profile-controls":@"Controls",@"profile-autojoin":@"Automatic server join"};
     PLProfiles *store=PLProfiles.current;NSDictionary *profile=store.profiles[identifier?:@""];if(!titles[route]||![profile isKindOfClass:NSDictionary.class])return nil;
     self.identifier=identifier;self.route=route;self.store=store.profilePath.stringByResolvingSymlinksInPath;self.root=PCRoot();self.expected=[profile copy];DriftProfileConfigViewController*vc=[[DriftProfileConfigViewController alloc]initWithTitle:titles[route] dark:dark];self.controller=vc;
     vc.writeValue=^(NSString *key,NSString*value,void(^reply)(NSString*)){[self write:key value:value reply:reply];};vc.didOpenRoute=^(NSString*route){if([route isEqual:@"migration"])[self migrate];else if(self.didOpenSettings)self.didOpenSettings(route);};[self refresh];return vc;

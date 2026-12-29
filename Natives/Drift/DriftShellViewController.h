@@ -19,6 +19,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)replaceDestination:(UIViewController *)controller atIndex:(NSInteger)index;
 - (void)applyLiquid:(BOOL)liquid dark:(BOOL)dark;
 - (void)setScenicImage:(nullable UIImage *)image;
+- (void)applyCustomBackground:(nullable UIImage *)image videoURL:(nullable NSURL *)videoURL opacity:(CGFloat)opacity blur:(CGFloat)blur;
 @end
 
 NS_ASSUME_NONNULL_END

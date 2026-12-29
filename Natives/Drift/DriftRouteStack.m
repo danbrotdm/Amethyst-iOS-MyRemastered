@@ -5,10 +5,10 @@
 @end
 @implementation DriftRouteStack
 - (instancetype)initWithShell:(DriftShellViewController *)shell roots:(NSArray<UIViewController *> *)roots{
-    NSParameterAssert(roots.count==5&&shell&&!shell.allDestinationsRegistered);
+    NSParameterAssert(roots.count==5&&shell);BOOL replace=shell.allDestinationsRegistered;
     if((self=[super init])){
         _shell=shell;NSMutableArray *stacks=[NSMutableArray array];
-        for(NSUInteger i=0;i<roots.count;i++){UIViewController *root=roots[i];[shell registerDestination:root atIndex:i];[stacks addObject:[NSMutableArray arrayWithObject:root]];}
+        for(NSUInteger i=0;i<roots.count;i++){UIViewController *root=roots[i];if(replace){if(![shell replaceDestination:root atIndex:i])return nil;}else [shell registerDestination:root atIndex:i];[stacks addObject:[NSMutableArray arrayWithObject:root]];}
         _stacks=stacks.copy;
     }return self;
 }

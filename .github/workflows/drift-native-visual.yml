@@ -18,6 +18,15 @@ jobs:
             Natives/DriftLive*.m
             Natives/ModpackExportService.h
             Natives/ModpackExportService.m
+            Natives/MinecraftNewsService.h
+            Natives/MinecraftNewsItem.h
+            Natives/AnnouncementService.h
+            Natives/AnnouncementItem.h
+            Natives/UpdateChecker.h
+            Natives/BackgroundManager.h
+            Natives/DriftRuntimeXZ.h
+            Natives/DriftServerNBT.h
+            Natives/PLTaskStages.h
             Natives/DriftLiveLoader.h
             Natives/DriftLiveLoader.m
             Natives/installer/FabricUtils.h

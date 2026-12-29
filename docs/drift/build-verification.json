@@ -1,0 +1,13 @@
+{
+  "validated_commit": "2d3b748d4322c3e0d58a1c75e4479f0548aacd1e",
+  "visual_run_id": 52435371668,
+  "artifact_sha256": "1e6a33277dbaea139e87629419d4cea73b149a79426d2c6d55ec7bd0ade4cf44",
+  "visual_result_count": 26,
+  "compact_result_count": 12,
+  "devices": [
+    "com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro",
+    "com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation"
+  ],
+  "prior_full_visual_run_id": 52431967297,
+  "prior_full_visual_result_count": 56
+}

@@ -1,5 +1,9 @@
 // Strict streaming tar extraction into a private staging directory.  No writes
 // through symlinks, traversal, devices, absolute paths, or duplicate files.
+// Darwin hides O_NOFOLLOW under strict POSIX feature macros.
+#if defined(__APPLE__) && !defined(_DARWIN_C_SOURCE)
+#define _DARWIN_C_SOURCE 1
+#endif
 #define _POSIX_C_SOURCE 200809L
 #define _XOPEN_SOURCE 700
 #include "DriftRuntimeArchive.h"

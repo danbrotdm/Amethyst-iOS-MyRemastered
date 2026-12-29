@@ -26,6 +26,9 @@ jobs:
             Natives/UpdateChecker.h
             Natives/BackgroundManager.h
             Natives/DriftRuntimeXZ.h
+            Natives/DriftRuntimeArchive.c
+            Natives/DriftRuntimeArchive.h
+            scripts/test_air_drift_runtime_archive.py
             Natives/DriftServerNBT.h
             Natives/TerracottaManager.h
             Natives/TerracottaBridge.h
@@ -134,6 +137,8 @@ jobs:
           xcodebuild -version
           xcrun simctl list runtimes
           xcrun simctl list devicetypes
+      - name: Verify macOS runtime archive safeguards
+        run: python3 scripts/test_air_drift_runtime_archive.py
       - name: Render actual native Drift components
         env:
           DRIFT_FINAL_VISUAL: ${{ contains(github.event.head_commit.message, '[final-native]') && '1' || '0' }}

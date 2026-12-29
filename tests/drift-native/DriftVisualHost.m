@@ -15,6 +15,9 @@
 #import "../../Natives/Drift/DriftLaunchProgressViewController.h"
 #import "../../Natives/Drift/DriftResourceManagerViewController.h"
 #import "../../Natives/Drift/DriftLoaderPickerViewController.h"
+#import "../../Natives/Drift/DriftAvatarCropViewController.h"
+DriftAvatarCropViewController *DriftAvatarFixture(void);
+void DriftCheckAvatar(DriftAvatarCropViewController *);
 
 void DriftCheckNavigation(DriftNavigationView *,DriftLayout);
 void DriftCheckHome(DriftHomeView *,DriftLayout);
@@ -88,6 +91,7 @@ static void WriteTestFile(NSString *name, NSString *value) {
 @property(nonatomic,strong) DriftResourceManagerViewController *resourcePage;
 @property(nonatomic) BOOL showResources,showResourceDetail,showLoader,showLoaderVersion;
 @property(nonatomic,strong) DriftLoaderPickerViewController *loaderPage;
+@property(nonatomic,strong) DriftAvatarCropViewController *avatarPage;
 @property(nonatomic,copy) NSString *aiScreen;
 @property(nonatomic) BOOL showLaunch,showDownloads,showInstances,showInstanceDetail,showCatalog,showAssetReview,showCreate,showModpack,showSettings,showSettingsPanel,showAccounts,showAccountsAdd;
 @property(nonatomic) NSInteger attempts;
@@ -109,7 +113,7 @@ static void WriteTestFile(NSString *name, NSString *value) {
     state.launchTitle=@"Play";state.launchEnabled=YES;state.jitTitle=@"JIT ready";state.jitReady=YES;state.runtime=@"Java 21";
     [self.home applyState:state];
     NSString *mode=NSProcessInfo.processInfo.environment[@"DRIFT_TEST_SCREEN"];self.showLaunch=[mode isEqual:@"launch-progress"];self.showAccountsAdd=[mode isEqual:@"accounts-add"];self.showAccounts=self.showAccountsAdd||[mode isEqual:@"accounts"];
-    UIViewController *vc=[UIViewController new];vc.view=self.home;if(self.showAccounts){self.accounts=DriftAccountsFixture();[self.shell registerDestination:self.accounts atIndex:0];}else if(self.showLaunch){self.launchPage=[[DriftLaunchProgressViewController alloc]initWithDark:YES];[self.launchPage applyProfile:@"Vanilla" version:@"26.4" phase:@"Checking local files" progress:.72 verified:NO jitReady:YES cancellable:YES];[self.shell registerDestination:self.launchPage atIndex:0];}else [self.shell registerDestination:vc atIndex:0];
+    UIViewController *vc=[UIViewController new];vc.view=self.home;if([mode isEqual:@"avatar-crop"]){self.avatarPage=DriftAvatarFixture();[self.shell registerDestination:self.avatarPage atIndex:0];}else if(self.showAccounts){self.accounts=DriftAccountsFixture();[self.shell registerDestination:self.accounts atIndex:0];}else if(self.showLaunch){self.launchPage=[[DriftLaunchProgressViewController alloc]initWithDark:YES];[self.launchPage applyProfile:@"Vanilla" version:@"26.4" phase:@"Checking local files" progress:.72 verified:NO jitReady:YES cancellable:YES];[self.shell registerDestination:self.launchPage atIndex:0];}else [self.shell registerDestination:vc atIndex:0];
     self.downloads=[[DriftDownloadCenterViewController alloc]initWithDark:YES];
     DriftDownloadRecord *transfer=[DriftDownloadRecord new];transfer.identifier=@"fixture-transfer";transfer.name=@"Minecraft 26.4";transfer.status=@"Downloading";transfer.detail=@"65 MB / 100 MB";transfer.progress=.65;transfer.active=YES;transfer.canPause=YES;transfer.canCancel=YES;
     NSMutableArray *history=[NSMutableArray array];for(NSString *name in @[@"Java 21",@"Fabric Loader",@"Resource pack"]){DriftDownloadRecord *r=[DriftDownloadRecord new];r.identifier=name;r.name=name;r.status=@"Completed";r.successful=YES;[history addObject:r];}
@@ -172,6 +176,7 @@ static void WriteTestFile(NSString *name, NSString *value) {
         DriftCheckNavigation(FindNav(self.shell.view),layout);
         DriftCheckProfileLibrary();DriftCheckCatalogData();DriftCheckRouteStack();DriftCheckProfilePublication();
         if(self.showDownloads){if(self.shell.selectedIndex!=1)@throw [NSException exceptionWithName:@"DownloadRoute" reason:@"Destination not selected" userInfo:nil];DriftCheckDownloads(self.downloads);}
+        else if(self.avatarPage){DriftCheckAvatar(self.avatarPage);}
         else if(self.showLaunch){if(self.shell.visibleDestination!=self.launchPage)@throw [NSException exceptionWithName:@"LaunchRoute" reason:@"Native launch progress not visible" userInfo:nil];}
         else if(self.aiScreen){DriftCheckAI(self.ai,self.aiScreen);[self.ai.view layoutIfNeeded];}
         else if(self.showAccounts){DriftCheckAccounts(self.accounts,self.showAccountsAdd);[self.accounts.view layoutIfNeeded];}

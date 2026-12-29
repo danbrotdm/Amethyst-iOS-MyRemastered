@@ -1,6 +1,8 @@
 #import <UIKit/UIKit.h>
 #import "DriftLayout.h"
 
+NS_ASSUME_NONNULL_BEGIN
+
 /// A clean UIKit root. All app-owned destinations must be registered before
 /// installing this controller as the production root.
 @interface DriftShellViewController : UIViewController
@@ -16,5 +18,7 @@
 /// Native route stacks may replace a tab destination without mounting another UI.
 - (BOOL)replaceDestination:(UIViewController *)controller atIndex:(NSInteger)index;
 - (void)applyLiquid:(BOOL)liquid dark:(BOOL)dark;
-- (void)setScenicImage:(UIImage *)image;
+- (void)setScenicImage:(nullable UIImage *)image;
 @end
+
+NS_ASSUME_NONNULL_END

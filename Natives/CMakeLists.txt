@@ -715,6 +715,7 @@ add_executable(AngelAuraAmethyst
   DriftLiveProfileConfig.m
   Drift/DriftLoaderPickerViewController.m
   DriftLiveLoader.m
+  Drift/DriftAvatarCropViewController.m
 )
 
 # ★ [SWIFT-BAR] 保证 AmeTabBar.o 先于链接生成(独立 cmake 构建时走这条)
@@ -769,6 +770,7 @@ target_link_libraries(AngelAuraAmethyst
   "-framework QuartzCore"
   "-framework UIKit"
   "-framework UniformTypeIdentifiers"
+  "-framework PhotosUI"
   "-framework UnzipKit"
   "-framework WebKit"
   "-weak_framework SafariServices"

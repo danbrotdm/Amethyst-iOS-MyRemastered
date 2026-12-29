@@ -19,16 +19,16 @@ with tempfile.TemporaryDirectory(prefix='drift-visual-') as tmp:
     app=Path(tmp)/'DriftVisual.app';app.mkdir()
     sources=list((root/'Natives/Drift').glob('*.m'))+list((root/'tests/drift-native').glob('*.m'))+[root/'Natives/PLProfiles.m']
     sdk=run('xcrun','--sdk','iphonesimulator','--show-sdk-path')
-    subprocess.run(['xcrun','--sdk','iphonesimulator','clang','-target',platform.machine()+'-apple-ios14.0-simulator','-isysroot',sdk,'-fobjc-arc','-fblocks','-framework','UIKit','-framework','CoreGraphics','-framework','QuartzCore','-framework','Foundation',*map(str,sources),'-o',str(app/'DriftVisual')],check=True)
-    subprocess.run(['xcrun','--sdk','iphonesimulator','clang','-target',platform.machine()+'-apple-ios14.0-simulator','-isysroot',sdk,'-fobjc-arc','-fblocks','-fsyntax-only',str(root/'Natives/DriftLiveDownloadCenterViewController.m')],check=True)
-    subprocess.run(['xcrun','--sdk','iphonesimulator','clang','-target',platform.machine()+'-apple-ios14.0-simulator','-isysroot',sdk,'-fobjc-arc','-fblocks','-fsyntax-only',str(root/'Natives/DriftLiveProfileLibrary.m')],check=True)
-    subprocess.run(['xcrun','--sdk','iphonesimulator','clang','-target',platform.machine()+'-apple-ios14.0-simulator','-isysroot',sdk,'-fobjc-arc','-fblocks','-I',str(root/'Natives'),'-I',str(root/'Natives/external/UnzipKit'),'-fsyntax-only',str(root/'Natives/DriftLiveCatalog.m')],check=True)
-    subprocess.run(['xcrun','--sdk','iphonesimulator','clang','-target',platform.machine()+'-apple-ios14.0-simulator','-isysroot',sdk,'-fobjc-arc','-fblocks','-I',str(root/'Natives'),'-I',str(root/'Natives/external/UnzipKit'),'-fsyntax-only',str(root/'Natives/DriftLiveAssetInstaller.m')],check=True)
-    subprocess.run(['xcrun','--sdk','iphonesimulator','clang','-target',platform.machine()+'-apple-ios14.0-simulator','-isysroot',sdk,'-fobjc-arc','-fblocks','-I',str(root/'Natives'),'-fsyntax-only',str(root/'Natives/DriftLiveInstanceCreation.m')],check=True)
-    subprocess.run(['xcrun','--sdk','iphonesimulator','clang','-target',platform.machine()+'-apple-ios14.0-simulator','-isysroot',sdk,'-fobjc-arc','-fblocks','-I',str(root/'Natives'),'-fsyntax-only',str(root/'Natives/DriftLiveSettings.m')],check=True)
-    subprocess.run(['xcrun','--sdk','iphonesimulator','clang','-target',platform.machine()+'-apple-ios14.0-simulator','-isysroot',sdk,'-fobjc-arc','-fblocks','-I',str(root/'Natives'),'-fsyntax-only',str(root/'Natives/DriftLiveAccounts.m')],check=True)
-    for adapter in ('DriftLiveAI.m','AI/AiAgent.m','DriftLaunchCoordinator.m','DriftNativeRootViewController.m','DriftLiveResources.m','DriftLiveProfileConfig.m','DriftLiveLoader.m','PLProfiles.m'):
-        subprocess.run(['xcrun','--sdk','iphonesimulator','clang','-target',platform.machine()+'-apple-ios14.0-simulator','-isysroot',sdk,'-fobjc-arc','-fblocks','-I',str(root/'Natives'),'-I',str(root/'Natives/external/AltKit'),'-fsyntax-only',str(root/'Natives'/adapter)],check=True)
+    base=['xcrun','--sdk','iphonesimulator','clang','-target',platform.machine()+'-apple-ios14.0-simulator','-isysroot',sdk,'-fobjc-arc','-fblocks']
+    adapters=('DriftLiveDownloadCenterViewController.m','DriftLiveProfileLibrary.m','DriftLiveCatalog.m','DriftLiveAssetInstaller.m','DriftLiveInstanceCreation.m','DriftLiveSettings.m','DriftLiveAccounts.m','DriftLiveAI.m','AI/AiAgent.m','DriftLaunchCoordinator.m','DriftNativeRootViewController.m','DriftLiveResources.m','DriftLiveProfileConfig.m','DriftLiveLoader.m','PLProfiles.m')
+    syntax_failures=[]
+    for adapter in adapters:
+        print(f'Checking native adapter: {adapter}',flush=True)
+        if subprocess.run(base+['-I',str(root/'Natives'),'-I',str(root/'Natives/external/UnzipKit'),'-I',str(root/'Natives/external/AltKit'),'-fsyntax-only',str(root/'Natives'/adapter)]).returncode:
+            syntax_failures.append(adapter)
+    if syntax_failures:
+        raise SystemExit('Native adapter syntax failed: '+', '.join(syntax_failures))
+    subprocess.run(base+['-framework','UIKit','-framework','CoreGraphics','-framework','QuartzCore','-framework','Foundation','-framework','UniformTypeIdentifiers',*map(str,sources),'-o',str(app/'DriftVisual')],check=True)
     plist={'CFBundleIdentifier':bundle,'CFBundleName':'DriftVisual','CFBundleExecutable':'DriftVisual','CFBundlePackageType':'APPL','CFBundleVersion':'1','CFBundleShortVersionString':'1.0','UIDeviceFamily':[1],'CFBundleSupportedPlatforms':['iPhoneSimulator'],'MinimumOSVersion':'14.0',
            'UISupportedInterfaceOrientations':['UIInterfaceOrientationPortrait','UIInterfaceOrientationLandscapeLeft','UIInterfaceOrientationLandscapeRight'],
            'UILaunchScreen':{},'UIApplicationSceneManifest':{'UIApplicationSupportsMultipleScenes':False,'UISceneConfigurations':{'UIWindowSceneSessionRoleApplication':[{'UISceneConfigurationName':'Default Configuration','UISceneDelegateClassName':'DriftTestScene'}]}}}
@@ -43,7 +43,7 @@ with tempfile.TemporaryDirectory(prefix='drift-visual-') as tmp:
         print('Simulator booted and test host installed',flush=True)
         data=Path(sim('get_app_container',device,bundle,'data'))/'Documents'
         results={}
-        for screen,orientation in [(screen,o) for screen in ['home','downloads','instances','instance-detail','catalog','asset-review','settings','accounts','ai','ai-chat'] for o in ['portrait','landscape-left','landscape-right']]+[(screen,o) for screen in ['create-review','modpack-review','settings-panel','accounts-add','ai-provider','launch-progress','resources','resource-detail','loader-picker','loader-version'] for o in ['portrait','landscape-left']]:
+        for screen,orientation in [(screen,o) for screen in ['home','downloads','instances','instance-detail','catalog','asset-review','settings','accounts','ai','ai-chat'] for o in ['portrait','landscape-left','landscape-right']]+[(screen,o) for screen in ['create-review','modpack-review','settings-panel','accounts-add','ai-provider','launch-progress','resources','resource-detail','loader-picker','loader-version','avatar-crop'] for o in ['portrait','landscape-left']]:
             capture=orientation if screen=='home' else screen+'-'+orientation
             for name in ('result.txt','stage.txt'):(data/name).unlink(missing_ok=True)
             print(f'Launching {screen} {orientation}',flush=True)

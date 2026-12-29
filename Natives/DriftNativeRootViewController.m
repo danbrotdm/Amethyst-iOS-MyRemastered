@@ -4,6 +4,7 @@
 #import "Drift/DriftInstancesViewController.h"
 #import "Drift/DriftLaunchProgressViewController.h"
 #import "Drift/DriftAppearance.h"
+#import "Drift/DriftAvatarCropViewController.h"
 #import "DriftLiveProfileLibrary.h"
 #import "DriftLiveCatalog.h"
 #import "DriftLiveInstanceCreation.h"
@@ -22,6 +23,7 @@ extern NSMutableArray<NSDictionary *> *remoteVersionList;
 #import "LauncherPreferences.h"
 #import "AMEGlassStyle.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#import <PhotosUI/PhotosUI.h>
 extern BOOL AmeGameLandscapeLockActive(void);
 
 static NSString *DriftRootDirectory(void){const char *p=getenv("POJAV_GAME_DIR");return p?[@(p) stringByResolvingSymlinksInPath]:@"";}
@@ -43,7 +45,7 @@ static NSString *DriftRootDirectory(void){const char *p=getenv("POJAV_GAME_DIR")
     }return self;
 }
 @end
-@interface DriftNativeRootViewController ()<UIDocumentPickerDelegate>
+@interface DriftNativeRootViewController ()<UIDocumentPickerDelegate,PHPickerViewControllerDelegate,UIAdaptivePresentationControllerDelegate>
 @property(nonatomic) BOOL themeDark,themeLiquid;
 @property(nonatomic,strong) DriftRouteStack *routes;
 @property(nonatomic,strong) UIViewController *homeController;
@@ -65,7 +67,11 @@ static NSString *DriftRootDirectory(void){const char *p=getenv("POJAV_GAME_DIR")
 @property(nonatomic,strong) DriftLaunchCoordinator *launch;
 @property(nonatomic,copy) NSString *pendingProfile,*pendingVersion,*pendingStore,*pendingDirectory,*avatarIdentity;
 @property(nonatomic,strong) UIImage *avatar;
-@property(nonatomic,strong) UIDocumentPickerViewController *modpackPicker;
+@property(nonatomic,strong) UIDocumentPickerViewController *modpackPicker,*avatarFilePicker;
+@property(nonatomic,strong) PHPickerViewController *avatarPhotoPicker;
+@property(nonatomic,strong) DriftAvatarCropViewController *avatarCrop;
+@property(nonatomic,copy) NSString *avatarEditID,*avatarEditToken,*avatarRequestToken;
+
 @end
 @implementation DriftNativeRootViewController
 - (instancetype)init{
@@ -87,10 +93,10 @@ static NSString *DriftRootDirectory(void){const char *p=getenv("POJAV_GAME_DIR")
 - (void)viewDidAppear:(BOOL)animated{[super viewDidAppear:animated];[self.launch hostDidAppear];[self refresh];}
 - (void)viewDidDisappear:(BOOL)animated{[super viewDidDisappear:animated];[self.launch hostDidDisappear];}
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations{return AmeGameLandscapeLockActive()?UIInterfaceOrientationMaskLandscape:UIInterfaceOrientationMaskAllButUpsideDown;}
-- (BOOL)busy{return self.launch.busy||self.accountService.busy||self.creationService.busy||self.aiService.busy||self.resourceService.busy||self.profileConfig.busy;}
+- (BOOL)busy{return self.launch.busy||self.accountService.busy||self.creationService.busy||self.aiService.busy||self.resourceService.busy||self.profileConfig.busy||self.avatarEditToken.length;}
 - (void)bindRoutes{
     __weak typeof(self) weak=self;
-    self.canSelectTab=^BOOL(NSInteger index){if(weak.accountService.busy)return index==0;if(weak.resourceService.busy||weak.profileConfig.busy)return index==3;if(weak.launch.busy)return index==0||index==1;return YES;};
+    self.canSelectTab=^BOOL(NSInteger index){if(weak.accountService.busy||weak.avatarEditToken.length)return index==0;if(weak.resourceService.busy||weak.profileConfig.busy)return index==3;if(weak.launch.busy)return index==0||index==1;return YES;};
     self.didSelectTab=^(NSInteger index){[weak refresh];if(weak.launch.busy&&index==1)[weak.downloads showDownloadCenter];if(weak.launchPage&&!weak.launch.busy&&index==0&&[weak.routes topOfTab:0]==weak.launchPage){weak.launchPage=nil;[weak.routes popTab:0];}};
     self.home.didAct=^(DriftHomeAction action,NSString *identifier){[weak homeAction:action identifier:identifier];};
     self.instances.didAct=^(DriftInstanceAction action,NSString *identifier,NSString *route){[weak instanceAction:action identifier:identifier route:route];};
@@ -103,7 +109,7 @@ static NSString *DriftRootDirectory(void){const char *p=getenv("POJAV_GAME_DIR")
     NSError *(^write)(NSDictionary *,id)=self.settings.writeValue;
     self.settings.writeValue=^NSError *(NSDictionary *field,id value){if(weak.busy)return [NSError errorWithDomain:@"DriftRoot" code:1 userInfo:@{NSLocalizedDescriptionKey:@"Wait until the current operation finishes."}];return write?write(field,value):nil;};
     self.accountService.didChange=^{[weak accountChanged];};self.accountService.didReturn=^{[weak cancelPendingLaunch];[weak.routes popTab:0];[weak refresh];};
-    self.accountService.avatarAction=^(NSString *identifier,NSString *action){[weak unbound:[@"avatar-" stringByAppendingString:action]];};
+    self.accountService.avatarAction=^(NSString *identifier,NSString *action){[weak editAvatar:identifier action:action];};
     self.launch.didChange=^{[weak launchChanged];};self.launch.didFail=^(NSString *message){[weak alert:message];};self.launch.needsAccount=^(NSString *identifier){[weak requireAccountForLaunch:identifier];};
 }
 - (void)storeChanged:(NSNotification *)note{if(NSThread.isMainThread)[self refresh];else dispatch_async(dispatch_get_main_queue(),^{[self refresh];});}
@@ -112,7 +118,7 @@ static NSString *DriftRootDirectory(void){const char *p=getenv("POJAV_GAME_DIR")
     BaseAuthenticator *auth=self.accountService.busy?nil:BaseAuthenticator.current;state.launchEnabled=!self.busy;state.launchTitle=self.launch.busy?NSLocalizedString(@"Preparing…",nil):auth?NSLocalizedString(@"Play",nil):NSLocalizedString(@"Sign in & play",nil);state.jitReady=[DriftLaunchCoordinator jitReady];state.jitTitle=[DriftLaunchCoordinator jitLabel];[library populateHomeState:state];
     NSString *identifier=[auth.authData[@"accountId"] description],*username=auth.authData[@"username"];
     if(username.length)state.avatarInitials=[[username substringToIndex:MIN(2,username.length)] uppercaseString];else state.avatarInitials=@"";
-    if(!self.accountService.busy&&![identifier?:@"" isEqual:self.avatarIdentity?:@""]){self.avatarIdentity=identifier;self.avatar=identifier.length?[[AvatarManager sharedManager] avatarForAccount:identifier]:nil;if(auth&&identifier.length&&!self.avatar){__weak typeof(self) weak=self;[[AvatarManager sharedManager] loadArtworkForAccount:auth.authData includeBody:NO completion:^(UIImage *avatar,UIImage *body){if([weak.avatarIdentity isEqual:identifier]){weak.avatar=avatar;[weak refresh];}}];}}
+    if(!self.accountService.busy&&![identifier?:@"" isEqual:self.avatarIdentity?:@""]){self.avatarIdentity=identifier;NSString *token=NSUUID.UUID.UUIDString;self.avatarRequestToken=token;self.avatar=identifier.length?[[AvatarManager sharedManager] avatarForAccount:identifier]:nil;if(auth&&identifier.length&&!self.avatar){__weak typeof(self) weak=self;[[AvatarManager sharedManager] loadArtworkForAccount:auth.authData includeBody:NO completion:^(UIImage *avatar,UIImage *body){if([weak.avatarIdentity isEqual:identifier]&&[weak.avatarRequestToken isEqual:token]){weak.avatar=avatar;[weak refresh];}}];}}
     state.avatar=self.avatar;[self.home applyState:state];
 }
 - (void)homeAction:(DriftHomeAction)action identifier:(NSString *)identifier{
@@ -182,8 +188,62 @@ static NSString *DriftRootDirectory(void){const char *p=getenv("POJAV_GAME_DIR")
 - (void)pickModpack{
     if(self.busy||self.modpackPicker)return;UTType *mrpack=[UTType typeWithFilenameExtension:@"mrpack"];NSArray *types=mrpack?@[UTTypeZIP,mrpack]:@[UTTypeZIP,UTTypeData];UIDocumentPickerViewController *picker=[[UIDocumentPickerViewController alloc]initForOpeningContentTypes:types asCopy:YES];picker.delegate=self;self.modpackPicker=picker;[self presentViewController:picker animated:YES completion:nil];
 }
-- (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)controller{if(controller==self.modpackPicker)self.modpackPicker=nil;}
+- (BOOL)avatarAccountIsCurrent:(NSString *)identifier{
+    return identifier.length&&[identifier isEqual:getPrefObject(@"internal.selected_account")]&&[identifier isEqual:BaseAuthenticator.current.authData[@"accountId"]]&&!self.accountService.busy;
+}
+- (BOOL)avatarEditIsCurrent:(NSString *)token{
+    return token.length&&[self.avatarEditToken isEqual:token]&&[self avatarAccountIsCurrent:self.avatarEditID];
+}
+- (void)finishAvatarEdit{
+    self.avatarEditID=nil;self.avatarEditToken=nil;self.avatarPhotoPicker=nil;self.avatarFilePicker=nil;self.avatarCrop=nil;self.avatarIdentity=nil;self.avatarRequestToken=nil;
+    [self.accountService refreshAccounts];[self refresh];
+}
+- (void)editAvatar:(NSString *)identifier action:(NSString *)action{
+    if(self.busy||self.presentedViewController||![self avatarAccountIsCurrent:identifier])return;
+    self.avatarEditID=identifier;NSString *token=NSUUID.UUID.UUIDString;self.avatarEditToken=token;
+    __weak typeof(self) weak=self;
+    if([action isEqual:@"reset"]){
+        UIAlertController *a=[UIAlertController alertControllerWithTitle:@"Reset avatar?" message:@"Remove your custom image and restore the account artwork." preferredStyle:UIAlertControllerStyleAlert];
+        [a addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:^(UIAlertAction *x){[weak finishAvatarEdit];}]];
+        [a addAction:[UIAlertAction actionWithTitle:@"Reset" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x){if([weak avatarEditIsCurrent:token]){[[AvatarManager sharedManager] removeAvatarForAccount:identifier];BOOL remains=[[AvatarManager sharedManager] hasCustomAvatarForAccount:identifier];[weak finishAvatarEdit];if(remains)[weak alert:@"The custom avatar could not be removed."];}else [weak finishAvatarEdit];}]];
+        [self presentViewController:a animated:YES completion:nil];return;
+    }
+    UIViewController *picker=nil;
+    if([action isEqual:@"photo"]){
+        PHPickerConfiguration *config=[[PHPickerConfiguration alloc]init];config.filter=PHPickerFilter.imagesFilter;config.selectionLimit=1;self.avatarPhotoPicker=[[PHPickerViewController alloc]initWithConfiguration:config];self.avatarPhotoPicker.delegate=self;picker=self.avatarPhotoPicker;
+    }else if([action isEqual:@"file"]){
+        self.avatarFilePicker=[[UIDocumentPickerViewController alloc]initForOpeningContentTypes:@[UTTypeImage] asCopy:YES];self.avatarFilePicker.delegate=self;picker=self.avatarFilePicker;
+    }
+    if(!picker){[self finishAvatarEdit];return;}picker.presentationController.delegate=self;[self presentViewController:picker animated:YES completion:nil];
+}
+- (void)picker:(PHPickerViewController *)picker didFinishPicking:(NSArray<PHPickerResult *> *)results{
+    if(picker!=self.avatarPhotoPicker)return;NSString *token=self.avatarEditToken;NSItemProvider *provider=results.firstObject.itemProvider;self.avatarPhotoPicker=nil;
+    [picker dismissViewControllerAnimated:YES completion:^{
+        if(![self avatarEditIsCurrent:token]||![provider canLoadObjectOfClass:UIImage.class]){[self finishAvatarEdit];return;}
+        [provider loadObjectOfClass:UIImage.class completionHandler:^(id object,NSError *error){dispatch_async(dispatch_get_main_queue(),^{if(![self.avatarEditToken isEqual:token])return;[self cropAvatar:[object isKindOfClass:UIImage.class]?object:nil token:token];});}];
+    }];
+}
+- (void)cropAvatar:(UIImage *)image token:(NSString *)token{
+    if(![self avatarEditIsCurrent:token]||!image||image.size.width<1||image.size.height<1){[self finishAvatarEdit];[self alert:@"The image or selected account is unavailable."];return;}
+    DriftAvatarCropViewController *crop=[[DriftAvatarCropViewController alloc]initWithImage:image dark:self.themeDark];crop.modalPresentationStyle=UIModalPresentationFormSheet;crop.modalInPresentation=YES;self.avatarCrop=crop;__weak typeof(self) weak=self;__weak DriftAvatarCropViewController *weakCrop=crop;
+    crop.didCancel=^{[weakCrop dismissViewControllerAnimated:YES completion:^{[weak finishAvatarEdit];}];};
+    crop.didChoose=^(UIImage *result){
+        if(![weak avatarEditIsCurrent:token]){[weakCrop dismissViewControllerAnimated:YES completion:^{[weak finishAvatarEdit];[weak alert:@"The selected account changed."];}];return;}
+        NSString *identifier=weak.avatarEditID;
+        [[AvatarManager sharedManager] saveAvatarForAccount:identifier image:result withCompletion:^(BOOL success,NSError *error){[weakCrop dismissViewControllerAnimated:YES completion:^{[weak finishAvatarEdit];if(!success)[weak alert:error.localizedDescription?:@"Could not save avatar."];}];}];
+    };
+    [self presentViewController:crop animated:YES completion:nil];
+}
+- (void)presentationControllerDidDismiss:(UIPresentationController *)presentationController{
+    if(presentationController.presentedViewController==self.avatarPhotoPicker||presentationController.presentedViewController==self.avatarFilePicker)[self finishAvatarEdit];
+}
+- (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)controller{if(controller==self.modpackPicker)self.modpackPicker=nil;else if(controller==self.avatarFilePicker)[self finishAvatarEdit];}
 - (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls{
+    if(controller==self.avatarFilePicker){NSString *token=self.avatarEditToken;self.avatarFilePicker=nil;NSURL *url=urls.firstObject;
+        BOOL scoped=[url startAccessingSecurityScopedResource];UIImage *image=url?[UIImage imageWithContentsOfFile:url.path]:nil;if(scoped)[url stopAccessingSecurityScopedResource];
+        // The system document picker dismisses itself. Present only after it leaves.
+        dispatch_async(dispatch_get_main_queue(),^{if(controller.presentingViewController)[controller dismissViewControllerAnimated:YES completion:^{[self cropAvatar:image token:token];}];else [self cropAvatar:image token:token];});return;
+    }
     if(controller!=self.modpackPicker)return;self.modpackPicker=nil;NSURL *url=urls.firstObject;if(!url||![@[@"zip",@"mrpack"] containsObject:url.pathExtension.lowercaseString]){[self alert:@"Choose a .zip or .mrpack archive."];return;}if(!self.busy)[self reviewModpack:[self.creationService reviewControllerWithDark:self.themeDark localURL:url]];
 }
 - (void)reviewRemote:(DriftCatalogRecord *)record release:(DriftAssetRelease *)release{[self reviewModpack:[self.creationService reviewControllerWithDark:self.themeDark record:record release:release]];}

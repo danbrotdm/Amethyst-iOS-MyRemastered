@@ -14,6 +14,7 @@
 #import "DriftLiveAI.h"
 #import "DriftLiveResources.h"
 #import "DriftLiveProfileConfig.h"
+#import "DriftLiveInstanceStorage.h"
 #import "DriftLaunchCoordinator.h"
 #import "authenticator/BaseAuthenticator.h"
 #import "PLProfiles.h"
@@ -64,6 +65,7 @@ static NSString *DriftRootDirectory(void){const char *p=getenv("POJAV_GAME_DIR")
 @property(nonatomic,strong) DriftLiveAI *aiService;
 @property(nonatomic,strong) DriftLiveResources *resourceService;
 @property(nonatomic,strong) DriftLiveProfileConfig *profileConfig;
+@property(nonatomic,strong) DriftLiveInstanceStorage *storageService;
 @property(nonatomic,strong) DriftLaunchCoordinator *launch;
 @property(nonatomic,copy) NSString *pendingProfile,*pendingVersion,*pendingStore,*pendingDirectory,*avatarIdentity;
 @property(nonatomic,strong) UIImage *avatar;
@@ -93,10 +95,10 @@ static NSString *DriftRootDirectory(void){const char *p=getenv("POJAV_GAME_DIR")
 - (void)viewDidAppear:(BOOL)animated{[super viewDidAppear:animated];[self.launch hostDidAppear];[self refresh];}
 - (void)viewDidDisappear:(BOOL)animated{[super viewDidDisappear:animated];[self.launch hostDidDisappear];}
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations{return AmeGameLandscapeLockActive()?UIInterfaceOrientationMaskLandscape:UIInterfaceOrientationMaskAllButUpsideDown;}
-- (BOOL)busy{return self.launch.busy||self.accountService.busy||self.creationService.busy||self.aiService.busy||self.resourceService.busy||self.profileConfig.busy||self.avatarEditToken.length;}
+- (BOOL)busy{return self.launch.busy||self.accountService.busy||self.creationService.busy||self.aiService.busy||self.resourceService.busy||self.profileConfig.busy||self.storageService.busy||self.avatarEditToken.length;}
 - (void)bindRoutes{
     __weak typeof(self) weak=self;
-    self.canSelectTab=^BOOL(NSInteger index){if(weak.accountService.busy||weak.avatarEditToken.length)return index==0;if(weak.resourceService.busy||weak.profileConfig.busy)return index==3;if(weak.launch.busy)return index==0||index==1;return YES;};
+    self.canSelectTab=^BOOL(NSInteger index){if(weak.accountService.busy||weak.avatarEditToken.length)return index==0;if(weak.resourceService.busy||weak.profileConfig.busy||weak.storageService.busy)return index==3;if(weak.launch.busy)return index==0||index==1;return YES;};
     self.didSelectTab=^(NSInteger index){[weak refresh];if(weak.launch.busy&&index==1)[weak.downloads showDownloadCenter];if(weak.launchPage&&!weak.launch.busy&&index==0&&[weak.routes topOfTab:0]==weak.launchPage){weak.launchPage=nil;[weak.routes popTab:0];}};
     self.home.didAct=^(DriftHomeAction action,NSString *identifier){[weak homeAction:action identifier:identifier];};
     self.instances.didAct=^(DriftInstanceAction action,NSString *identifier,NSString *route){[weak instanceAction:action identifier:identifier route:route];};
@@ -164,6 +166,11 @@ static NSString *DriftRootDirectory(void){const char *p=getenv("POJAV_GAME_DIR")
     }
 }
 - (void)openInstanceRoute:(NSString *)route identifier:(NSString *)identifier{
+    if([@[@"files",@"modpack-export"] containsObject:route]){
+        DriftLiveInstanceStorage*service=[DriftLiveInstanceStorage new];DriftProfileConfigViewController*page=[service pageForProfile:identifier export:[route isEqual:@"modpack-export"] dark:self.themeDark];if(!page){[self alert:@"The exact instance directory is unavailable."];return;}
+        self.storageService=service;__weak typeof(self) weak=self;service.canMutate=^BOOL{return !weak.launch.busy&&!weak.creationService.busy&&!weak.accountService.busy&&!weak.aiService.busy&&!weak.resourceService.busy&&!weak.profileConfig.busy;};
+        service.didReturn=^{weak.storageService=nil;[weak.routes popTab:3];[weak refresh];};[self.routes push:page tab:3];return;
+    }
     NSDictionary *kinds=@{@"manage-mods":@"mod",@"manage-shaders":@"shader",@"manage-resources":@"resourcepack",@"manage-data":@"datapack",@"manage-worlds":@"world"};
     NSString *kind=kinds[route];if(!kind){
         DriftLiveProfileConfig *service=[DriftLiveProfileConfig new];DriftProfileConfigViewController *editor=[service editorForProfile:identifier route:route dark:self.themeDark];
@@ -189,7 +196,7 @@ static NSString *DriftRootDirectory(void){const char *p=getenv("POJAV_GAME_DIR")
     if(self.busy||self.modpackPicker)return;UTType *mrpack=[UTType typeWithFilenameExtension:@"mrpack"];NSArray *types=mrpack?@[UTTypeZIP,mrpack]:@[UTTypeZIP,UTTypeData];UIDocumentPickerViewController *picker=[[UIDocumentPickerViewController alloc]initForOpeningContentTypes:types asCopy:YES];picker.delegate=self;self.modpackPicker=picker;[self presentViewController:picker animated:YES completion:nil];
 }
 - (BOOL)avatarAccountIsCurrent:(NSString *)identifier{
-    return identifier.length&&[identifier isEqual:getPrefObject(@"internal.selected_account")]&&[identifier isEqual:BaseAuthenticator.current.authData[@"accountId"]]&&!self.accountService.busy;
+    BaseAuthenticator *account=BaseAuthenticator.current;return identifier.length&&[identifier isEqual:getPrefObject(@"internal.selected_account")]&&[identifier isEqual:account.authData[@"accountId"]]&&!self.accountService.busy;
 }
 - (BOOL)avatarEditIsCurrent:(NSString *)token{
     return token.length&&[self.avatarEditToken isEqual:token]&&[self avatarAccountIsCurrent:self.avatarEditID];

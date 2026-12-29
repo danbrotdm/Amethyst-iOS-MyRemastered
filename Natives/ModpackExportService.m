@@ -14,10 +14,10 @@
 /// 计算文件 sha512（分块读取）
 - (nullable NSString *)sha512ForFileAtPath:(NSString *)path;
 /// 将目录递归写入 zip
-- (void)addDirectoryToArchive:(UZKArchive *)archive
+- (BOOL)addDirectoryToArchive:(UZKArchive *)archive
                       dirPath:(NSString *)dirPath
                   prefixInZip:(NSString *)prefixInZip
-                     progress:(void (^_Nullable)(NSUInteger done, NSUInteger total))progress;
+                     progress:(void (^_Nullable)(NSUInteger done, NSUInteger total))progress error:(NSError **)error;
 /// 内部使用：检查取消信号
 - (BOOL)checkCancelledWithError:(NSError **)error;
 @end
@@ -101,9 +101,6 @@
         [files addObject:@"servers.dat_old"];
         [files addObject:@"realms_persistence.json"];
     }
-    if (options & ModpackExportFileGameSettings) {
-        [files addObject:@"launcher_profiles.json"];
-    }
     return [files copy];
 }
 
@@ -164,10 +161,11 @@
 
     NSString *lastVersionId = profile[@"lastVersionId"] ?: @"";
     NSString *gameDirAbsolute = [self resolveAbsoluteGameDirForProfile:profileName];
-    if (gameDirAbsolute.length == 0) {
-        const char *env = getenv("POJAV_GAME_DIR");
-        gameDirAbsolute = env ? [NSString stringWithUTF8String:env] : NSHomeDirectory();
+    if (!gameDirAbsolute.length||![[NSFileManager.defaultManager attributesOfItemAtPath:gameDirAbsolute error:nil][NSFileType] isEqual:NSFileTypeDirectory]) {
+        if(error)*error=[NSError errorWithDomain:@"ModpackExportService" code:3 userInfo:@{NSLocalizedDescriptionKey:@"The exact instance directory is unavailable."}];
+        return NO;
     }
+    gameDirAbsolute=gameDirAbsolute.stringByResolvingSymlinksInPath;
 
     // 2. 解析 loader 和 mc 版本
     NSDictionary *versionInfo = [ModpackExportService parseVersionId:lastVersionId];
@@ -194,14 +192,13 @@
     NSFileManager *fm = [NSFileManager defaultManager];
     NSString *modsDir = [gameDirAbsolute stringByAppendingPathComponent:@"mods"];
     NSMutableArray<NSDictionary *> *modFiles = [NSMutableArray new];
-    if ([fm fileExistsAtPath:modsDir]) {
+    if ((fileOptions & ModpackExportFileMods) && [[fm attributesOfItemAtPath:modsDir error:nil][NSFileType] isEqual:NSFileTypeDirectory] && [modsDir.stringByStandardizingPath isEqual:modsDir.stringByResolvingSymlinksInPath]) {
         // 嵌套目录扫描（部分整合包 mod 分子目录存放）
         NSDirectoryEnumerator *enumerator = [fm enumeratorAtPath:modsDir];
         NSString *relativePath;
         while ((relativePath = [enumerator nextObject])) {
             NSString *fullPath = [modsDir stringByAppendingPathComponent:relativePath];
-            BOOL isDir = NO;
-            if (![fm fileExistsAtPath:fullPath isDirectory:&isDir] || isDir) continue;
+            if (![fullPath.stringByStandardizingPath isEqual:fullPath.stringByResolvingSymlinksInPath]||![[fm attributesOfItemAtPath:fullPath error:nil][NSFileType] isEqual:NSFileTypeRegular]) continue;
             // 只包含 .jar 文件（不包含 .disabled）
             if (![relativePath hasSuffix:@".jar"]) continue;
             NSDictionary *attrs = [fm attributesOfItemAtPath:fullPath error:nil];
@@ -656,9 +653,7 @@
         loaderVersion ?: @"",
         [[NSDate date] description]];
     NSData *infoData = [infoContent dataUsingEncoding:NSUTF8StringEncoding];
-    if (infoData) {
-        [archive writeData:infoData filePath:@".minecraft/AMETHYST_INFO.txt" error:nil];
-    }
+    if (!infoData || ![archive writeData:infoData filePath:@".minecraft/AMETHYST_INFO.txt" error:error]) return NO;
 
     // 写入 .minecraft/<...> 前缀
     if (![self writeOverridesToArchive:archive
@@ -735,134 +730,60 @@
     NSArray<NSString *> *overrideDirs = [ModpackExportService overrideDirectoriesForOptions:fileOptions];
     NSArray<NSString *> *overrideFiles = [ModpackExportService overrideFilesForOptions:fileOptions];
 
-    NSUInteger totalItems = overrideDirs.count + overrideFiles.count;
-    if (totalItems == 0) {
-        progress(baseProgress + progressRange, localize(@"i18n_str_1264", nil));
-        return YES;
-    }
-
-    __block NSUInteger processed = 0;
-    __block NSError *blockError = nil;
-
-    // 计算每个目录的文件总数，用于精确进度
-    NSUInteger totalFiles = 0;
-    for (NSString *dir in overrideDirs) {
-        NSString *dirPath = [gameDirAbsolute stringByAppendingPathComponent:dir];
-        if (![fm fileExistsAtPath:dirPath]) continue;
-        NSDirectoryEnumerator *e = [fm enumeratorAtPath:dirPath];
-        NSString *rel;
-        while ((rel = [e nextObject])) {
-            NSString *full = [dirPath stringByAppendingPathComponent:rel];
-            BOOL isDir = NO;
-            if ([fm fileExistsAtPath:full isDirectory:&isDir] && !isDir) {
-                totalFiles++;
+    NSUInteger totalItems=overrideDirs.count+overrideFiles.count,processed=0;
+    for(NSString *dir in overrideDirs){
+        if([self checkCancelledWithError:error])return NO;
+        NSString *path=[gameDirAbsolute stringByAppendingPathComponent:dir];
+        NSDictionary *attr=[fm attributesOfItemAtPath:path error:nil];
+        if(attr){
+            if(![attr[NSFileType] isEqual:NSFileTypeDirectory]||![path.stringByStandardizingPath isEqual:path.stringByResolvingSymlinksInPath]){
+                if(error)*error=[NSError errorWithDomain:@"ModpackExportService" code:10 userInfo:@{NSLocalizedDescriptionKey:[NSString stringWithFormat:@"Unsafe export directory: %@",dir]}];return NO;
             }
+            NSUInteger current=processed;
+            if(![self addDirectoryToArchive:archive dirPath:path prefixInZip:[NSString stringWithFormat:@"%@/%@",zipPrefix,dir] progress:^(NSUInteger done,NSUInteger total){double fraction=total?(double)done/(double)total:1;progress(baseProgress+progressRange*(current+fraction)/MAX(1,totalItems),dir);} error:error])return NO;
         }
-    }
-    totalFiles += overrideFiles.count;
-    if (totalFiles == 0) {
-        progress(baseProgress + progressRange, localize(@"i18n_str_1264", nil));
-        return YES;
-    }
-
-    __block NSUInteger processedFiles = 0;
-
-    // 打包目录
-    for (NSString *dir in overrideDirs) {
-        if ([self checkCancelledWithError:error]) return NO;
-        NSString *dirPath = [gameDirAbsolute stringByAppendingPathComponent:dir];
-        if (![fm fileExistsAtPath:dirPath]) {
-            processed++;
-            continue;
-        }
-        NSString *prefixInZip = [NSString stringWithFormat:@"%@/%@", zipPrefix, dir];
-        [self addDirectoryToArchive:archive
-                            dirPath:dirPath
-                        prefixInZip:prefixInZip
-                           progress:^(NSUInteger done, NSUInteger total) {
-            processedFiles = done;
-            double p = baseProgress + progressRange * ((double)processedFiles / (double)totalFiles);
-            progress(p, [NSString stringWithFormat:localize(@"i18n_str_489", nil), zipPrefix, dir]);
-        }];
         processed++;
     }
-
-    // 打包单个文件
-    for (NSString *file in overrideFiles) {
-        if ([self checkCancelledWithError:error]) return NO;
-        NSString *filePath = [gameDirAbsolute stringByAppendingPathComponent:file];
-        if ([fm fileExistsAtPath:filePath]) {
-            NSData *data = [NSData dataWithContentsOfFile:filePath];
-            if (data) {
-                NSError *writeErr = nil;
-                [archive writeData:data
-                          filePath:[NSString stringWithFormat:@"%@/%@", zipPrefix, file]
-                             error:&writeErr];
-                if (writeErr) {
-                    NSLog(@"[ModpackExport] Warning: failed to write %@/%@: %@", zipPrefix, file, writeErr.localizedDescription);
-                }
+    for(NSString *file in overrideFiles){
+        if([self checkCancelledWithError:error])return NO;
+        NSString *path=[gameDirAbsolute stringByAppendingPathComponent:file];
+        NSDictionary *attr=[fm attributesOfItemAtPath:path error:nil];
+        if(attr){
+            if(![attr[NSFileType] isEqual:NSFileTypeRegular]||![path.stringByStandardizingPath isEqual:path.stringByResolvingSymlinksInPath]){
+                if(error)*error=[NSError errorWithDomain:@"ModpackExportService" code:11 userInfo:@{NSLocalizedDescriptionKey:[NSString stringWithFormat:@"Unsafe export file: %@",file]}];return NO;
             }
+            NSData *data=[NSData dataWithContentsOfFile:path options:0 error:error];if(!data||![archive writeData:data filePath:[NSString stringWithFormat:@"%@/%@",zipPrefix,file] error:error])return NO;
         }
-        processedFiles++;
-        double p = baseProgress + progressRange * ((double)processedFiles / (double)totalFiles);
-        progress(p, [NSString stringWithFormat:localize(@"i18n_str_489", nil), zipPrefix, file]);
-        processed++;
+        processed++;progress(baseProgress+progressRange*processed/MAX(1,totalItems),file);
     }
-
-    if (blockError) {
-        if (error) *error = blockError;
-        return NO;
-    }
-    return YES;
+    return ![self checkCancelledWithError:error];
 }
 
-#pragma mark - 辅助方法
+#pragma mark - Archive entries
 
-- (void)addDirectoryToArchive:(UZKArchive *)archive
-                      dirPath:(NSString *)dirPath
-                  prefixInZip:(NSString *)prefixInZip
-                     progress:(void (^_Nullable)(NSUInteger done, NSUInteger total))progress {
-    NSFileManager *fileManager = [NSFileManager defaultManager];
-
-    // 先统计文件总数
-    NSUInteger total = 0;
-    NSDirectoryEnumerator *counter = [fileManager enumeratorAtPath:dirPath];
-    NSString *relPath;
-    while ((relPath = [counter nextObject])) {
-        NSString *fullPath = [dirPath stringByAppendingPathComponent:relPath];
-        BOOL isDir = NO;
-        if ([fileManager fileExistsAtPath:fullPath isDirectory:&isDir] && !isDir) {
-            total++;
-        }
+- (BOOL)addDirectoryToArchive:(UZKArchive *)archive dirPath:(NSString *)dirPath prefixInZip:(NSString *)prefixInZip progress:(void (^_Nullable)(NSUInteger,NSUInteger))progress error:(NSError **)error {
+    NSFileManager *fm=NSFileManager.defaultManager;
+    __block NSError *enumerationError=nil;
+    NSDirectoryEnumerator *enumerator=[fm enumeratorAtURL:[NSURL fileURLWithPath:dirPath] includingPropertiesForKeys:nil options:0 errorHandler:^BOOL(NSURL *url,NSError *e){enumerationError=e;return NO;}];
+    NSMutableArray<NSString *> *files=[NSMutableArray array];
+    for(NSURL *url in enumerator){
+        if([self checkCancelledWithError:error])return NO;
+        NSString *path=url.path;NSDictionary *attrs=[fm attributesOfItemAtPath:path error:error];
+        if(!attrs)return NO;
+        if(![path.stringByStandardizingPath isEqual:path.stringByResolvingSymlinksInPath]){if(error)*error=[NSError errorWithDomain:@"ModpackExportService" code:12 userInfo:@{NSLocalizedDescriptionKey:@"Symbolic links are not included in exports."}];return NO;}
+        if([attrs[NSFileType] isEqual:NSFileTypeRegular])[files addObject:path];
+        else if(![attrs[NSFileType] isEqual:NSFileTypeDirectory]){if(error)*error=[NSError errorWithDomain:@"ModpackExportService" code:13 userInfo:@{NSLocalizedDescriptionKey:@"Unsupported file in export directory."}];return NO;}
     }
-    if (total == 0) {
-        if (progress) progress(0, 0);
-        return;
+    if(enumerationError){if(error)*error=enumerationError;return NO;}
+    NSUInteger done=0;NSString *prefix=[dirPath stringByAppendingString:@"/"];
+    for(NSString *path in files){
+        if([self checkCancelledWithError:error])return NO;
+        if(![path hasPrefix:prefix]||![path.stringByStandardizingPath isEqual:path.stringByResolvingSymlinksInPath]||![[fm attributesOfItemAtPath:path error:nil][NSFileType] isEqual:NSFileTypeRegular]){if(error)*error=[NSError errorWithDomain:@"ModpackExportService" code:14 userInfo:@{NSLocalizedDescriptionKey:@"An export file changed during preparation."}];return NO;}
+        NSData *data=[NSData dataWithContentsOfFile:path options:0 error:error];
+        if(!data||![archive writeData:data filePath:[NSString stringWithFormat:@"%@/%@",prefixInZip,[path substringFromIndex:prefix.length]] error:error])return NO;
+        done++;if(progress)progress(done,files.count);
     }
-
-    NSDirectoryEnumerator *enumerator = [fileManager enumeratorAtPath:dirPath];
-    NSUInteger done = 0;
-    while ((relPath = [enumerator nextObject])) {
-        // 取消检查点
-        @synchronized(self) {
-            if (self.cancelled) {
-                if (progress) progress(done, total);
-                return;
-            }
-        }
-
-        NSString *fullPath = [dirPath stringByAppendingPathComponent:relPath];
-        BOOL isDir = NO;
-        if (![fileManager fileExistsAtPath:fullPath isDirectory:&isDir] || isDir) continue;
-
-        NSData *data = [NSData dataWithContentsOfFile:fullPath];
-        if (!data) continue;
-
-        NSString *zipPath = [NSString stringWithFormat:@"%@/%@", prefixInZip, relPath];
-        [archive writeData:data filePath:zipPath error:nil];
-        done++;
-        if (progress) progress(done, total);
-    }
+    return ![self checkCancelledWithError:error];
 }
 
 - (nullable NSString *)resolveAbsoluteGameDirForProfile:(NSString *)profileName {

@@ -713,6 +713,7 @@ add_executable(AngelAuraAmethyst
   DriftLiveResources.m
   Drift/DriftProfileConfigViewController.m
   DriftLiveProfileConfig.m
+  DriftLiveInstanceStorage.m
   Drift/DriftLoaderPickerViewController.m
   DriftLiveLoader.m
   Drift/DriftAvatarCropViewController.m
@@ -771,6 +772,7 @@ target_link_libraries(AngelAuraAmethyst
   "-framework UIKit"
   "-framework UniformTypeIdentifiers"
   "-framework PhotosUI"
+  "-framework QuickLook"
   "-framework UnzipKit"
   "-framework WebKit"
   "-weak_framework SafariServices"

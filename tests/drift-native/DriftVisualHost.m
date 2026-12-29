@@ -9,6 +9,7 @@
 #import "../../Natives/Drift/DriftCatalogViewController.h"
 #import "../../Natives/Drift/DriftDownloadTabViewController.h"
 #import "../../Natives/Drift/DriftCreateInstanceViewController.h"
+#import "../../Natives/Drift/DriftSettingsViewController.h"
 
 void DriftCheckNavigation(DriftNavigationView *,DriftLayout);
 void DriftCheckHome(DriftHomeView *,DriftLayout);
@@ -22,6 +23,8 @@ DriftCreateInstanceViewController *DriftCreationFixture(void);
 DriftModpackReviewViewController *DriftModpackFixture(void);
 void DriftCheckCreation(DriftCreateInstanceViewController *);
 void DriftCheckModpackReview(DriftModpackReviewViewController *);
+DriftSettingsViewController *DriftSettingsFixture(void);
+void DriftCheckSettings(DriftSettingsViewController *);
 void DriftCheckCatalogNavigation(DriftDownloadTabViewController *,DriftCatalogViewController *,DriftDownloadCenterViewController *);
 static DriftNavigationView *FindNav(UIView *view){
     if([view isKindOfClass:DriftNavigationView.class])return (DriftNavigationView *)view;
@@ -63,7 +66,8 @@ static void WriteTestFile(NSString *name, NSString *value) {
 @property(nonatomic,strong) DriftDownloadTabViewController *downloadTab;
 @property(nonatomic,strong) DriftCreateInstanceViewController *creation;
 @property(nonatomic,strong) DriftModpackReviewViewController *modpack;
-@property(nonatomic) BOOL showDownloads,showInstances,showInstanceDetail,showCatalog,showAssetReview,showCreate,showModpack;
+@property(nonatomic,strong) DriftSettingsViewController *settings;
+@property(nonatomic) BOOL showDownloads,showInstances,showInstanceDetail,showCatalog,showAssetReview,showCreate,showModpack,showSettings,showSettingsPanel;
 @property(nonatomic) NSInteger attempts;
 @property(nonatomic) UIInterfaceOrientation desired;
 @end
@@ -112,7 +116,9 @@ static void WriteTestFile(NSString *name, NSString *value) {
     else [self.shell registerDestination:self.instances atIndex:3];
     self.showInstanceDetail=[testScreen isEqualToString:@"instance-detail"];
     self.showInstances=self.showInstanceDetail||[testScreen isEqualToString:@"instances"];
-    if(self.showInstances||self.showCreate||self.showModpack)[self.shell selectDestination:3];
+    self.showSettingsPanel=[testScreen isEqual:@"settings-panel"];self.showSettings=self.showSettingsPanel||[testScreen isEqual:@"settings"];
+    if(self.showSettings){self.settings=DriftSettingsFixture();[self.shell registerDestination:self.settings atIndex:4];[self.shell selectDestination:4];}
+    else if(self.showInstances||self.showCreate||self.showModpack)[self.shell selectDestination:3];
     else if(self.showDownloads||self.showCatalog)[self.shell selectDestination:1];
     self.window.rootViewController=self.shell;[self.window makeKeyAndVisible];
     WriteTestFile(@"stage.txt",@"window visible");
@@ -138,6 +144,7 @@ static void WriteTestFile(NSString *name, NSString *value) {
         DriftCheckNavigation(FindNav(self.shell.view),layout);
         DriftCheckProfileLibrary();DriftCheckCatalogData();
         if(self.showDownloads){if(self.shell.selectedIndex!=1)@throw [NSException exceptionWithName:@"DownloadRoute" reason:@"Destination not selected" userInfo:nil];DriftCheckDownloads(self.downloads);}
+        else if(self.showSettings){DriftCheckSettings(self.settings);if(self.showSettingsPanel)[self.settings showSettingsRoute:@"settings-video"];[self.settings.view layoutIfNeeded];}
         else if(self.showCreate)DriftCheckCreation(self.creation);
         else if(self.showModpack)DriftCheckModpackReview(self.modpack);
         else if(self.showCatalog){if(self.shell.selectedIndex!=1)@throw [NSException exceptionWithName:@"CatalogRoute" reason:@"Destination not selected" userInfo:nil];DriftCheckCatalog(self.catalog);DriftCheckCatalogNavigation(self.downloadTab,self.catalog,self.downloads);if(self.showAssetReview)DriftCheckAssetReview(self.downloadTab);}

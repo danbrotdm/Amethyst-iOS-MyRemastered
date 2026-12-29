@@ -129,8 +129,9 @@ static void DriftInstanceSurface(UIView *view,BOOL dark,CGFloat radius){
     }
     if(!rows.count)[self.body addArrangedSubview:DriftInstanceText(NSLocalizedString(@"No matching instances",nil),14,UIFontWeightRegular,DriftColor(DriftMuted,self.dark,NO))];
     for(NSUInteger i=0;i<rows.count;){
-        if(self.wide&&!self.picker&&i+1<rows.count){
-            UIStackView *pair=DriftInstanceHorizontal(@[rows[i],rows[i+1]],8);pair.alignment=UIStackViewAlignmentFill;pair.distribution=UIStackViewDistributionFillEqually;[self.body addArrangedSubview:pair];i+=2;
+        if(self.wide&&!self.picker&&rows.count>1){
+            UIView *right=i+1<rows.count?rows[i+1]:[UIView new];
+            UIStackView *pair=DriftInstanceHorizontal(@[rows[i],right],8);pair.alignment=UIStackViewAlignmentFill;pair.distribution=UIStackViewDistributionFillEqually;[self.body addArrangedSubview:pair];i+=2;
         }else{[self.body addArrangedSubview:rows[i++]];}
     }
     if(!self.picker){
@@ -147,7 +148,7 @@ static void DriftInstanceSurface(UIView *view,BOOL dark,CGFloat radius){
 - (void)renderOverview{
     DriftInstanceSummary *p=[self.library profileWithIdentifier:self.viewedIdentifier];if(!p)return;
     BOOL selected=[p.identifier isEqual:self.library.selected.identifier];
-    NSString *subtitle=[NSString stringWithFormat:@"%@ · %@",p.version.length?p.version:NSLocalizedString(@"Version not selected",nil),p.javaRuntime];
+    NSString *subtitle=[NSString stringWithFormat:@"%@ · %@",p.displayVersion.length?p.displayVersion:NSLocalizedString(@"Version not selected",nil),p.javaRuntime];
     DriftInstanceRow *hero=[[DriftInstanceRow alloc]initWithTitle:p.name subtitle:subtitle icon:p.icon tile:p.tileColor trail:selected?NSLocalizedString(@"Current",nil):@"" dark:self.dark];hero.userInteractionEnabled=NO;hero.accessibilityTraits=UIAccessibilityTraitStaticText;
     [self.body addArrangedSubview:hero];
     UIButton *play=DriftInstanceActionButton(NSLocalizedString(@"Play",nil),@"drift.instance.play",YES,self.dark);play.enabled=p.version.length>0;

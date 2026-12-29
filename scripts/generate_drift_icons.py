@@ -15,7 +15,7 @@ with tempfile.TemporaryDirectory(prefix='drift-icons-') as tmp:
 const names=['home','download','ai','instances','settings'];
 const result={};
 for(const k of names){result[k]=icon(k,24,false);result[k+'-active']=icon(k,24,true);}
-for(const k of ['logo','more','account','down','play','grassblock','weave','anvil','shard','sun','packs'])result[k]=icon(k,24,false);
+for(const k of Object.keys(I))result[k]=icon(k,24,false);
 console.log(JSON.stringify(result));
 """)
     defs=json.loads(subprocess.check_output(['node',str(src)],text=True))

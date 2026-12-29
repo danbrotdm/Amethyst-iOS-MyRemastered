@@ -4,7 +4,7 @@
 NS_ASSUME_NONNULL_BEGIN
 /// Real store identity is the profile dictionary key, not the display name.
 @interface DriftInstanceSummary : DriftProfileSummary
-@property(nonatomic,copy) NSString *version,*loader,*javaRuntime;
+@property(nonatomic,copy) NSString *version,*displayVersion,*loader,*javaRuntime;
 @property(nonatomic) NSTimeInterval lastPlayed;
 @end
 

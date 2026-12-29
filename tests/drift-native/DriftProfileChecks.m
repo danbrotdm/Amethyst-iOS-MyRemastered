@@ -20,6 +20,7 @@ void DriftCheckProfileLibrary(void){
     Require([library profileWithIdentifier:@"missing-version"].version.length==0,@"Missing version must not be presented as installed or launchable");
     Require([[[library profileWithIdentifier:@"stable-b"] javaRuntime] isEqual:@"Java 21"],@"Mojang javaVersion dictionary must be read accurately");
     Require([[library profileWithIdentifier:@"stable-b"].subtitle containsString:@"Fabric"],@"Actual loader id should be rendered");
+    Require([[library profileWithIdentifier:@"stable-b"].displayVersion isEqual:@"1.21.1"]&&[[library profileWithIdentifier:@"stable-b"].version isEqual:@"fabric-loader-0.16.0-1.21.1"],@"Display Minecraft version separately without losing exact launch identity");
     Require([library profileWithIdentifier:@"does-not-exist"]==nil,@"Unknown profile identifier must not resolve");
     DriftProfileLibrary *empty=[[DriftProfileLibrary alloc]initWithProfiles:@{} selectedIdentifier:@"stale"];
     Require(!empty.selected&&empty.profiles.count==0&&empty.recents.count==0,@"No sample instance may be inserted into empty model");

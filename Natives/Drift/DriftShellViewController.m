@@ -4,6 +4,8 @@
 #import "DriftHomeView.h"
 #import "DriftDownloadCenterViewController.h"
 #import "DriftInstancesViewController.h"
+#import "DriftCatalogViewController.h"
+#import "DriftDownloadTabViewController.h"
 
 @interface DriftShellViewController ()
 @property(nonatomic,strong) NSMutableDictionary<NSNumber *,UIViewController *> *destinations;
@@ -109,6 +111,12 @@
             [v layoutIfNeeded];
         }else if([self.activeController isKindOfClass:DriftInstancesViewController.class]){
             [(DriftInstancesViewController *)self.activeController setDriftContentWidth:r.w];
+            [v layoutIfNeeded];
+        }else if([self.activeController isKindOfClass:DriftCatalogViewController.class]){
+            [(DriftCatalogViewController *)self.activeController setDriftContentWidth:r.w];
+            [v layoutIfNeeded];
+        }else if([self.activeController isKindOfClass:DriftDownloadTabViewController.class]){
+            [(DriftDownloadTabViewController *)self.activeController setDriftContentWidth:r.w];
             [v layoutIfNeeded];
         }
     }

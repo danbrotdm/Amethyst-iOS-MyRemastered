@@ -6,12 +6,17 @@
 #import "../../Natives/Drift/DriftAppearance.h"
 #import "../../Natives/Drift/DriftDownloadCenterViewController.h"
 #import "../../Natives/Drift/DriftInstancesViewController.h"
+#import "../../Natives/Drift/DriftCatalogViewController.h"
+#import "../../Natives/Drift/DriftDownloadTabViewController.h"
 
 void DriftCheckNavigation(DriftNavigationView *,DriftLayout);
 void DriftCheckHome(DriftHomeView *,DriftLayout);
 void DriftCheckDownloads(DriftDownloadCenterViewController *);
 void DriftCheckProfileLibrary(void);
 void DriftCheckInstances(DriftInstancesViewController *);
+void DriftCheckCatalogData(void);
+void DriftCheckCatalog(DriftCatalogViewController *);
+void DriftCheckCatalogNavigation(DriftDownloadTabViewController *,DriftCatalogViewController *,DriftDownloadCenterViewController *);
 static DriftNavigationView *FindNav(UIView *view){
     if([view isKindOfClass:DriftNavigationView.class])return (DriftNavigationView *)view;
     for(UIView *v in view.subviews){DriftNavigationView *found=FindNav(v);if(found)return found;}return nil;
@@ -48,7 +53,9 @@ static void WriteTestFile(NSString *name, NSString *value) {
 @property(nonatomic,strong) DriftHomeView *home;
 @property(nonatomic,strong) DriftDownloadCenterViewController *downloads;
 @property(nonatomic,strong) DriftInstancesViewController *instances;
-@property(nonatomic) BOOL showDownloads,showInstances,showInstanceDetail;
+@property(nonatomic,strong) DriftCatalogViewController *catalog;
+@property(nonatomic,strong) DriftDownloadTabViewController *downloadTab;
+@property(nonatomic) BOOL showDownloads,showInstances,showInstanceDetail,showCatalog;
 @property(nonatomic) NSInteger attempts;
 @property(nonatomic) UIInterfaceOrientation desired;
 @end
@@ -72,13 +79,21 @@ static void WriteTestFile(NSString *name, NSString *value) {
     DriftDownloadRecord *transfer=[DriftDownloadRecord new];transfer.identifier=@"fixture-transfer";transfer.name=@"Minecraft 26.4";transfer.status=@"Downloading";transfer.detail=@"65 MB / 100 MB";transfer.progress=.65;transfer.active=YES;transfer.canPause=YES;transfer.canCancel=YES;
     NSMutableArray *history=[NSMutableArray array];for(NSString *name in @[@"Java 21",@"Fabric Loader",@"Resource pack"]){DriftDownloadRecord *r=[DriftDownloadRecord new];r.identifier=name;r.name=name;r.status=@"Completed";r.successful=YES;[history addObject:r];}
     [self.downloads applyTransfers:@[transfer] history:history];
-    [self.shell registerDestination:self.downloads atIndex:1];
+    NSString *screen=NSProcessInfo.processInfo.environment[@"DRIFT_TEST_SCREEN"];
+    self.showCatalog=[screen isEqualToString:@"catalog"];
+    if(self.showCatalog){
+        self.catalog=[[DriftCatalogViewController alloc]initWithDark:YES liquid:YES];
+        self.catalog.fetch=^(DriftCatalogRequest *request,DriftCatalogReply reply){reply([DriftCatalogRecord versions:@[@{@"id":@"26.4",@"type":@"release"},@{@"id":@"26.5-snapshot",@"type":@"snapshot"},@{@"id":@"1.21.1",@"type":@"release"}] query:request.query filter:request.versionFilter],NO,nil);};
+        self.downloadTab=[[DriftDownloadTabViewController alloc]initWithCatalog:self.catalog center:self.downloads];
+        [self.shell registerDestination:self.downloadTab atIndex:1];
+    }else [self.shell registerDestination:self.downloads atIndex:1];
     self.showDownloads=[NSProcessInfo.processInfo.environment[@"DRIFT_TEST_SCREEN"] isEqualToString:@"downloads"];
     self.instances=[[DriftInstancesViewController alloc]initWithDark:YES picker:NO];
+    NSTimeInterval now=[NSDate date].timeIntervalSince1970;
     NSDictionary *fixture=@{
-        @"vanilla-profile":@{@"name":@"Vanilla",@"lastVersionId":@"26.4",@"lastPlayed":@100},
-        @"fabric-profile":@{@"name":@"Fabric",@"lastVersionId":@"fabric-loader-0.16.0-1.21.1",@"lastPlayed":@400},
-        @"old-profile":@{@"name":@"Vanilla 1.20.4",@"lastVersionId":@"1.20.4",@"lastPlayed":@200}
+        @"vanilla-profile":@{@"name":@"Vanilla",@"lastVersionId":@"26.4",@"lastPlayed":@(now-300)},
+        @"fabric-profile":@{@"name":@"Fabric",@"lastVersionId":@"fabric-loader-0.16.0-1.21.1",@"lastPlayed":@(now-86400),@"javaVersion":@21},
+        @"old-profile":@{@"name":@"Vanilla 1.20.4",@"lastVersionId":@"1.20.4",@"lastPlayed":@(now-3*86400)}
     };
     [self.instances applyLibrary:[[DriftProfileLibrary alloc]initWithProfiles:fixture selectedIdentifier:@"vanilla-profile"]];
     [self.shell registerDestination:self.instances atIndex:3];
@@ -86,7 +101,7 @@ static void WriteTestFile(NSString *name, NSString *value) {
     self.showInstanceDetail=[testScreen isEqualToString:@"instance-detail"];
     self.showInstances=self.showInstanceDetail||[testScreen isEqualToString:@"instances"];
     if(self.showInstances)[self.shell selectDestination:3];
-    else if(self.showDownloads)[self.shell selectDestination:1];
+    else if(self.showDownloads||self.showCatalog)[self.shell selectDestination:1];
     self.window.rootViewController=self.shell;[self.window makeKeyAndVisible];
     WriteTestFile(@"stage.txt",@"window visible");
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC),dispatch_get_main_queue(),^{[self captureWhenReady];});
@@ -109,8 +124,9 @@ static void WriteTestFile(NSString *name, NSString *value) {
         DriftLayout layout=self.shell.currentLayout;
         if(!FindNav(self.shell.view))@throw [NSException exceptionWithName:@"Navigation" reason:@"Missing production nav" userInfo:nil];
         DriftCheckNavigation(FindNav(self.shell.view),layout);
-        DriftCheckProfileLibrary();
+        DriftCheckProfileLibrary();DriftCheckCatalogData();
         if(self.showDownloads){if(self.shell.selectedIndex!=1)@throw [NSException exceptionWithName:@"DownloadRoute" reason:@"Destination not selected" userInfo:nil];DriftCheckDownloads(self.downloads);}
+        else if(self.showCatalog){if(self.shell.selectedIndex!=1)@throw [NSException exceptionWithName:@"CatalogRoute" reason:@"Destination not selected" userInfo:nil];DriftCheckCatalog(self.catalog);DriftCheckCatalogNavigation(self.downloadTab,self.catalog,self.downloads);}
         else if(self.showInstances){if(self.shell.selectedIndex!=3)@throw [NSException exceptionWithName:@"InstanceRoute" reason:@"Destination not selected" userInfo:nil];DriftCheckInstances(self.instances);if(self.showInstanceDetail&&![self.instances showProfileIdentifier:@"fabric-profile"])@throw [NSException exceptionWithName:@"InstanceRoute" reason:@"Unable to show detail" userInfo:nil];[self.instances.view layoutIfNeeded];}
         else DriftCheckHome(self.home,layout);
         WriteTestFile(@"stage.txt",@"native layout assertions passed; ready for simulator screenshot");

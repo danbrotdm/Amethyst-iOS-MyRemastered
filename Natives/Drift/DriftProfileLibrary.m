@@ -1,5 +1,6 @@
 #import "DriftProfileLibrary.h"
 #import "DriftAppearance.h"
+#import "../PLVersionIdentity.h"
 
 @implementation DriftInstanceSummary
 @end
@@ -28,7 +29,10 @@ static NSString *DriftProfileRuntime(id raw){
 }
 static NSString *DriftProfilePlayed(NSTimeInterval timestamp){
     if(timestamp<=0)return NSLocalizedString(@"Not played yet",nil);
-    return [NSDateFormatter localizedStringFromDate:[NSDate dateWithTimeIntervalSince1970:timestamp] dateStyle:NSDateFormatterMediumStyle timeStyle:NSDateFormatterNoStyle];
+    NSDate *date=[NSDate dateWithTimeIntervalSince1970:timestamp];NSCalendar *calendar=NSCalendar.currentCalendar;
+    if([calendar isDateInToday:date])return NSLocalizedString(@"Today",nil);
+    if([calendar isDateInYesterday:date])return NSLocalizedString(@"Yesterday",nil);
+    return [NSDateFormatter localizedStringFromDate:date dateStyle:NSDateFormatterMediumStyle timeStyle:NSDateFormatterNoStyle];
 }
 @interface DriftProfileLibrary ()
 @property(nonatomic,copy,readwrite) NSArray<DriftInstanceSummary *> *profiles,*recents;
@@ -43,9 +47,12 @@ static NSString *DriftProfilePlayed(NSTimeInterval timestamp){
             if(![key isKindOfClass:NSString.class]||![key length]||![profiles[key] isKindOfClass:NSDictionary.class])continue;
             NSDictionary *raw=profiles[key];DriftInstanceSummary *summary=[DriftInstanceSummary new];
             summary.identifier=key;summary.name=DriftProfileStringValue(raw[@"name"]);if(!summary.name.length)summary.name=key;
-            summary.version=DriftProfileStringValue(raw[@"lastVersionId"]);summary.loader=DriftProfileLoader(summary.version);
+            summary.version=DriftProfileStringValue(raw[@"lastVersionId"]);
+            NSDictionary *identity=PLParseVersionIdentity(summary.version);
+            summary.displayVersion=DriftProfileStringValue(identity[@"minecraft"]);
+            summary.loader=DriftProfileLoader(summary.version);
             summary.javaRuntime=DriftProfileRuntime(raw[@"javaVersion"]);summary.lastPlayed=DriftProfileTimestamp(raw[@"lastPlayed"]);
-            NSMutableArray *parts=[NSMutableArray arrayWithObject:summary.version.length?summary.version:NSLocalizedString(@"Version not selected",nil)];
+            NSMutableArray *parts=[NSMutableArray arrayWithObject:summary.displayVersion.length?summary.displayVersion:NSLocalizedString(@"Version not selected",nil)];
             if(summary.loader.length)[parts addObject:summary.loader];[parts addObject:DriftProfilePlayed(summary.lastPlayed)];
             summary.subtitle=[parts componentsJoinedByString:@" · "];
             BOOL fabric=[summary.loader isEqual:@"Fabric"];
@@ -89,7 +96,7 @@ static NSString *DriftProfilePlayed(NSTimeInterval timestamp){
     if(!q.length)return self.profiles;
     NSMutableArray *matches=[NSMutableArray array];
     for(DriftInstanceSummary *r in self.profiles)
-        if([r.name localizedCaseInsensitiveContainsString:q]||[r.version localizedCaseInsensitiveContainsString:q]||[r.loader localizedCaseInsensitiveContainsString:q])[matches addObject:r];
+        if([r.name localizedCaseInsensitiveContainsString:q]||[r.version localizedCaseInsensitiveContainsString:q]||[r.displayVersion localizedCaseInsensitiveContainsString:q]||[r.loader localizedCaseInsensitiveContainsString:q])[matches addObject:r];
     return matches;
 }
 @end

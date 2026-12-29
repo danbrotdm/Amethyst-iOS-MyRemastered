@@ -29,8 +29,8 @@ static NSString *DriftCatalogID(id v){return [v isKindOfClass:NSNumber.class]?[v
 @implementation DriftCatalogRequest
 @end
 
-static NSArray *DriftCatalogKinds(void){return @[@"versions",@"mod",@"shader",@"resourcepack",@"datapack",@"modpack",@"world"];}
-static NSArray *DriftCatalogNames(void){return @[NSLocalizedString(@"Versions",nil),NSLocalizedString(@"Mods",nil),NSLocalizedString(@"Shaders",nil),NSLocalizedString(@"Resource packs",nil),NSLocalizedString(@"Data packs",nil),NSLocalizedString(@"Modpacks",nil),NSLocalizedString(@"Worlds",nil)];}
+static NSArray<NSString *> *DriftCatalogKinds(void){return @[@"versions",@"mod",@"shader",@"resourcepack",@"datapack",@"modpack",@"world"];}
+static NSArray<NSString *> *DriftCatalogNames(void){return @[NSLocalizedString(@"Versions",nil),NSLocalizedString(@"Mods",nil),NSLocalizedString(@"Shaders",nil),NSLocalizedString(@"Resource packs",nil),NSLocalizedString(@"Data packs",nil),NSLocalizedString(@"Modpacks",nil),NSLocalizedString(@"Worlds",nil)];}
 static UIButton *DriftCatalogButton(NSString *title,BOOL dark){
     UIButton *b=[UIButton buttonWithType:UIButtonTypeSystem];[b setTitle:title forState:UIControlStateNormal];[b setTitleColor:DriftColor(DriftText,dark,NO) forState:UIControlStateNormal];
     b.titleLabel.font=[UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];b.contentEdgeInsets=UIEdgeInsetsMake(8,12,8,12);b.layer.cornerRadius=16;b.layer.cornerCurve=kCACornerCurveContinuous;
@@ -46,7 +46,7 @@ static UIStackView *DriftCatalogStack(NSArray *views,UILayoutConstraintAxis axis
 @property(nonatomic,strong) UIView *pill;
 @property(nonatomic,strong) UIImageView *tile;
 @property(nonatomic,strong) UILabel *nameLabel,*summary,*arrow;
-@property(nonatomic,strong) UIStackView *copyStack;
+@property(nonatomic,strong) UIStackView *textStack;
 - (void)configure:(DriftCatalogRecord *)record dark:(BOOL)dark wide:(BOOL)wide;
 @end
 @implementation DriftCatalogCell
@@ -58,8 +58,8 @@ static UIStackView *DriftCatalogStack(NSArray *views,UILayoutConstraintAxis axis
         _nameLabel=DriftCatalogLabel(@"",15,UIFontWeightSemibold,UIColor.labelColor);_nameLabel.numberOfLines=2;
         _summary=DriftCatalogLabel(@"",12,UIFontWeightRegular,UIColor.secondaryLabelColor);_summary.numberOfLines=2;
         _arrow=DriftCatalogLabel(@"›",18,UIFontWeightRegular,UIColor.secondaryLabelColor);[_arrow setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-        _copyStack=DriftCatalogStack(@[_nameLabel,_summary],UILayoutConstraintAxisVertical,2);
-        UIStackView *row=DriftCatalogStack(@[_tile,_copyStack,_arrow],UILayoutConstraintAxisHorizontal,10);row.translatesAutoresizingMaskIntoConstraints=NO;[_pill addSubview:row];
+        _textStack=DriftCatalogStack(@[_nameLabel,_summary],UILayoutConstraintAxisVertical,2);
+        UIStackView *row=DriftCatalogStack(@[_tile,_textStack,_arrow],UILayoutConstraintAxisHorizontal,10);row.translatesAutoresizingMaskIntoConstraints=NO;[_pill addSubview:row];
         [NSLayoutConstraint activateConstraints:@[[_pill.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor],[_pill.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor],[_pill.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:4],[_pill.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-4],[row.leadingAnchor constraintEqualToAnchor:_pill.leadingAnchor constant:12],[row.trailingAnchor constraintEqualToAnchor:_pill.trailingAnchor constant:-12],[row.topAnchor constraintEqualToAnchor:_pill.topAnchor constant:8],[row.bottomAnchor constraintEqualToAnchor:_pill.bottomAnchor constant:-8],[_pill.heightAnchor constraintGreaterThanOrEqualToConstant:54]]];
         self.isAccessibilityElement=YES;self.accessibilityTraits=UIAccessibilityTraitButton;self.accessibilityIdentifier=@"drift.catalog.row";
     }return self;
@@ -68,7 +68,7 @@ static UIStackView *DriftCatalogStack(NSArray *views,UILayoutConstraintAxis axis
     self.pill.backgroundColor=DriftColor(DriftSurface,dark,NO);self.pill.layer.borderColor=DriftColor(DriftBorder,dark,NO).CGColor;
     self.tile.image=DriftIcon(record.source==DriftCatalogMinecraft?@"grassblock":@"cube",record.source!=DriftCatalogMinecraft);
     self.tile.tintColor=DriftColor(DriftText,dark,NO);self.tile.backgroundColor=DriftColor(DriftRaisedSurface,dark,NO);self.nameLabel.text=record.title;self.nameLabel.textColor=DriftColor(DriftText,dark,NO);self.summary.text=record.subtitle;self.summary.textColor=DriftColor(DriftMuted,dark,NO);self.arrow.textColor=DriftColor(DriftMuted,dark,NO);
-    self.copyStack.axis=wide?UILayoutConstraintAxisHorizontal:UILayoutConstraintAxisVertical;self.copyStack.spacing=wide?12:2;self.copyStack.alignment=wide?UIStackViewAlignmentCenter:UIStackViewAlignmentFill;self.copyStack.distribution=wide?UIStackViewDistributionFillEqually:UIStackViewDistributionFill;
+    self.textStack.axis=wide?UILayoutConstraintAxisHorizontal:UILayoutConstraintAxisVertical;self.textStack.spacing=wide?12:2;self.textStack.alignment=wide?UIStackViewAlignmentCenter:UIStackViewAlignmentFill;self.textStack.distribution=wide?UIStackViewDistributionFillEqually:UIStackViewDistributionFill;
     self.accessibilityLabel=[NSString stringWithFormat:@"%@, %@",record.title,record.subtitle];
 }
 @end
@@ -132,10 +132,10 @@ static UIStackView *DriftCatalogStack(NSArray *views,UILayoutConstraintAxis axis
     NSArray *choices=versions?@[NSLocalizedString(@"All",nil),NSLocalizedString(@"Release",nil),NSLocalizedString(@"Snapshot",nil),NSLocalizedString(@"Old beta / alpha",nil)]:@[ @"Modrinth",@"CurseForge" ];
     NSUInteger selected=versions?self.versionFilter:self.source==DriftCatalogCurseForge?1:0;
     [self.filter setTitle:choices[selected] forState:UIControlStateNormal];NSMutableArray *actions=[NSMutableArray array];__weak typeof(self) weakSelf=self;
-    for(NSUInteger i=0;i<choices.count;i++){if([self.category isEqual:@"world"]&&i==0)continue;[actions addObject:[UIAction actionWithTitle:choices[i] image:nil identifier:nil discoverabilityTitle:nil attributes:0 state:i==selected?UIMenuElementStateOn:UIMenuElementStateOff handler:^(__kindof UIAction *a){
+    for(NSUInteger i=0;i<choices.count;i++){if([self.category isEqual:@"world"]&&i==0)continue;UIAction *option=[UIAction actionWithTitle:choices[i] image:nil identifier:nil handler:^(__kindof UIAction *a){
         if(versions)weakSelf.versionFilter=i;else{weakSelf.source=i==0?DriftCatalogModrinth:DriftCatalogCurseForge;if(weakSelf.didSetSource)weakSelf.didSetSource(weakSelf.category,weakSelf.source);}
         [weakSelf refreshControls];[weakSelf reloadCatalog];
-    }]];}
+    }];option.state=i==selected?UIMenuElementStateOn:UIMenuElementStateOff;[actions addObject:option];}
     self.filter.menu=[UIMenu menuWithChildren:actions];
 }
 - (void)searchChanged{

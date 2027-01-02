@@ -64,8 +64,8 @@ static void DriftInstanceSurface(UIView *view,BOOL dark,CGFloat radius){
     [super viewDidLoad];self.view.backgroundColor=UIColor.clearColor;
     self.titleLabel=DriftInstanceText(self.picker?NSLocalizedString(@"Select instance",nil):NSLocalizedString(@"Instances",nil),25,UIFontWeightBold,DriftColor(DriftText,self.dark,NO));
     self.count=DriftInstanceText(@"",13,UIFontWeightRegular,DriftColor(DriftMuted,self.dark,NO));
-    self.create=DriftInstanceActionButton(NSLocalizedString(@"＋ New instance",nil),@"drift.instance.create",YES,self.dark);
-    [self.create addTarget:self action:@selector(createInstance) forControlEvents:UIControlEventTouchUpInside];
+    self.create=DriftInstanceActionButton(NSLocalizedString(@"New instance",nil),@"drift.instance.create",YES,self.dark);
+    DriftApplyActionGlyph(self.create,@"plus",15,NO);[self.create addTarget:self action:@selector(createInstance) forControlEvents:UIControlEventTouchUpInside];
     self.back=DriftInstanceActionButton(NSLocalizedString(@"Back",nil),@"drift.instance.back",NO,self.dark);
     [self.back addTarget:self action:@selector(backAction) forControlEvents:UIControlEventTouchUpInside];
     self.search=[UISearchTextField new];self.search.accessibilityIdentifier=@"drift.instance.search";self.search.placeholder=NSLocalizedString(@"Find an instance",nil);
@@ -99,7 +99,7 @@ static void DriftInstanceSurface(UIView *view,BOOL dark,CGFloat radius){
     self.titleLabel.text=detail?NSLocalizedString(@"Instance overview",nil):self.picker?NSLocalizedString(@"Select instance",nil):NSLocalizedString(@"Instances",nil);
     self.count.text=[NSString stringWithFormat:NSLocalizedString(@"%lu instances",nil),(unsigned long)self.library.profiles.count];
     if(detail){
-        UIButton *options=DriftInstanceActionButton(@"•••",@"drift.instance.options",NO,self.dark);options.accessibilityLabel=NSLocalizedString(@"Instance options",nil);
+        UIButton *options=DriftInstanceActionButton(@"•••",@"drift.instance.options",NO,self.dark);options.accessibilityLabel=NSLocalizedString(@"Instance options",nil);DriftApplyActionGlyph(options,@"more",17,YES);
         [options addTarget:self action:@selector(showOptions) forControlEvents:UIControlEventTouchUpInside];
         [options setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
         [self.toolbar addArrangedSubview:DriftInstanceHorizontal(@[self.back,self.titleLabel,options],10)];

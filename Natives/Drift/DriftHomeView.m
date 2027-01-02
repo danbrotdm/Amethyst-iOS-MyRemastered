@@ -43,7 +43,7 @@ static CGRect rect(CGFloat x,CGFloat y,CGFloat w,CGFloat h){return CGRectMake(x,
         _metaLabel=HomeLabel(@"",11.5,UIFontWeightRegular,DriftColor(DriftMuted,YES,YES));
         _trail=HomeLabel(@"Select",12,UIFontWeightSemibold,DriftColor(DriftAccent,YES,YES));
         _trail.textAlignment=NSTextAlignmentRight;
-        _chevron=[[UIImageView alloc] initWithImage:DriftIcon(@"down",YES)];_chevron.tintColor=ink;_chevron.contentMode=UIViewContentModeScaleAspectFit;
+        _chevron=[[UIImageView alloc] initWithImage:DriftActionGlyph(@"down",16)];_chevron.tintColor=ink;_chevron.contentMode=UIViewContentModeScaleAspectFit;
         for(UIView *v in @[_tile,_nameLabel,_metaLabel,_trail,_chevron]){v.userInteractionEnabled=NO;[self addSubview:v];}
         self.isAccessibilityElement=YES;self.accessibilityTraits=UIAccessibilityTraitButton;
     }return self;
@@ -63,7 +63,7 @@ static CGRect rect(CGFloat x,CGFloat y,CGFloat w,CGFloat h){return CGRectMake(x,
     self.tile.frame=rect(p,(h-icon)/2,icon,icon);
     self.nameLabel.frame=rect(x,(h-36)/2,wText,19);
     self.metaLabel.frame=rect(x,(h-36)/2+21,wText,15);
-    self.trail.hidden=YES;self.chevron.hidden=NO;self.chevron.image=DriftGlyph(self.selector?@"down":@"chevron",self.selector?16:13);
+    self.trail.hidden=YES;self.chevron.hidden=NO;self.chevron.image=DriftActionGlyph(self.selector?@"down":@"chevron",self.selector?16:13);
     CGFloat chevronSize=self.selector?16:13;self.chevron.frame=rect(w-p-chevronSize,(h-chevronSize)/2,chevronSize,chevronSize);
     self.trail.frame=rect(w-p-44,(h-20)/2,44,20);
 }
@@ -93,8 +93,8 @@ static CGRect rect(CGFloat x,CGFloat y,CGFloat w,CGFloat h){return CGRectMake(x,
         _logo=[[UIImageView alloc] initWithImage:DriftIcon(@"logo",YES)];_logo.tintColor=ink;_logo.contentMode=UIViewContentModeScaleAspectFit;
         _brand=HomeLabel(@"air",27,UIFontWeightBold,ink);_brand.accessibilityIdentifier=@"drift.home.brand";
         _toolsGlass=DriftGlass(liquid,YES,YES,22);_accountGlass=DriftGlass(liquid,YES,YES,22);
-        _tools=HomeButton(@"drift.home.tools",nil,DriftGlyph(@"more",19),ink);_tools.accessibilityLabel=@"Launcher tools";
-        _account=HomeButton(@"drift.home.account",nil,DriftGlyph(@"account",19),ink);_account.accessibilityLabel=@"Accounts";
+        _tools=HomeButton(@"drift.home.tools",nil,DriftActionGlyph(@"more",19),ink);_tools.accessibilityLabel=@"Launcher tools";
+        _account=HomeButton(@"drift.home.account",nil,DriftActionGlyph(@"account",19),ink);_account.accessibilityLabel=@"Accounts";
         [_toolsGlass.contentView addSubview:_tools];[_accountGlass.contentView addSubview:_account];
         for(UIView *v in @[_logo,_brand,_toolsGlass,_accountGlass])[self addSubview:v];
         _scroll=[DriftHintScrollView new];_scroll.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;
@@ -106,7 +106,7 @@ static CGRect rect(CGFloat x,CGFloat y,CGFloat w,CGFloat h){return CGRectMake(x,
         _selectorGlass=DriftGlass(liquid,YES,YES,23);
         _selector=[DriftHomeRow new];_selector.selector=YES;_selector.accessibilityIdentifier=@"drift.home.selector";
         [_selectorGlass.contentView addSubview:_selector];
-        _play=HomeButton(@"drift.home.play",@"Play",DriftGlyph(@"play",18),DriftColor(DriftPrimaryInk,YES,YES));
+        _play=HomeButton(@"drift.home.play",@"Play",DriftActionGlyph(@"play",18),DriftColor(DriftPrimaryInk,YES,YES));
         DriftStylePrimary(_play,YES,YES);
         _playHighlight=[CAGradientLayer layer];_playHighlight.colors=@[(id)[UIColor.whiteColor colorWithAlphaComponent:.28].CGColor,(id)UIColor.clearColor.CGColor,(id)[UIColor.blackColor colorWithAlphaComponent:.035].CGColor];_playHighlight.locations=@[@0,@.52,@1];[_play.layer insertSublayer:_playHighlight atIndex:0];_play.clipsToBounds=YES;
         _play.layer.cornerRadius=26;_play.layer.cornerCurve=kCACornerCurveContinuous;
@@ -139,7 +139,7 @@ static CGRect rect(CGFloat x,CGFloat y,CGFloat w,CGFloat h){return CGRectMake(x,
     self.runtime.text=state.runtime;
     UIImage *avatar=state.avatar;
     if(avatar){UIGraphicsImageRenderer *renderer=[[UIGraphicsImageRenderer alloc]initWithSize:CGSizeMake(30,30)];avatar=[renderer imageWithActions:^(UIGraphicsImageRendererContext *context){[[UIBezierPath bezierPathWithOvalInRect:CGRectMake(0,0,30,30)] addClip];[state.avatar drawInRect:CGRectMake(0,0,30,30)];}];}
-    [self.account setImage:avatar?:DriftGlyph(@"account",19) forState:UIControlStateNormal];
+    [self.account setImage:avatar?:DriftActionGlyph(@"account",19) forState:UIControlStateNormal];
     for(UIView *row in self.rows)[row removeFromSuperview];
     NSMutableArray *rows=[NSMutableArray array];for(DriftProfileSummary *p in state.recents){
         if(rows.count==3)break;

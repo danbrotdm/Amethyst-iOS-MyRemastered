@@ -6,7 +6,11 @@ DriftLoaderPickerViewController *DriftLoaderFixture(void){
     DriftLoaderPickerViewController *vc=[[DriftLoaderPickerViewController alloc]initWithMinecraft:@"1.21.1" dark:YES];vc.fetchChoices=^(NSString *kind,NSString *mc,DriftLoaderChoicesReply reply){DriftLoaderChoice *c=[DriftLoaderChoice new];c.kind=kind;c.minecraft=mc;c.version=@"0.16.0";c.label=c.version;c.raw=@{};reply(@[c],nil);};return vc;
 }
 void DriftCheckLoader(DriftLoaderPickerViewController *vc,BOOL version){
-    UIView *v=vc.view;for(NSString *kind in @[@"vanilla",@"fabric",@"forge",@"quilt",@"neoforge",@"optifine"])Require(Find(v,[@"drift.loader.kind." stringByAppendingString:kind])!=nil,@"Loader category missing");
+    UIView *v=vc.view;for(NSString *kind in @[@"vanilla",@"fabric",@"forge",@"quilt",@"neoforge",@"optifine"]){
+        UIButton *button=(UIButton *)Find(v,[@"drift.loader.kind." stringByAppendingString:kind]);
+        Require([button isKindOfClass:UIButton.class]&&[button imageForState:UIControlStateNormal]!=nil,@"Loader category or identity artwork missing");
+        Require([button imageForState:UIControlStateNormal].renderingMode==UIImageRenderingModeAlwaysOriginal,@"Loader identity must retain original color");
+    }
     __block NSString *idn=nil;vc.didChoose=^(DriftLoaderChoice*c){idn=c.installedVersionIdentifier;};Tap(v,@"drift.loader.kind.fabric");Tap(v,@"drift.loader.version.0.16.0");Require([idn isEqual:@"fabric-loader-0.16.0-1.21.1"],@"Loader choice must preserve exact version ID");
     DriftLoaderChoice *bad=[DriftLoaderChoice new];bad.kind=@"fabric";bad.minecraft=@"../bad";bad.version=@"x";Require(!bad.installedVersionIdentifier,@"Unsafe loader identifier must fail");
     if(!version)Tap(v,@"drift.loader.back");

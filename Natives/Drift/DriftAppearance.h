@@ -20,6 +20,15 @@ UIVisualEffectView *DriftGlass(BOOL liquid, BOOL dark, BOOL interactive, CGFloat
 @end
 UIView *DriftIconWell(NSString *name, BOOL dark, UIColor * _Nullable tone);
 UIImage * _Nullable DriftGlyph(NSString *name, CGFloat points);
+// Identity art stays full color; action symbols are independent of card and navigation art.
+UIImage * _Nullable DriftActionGlyph(NSString *name, CGFloat points);
+void DriftApplyActionGlyph(UIButton *button, NSString *name, CGFloat points, BOOL iconOnly);
+UIImage * _Nullable DriftLoaderArtwork(NSString *kind);
+NSString * _Nullable DriftMinecraftArtworkURL(NSString *type);
+void DriftSetMinecraftArtwork(NSString *type, UIImage *image);
+UIImage * _Nullable DriftMinecraftArtwork(NSString *type);
+void DriftSetVersionArtworkManifest(NSArray *versions);
+NSString *DriftVersionArtworkType(NSString *version);
 void DriftStylePrimary(UIButton *button, BOOL dark, BOOL home);
 void DriftSelectionFeedback(void);
 void DriftSetGlassContrast(UIVisualEffectView *view, BOOL liquid, BOOL dark, BOOL interactive, CGFloat strength);

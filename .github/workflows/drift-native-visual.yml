@@ -128,6 +128,9 @@ jobs:
             Natives/DownloadHistoryStore.h
             Natives/PLTaskStage.h
             Natives/resources/DriftIcons
+            Natives/resources/DriftIdentityIcons
+            Natives/resources/ModLoaderIcons
+            scripts/test_air_drift_icon_refinement.py
             Natives/resources/DriftLandscape.jpg
             tests/drift-native
             scripts/check_drift_native_visual.py
@@ -138,7 +141,9 @@ jobs:
           xcrun simctl list runtimes
           xcrun simctl list devicetypes
       - name: Verify macOS runtime archive safeguards
-        run: python3 scripts/test_air_drift_runtime_archive.py
+        run: |
+          python3 scripts/test_air_drift_runtime_archive.py
+          python3 scripts/test_air_drift_icon_refinement.py
       - name: Render actual native Drift components
         env:
           DRIFT_FINAL_VISUAL: ${{ contains(github.event.head_commit.message, '[final-native]') && '1' || '0' }}

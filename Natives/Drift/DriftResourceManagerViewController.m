@@ -39,7 +39,7 @@ static UIStackView *RMStack(NSArray *views,BOOL horizontal,CGFloat spacing){UISt
 }
 - (void)render{
     [self clear:self.header];[self.search removeFromSuperview];__weak typeof(self) w=self;NSDictionary *r=[self record];if(self.viewed&&!r)self.viewed=nil;
-    UIButton *back=[self button:@"‹" identifier:@"drift.resources.back" primary:NO action:^{if(w.viewed){w.viewed=nil;[w render];}else if(w.didReturn)w.didReturn();}];back.accessibilityLabel=@"Back";[back.widthAnchor constraintGreaterThanOrEqualToConstant:44].active=YES;
+    UIButton *back=[self button:@"‹" identifier:@"drift.resources.back" primary:NO action:^{if(w.viewed){w.viewed=nil;[w render];}else if(w.didReturn)w.didReturn();}];back.accessibilityLabel=@"Back";DriftApplyActionGlyph(back,@"back",17,YES);[back.widthAnchor constraintGreaterThanOrEqualToConstant:44].active=YES;
     UILabel *title=RMLabel(r?r[@"name"]:self.pageTitle,25,UIFontWeightBold,self.ink);[self.header addArrangedSubview:RMStack(@[back,title],YES,10)];[self.header addArrangedSubview:RMLabel([NSString stringWithFormat:@"%@ · %@",self.profileName,r?r[@"detail"]?:@"":[NSString stringWithFormat:@"%lu installed",(unsigned long)self.records.count]],13,UIFontWeightRegular,self.muted)];if(!self.viewed)[self.header addArrangedSubview:self.search];[self renderBody];
 }
 - (void)renderBody{

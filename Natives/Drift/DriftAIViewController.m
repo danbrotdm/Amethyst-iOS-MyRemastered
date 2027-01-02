@@ -59,13 +59,13 @@ static UIStackView *AIStack(NSArray *views,BOOL horizontal,CGFloat spacing){UISt
     NSString *title=[@{@"ai":@"AI",@"chat":@"Conversation",@"providers":@"Providers",@"edit":@"Provider configuration"} objectForKey:self.route]?:@"AI";
     if([self.route isEqual:@"ai"]){
         UILabel *heading=AILabel(title,25,UIFontWeightBold,self.ink),*subtitle=AILabel(NSLocalizedString(@"Ask about your instances and launcher.",nil),13,UIFontWeightRegular,self.muted);
-        UIButton *newChat=[self button:@"＋ New chat" identifier:@"drift.ai.new" primary:YES action:^{if(weak.createSession&&!weak.busy){NSString *identifier=weak.createSession();if(identifier.length)[weak open:identifier];}}];
+        UIButton *newChat=[self button:@"New chat" identifier:@"drift.ai.new" primary:YES action:^{if(weak.createSession&&!weak.busy){NSString *identifier=weak.createSession();if(identifier.length)[weak open:identifier];}}];DriftApplyActionGlyph(newChat,@"plus",15,NO);
         [newChat setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];[newChat setContentCompressionResistancePriority:UILayoutPriorityDefaultHigh forAxis:UILayoutConstraintAxisHorizontal];
         [self.toolbar addArrangedSubview:AIStack(@[heading,newChat],YES,10)];[self.toolbar addArrangedSubview:subtitle];
         [self section:@"Recent conversations"];NSMutableArray *rows=[NSMutableArray array];for(NSDictionary *s in self.sessions){NSString *identifier=s[@"id"];[rows addObject:[self row:s[@"title"]?:@"Chat" detail:s[@"date"]?:@"" icon:@"message" identifier:[@"drift.ai.session." stringByAppendingString:identifier] trail:[s[@"pinned"] boolValue]?@"•":@"›" action:^{[weak open:identifier];}]];}if(rows.count)[self addRows:rows];else [self.body addArrangedSubview:AILabel(@"No conversations yet",14,UIFontWeightRegular,self.muted)];
         [self section:@"Assistant settings"];[self addRows:@[[self row:@"Provider settings" detail:@"Configure available providers" icon:@"settings" identifier:@"drift.ai.providers" trail:@"›" action:^{[weak show:@"providers"];}],[self row:@"Safety mode" detail:@"Review allowed actions" icon:@"shield" identifier:@"drift.ai.safety" trail:@"›" action:^{if(weak.openSafety)weak.openSafety();}]]];return;
     }
-    UIButton *back=[self button:@"‹" identifier:@"drift.ai.back" primary:NO action:^{[weak show:[weak.route isEqual:@"edit"]?@"providers":@"ai"];}];back.accessibilityLabel=@"Back";[back.widthAnchor constraintGreaterThanOrEqualToConstant:44].active=YES;
+    UIButton *back=[self button:@"‹" identifier:@"drift.ai.back" primary:NO action:^{[weak show:[weak.route isEqual:@"edit"]?@"providers":@"ai"];}];back.accessibilityLabel=@"Back";DriftApplyActionGlyph(back,@"back",17,YES);[back.widthAnchor constraintGreaterThanOrEqualToConstant:44].active=YES;
     UILabel *heading=AILabel([self.route isEqual:@"chat"]?[self sessionRecord][@"title"]?:title:title,24,UIFontWeightBold,self.ink);
     [self.toolbar addArrangedSubview:AIStack(@[back,heading],YES,10)];
     if([self.route isEqual:@"chat"]){
@@ -73,8 +73,8 @@ static UIStackView *AIStack(NSArray *views,BOOL horizontal,CGFloat spacing){UISt
         NSMutableArray *options=[NSMutableArray array];for(NSDictionary *record in self.providers){NSString *identifier=record[@"id"];UIAction *a=[UIAction actionWithTitle:record[@"name"] image:nil identifier:nil handler:^(__kindof UIAction *a){if(!weak.busy&&weak.selectProvider){weak.selectProvider(identifier);[weak render];}}];a.state=[identifier isEqual:self.providerID]?UIMenuElementStateOn:UIMenuElementStateOff;[options addObject:a];}
         if(options.count){model.menu=[UIMenu menuWithChildren:options];model.showsMenuAsPrimaryAction=YES;}model.enabled=!self.busy;
         UIButton *safety=[self button:@"Safety" identifier:@"drift.ai.chat.safety" primary:NO action:^{if(weak.openSafety)weak.openSafety();}];
-        UIButton *more=[self button:@"•••" identifier:@"drift.ai.chat.more" primary:NO action:nil];more.enabled=!self.busy;more.showsMenuAsPrimaryAction=YES;
-        UIAction *rename=[UIAction actionWithTitle:@"Rename" image:nil identifier:nil handler:^(__kindof UIAction *a){[weak rename];}];UIAction *pin=[UIAction actionWithTitle:[[self sessionRecord][@"pinned"] boolValue]?@"Unpin":@"Pin" image:nil identifier:nil handler:^(__kindof UIAction *a){if(weak.pinSession)weak.pinSession(weak.session,![[weak sessionRecord][@"pinned"] boolValue]);}];UIAction *remove=[UIAction actionWithTitle:@"Delete chat" image:nil identifier:nil handler:^(__kindof UIAction *a){[weak confirmDelete:NO];}];remove.attributes=UIMenuElementAttributesDestructive;more.menu=[UIMenu menuWithChildren:@[rename,pin,remove]];
+        UIButton *more=[self button:@"•••" identifier:@"drift.ai.chat.more" primary:NO action:nil];more.accessibilityLabel=@"Conversation options";DriftApplyActionGlyph(more,@"more",17,YES);more.enabled=!self.busy;more.showsMenuAsPrimaryAction=YES;
+        UIAction *rename=[UIAction actionWithTitle:@"Rename" image:DriftActionGlyph(@"edit",17) identifier:nil handler:^(__kindof UIAction *a){[weak rename];}];UIAction *pin=[UIAction actionWithTitle:[[self sessionRecord][@"pinned"] boolValue]?@"Unpin":@"Pin" image:nil identifier:nil handler:^(__kindof UIAction *a){if(weak.pinSession)weak.pinSession(weak.session,![[weak sessionRecord][@"pinned"] boolValue]);}];UIAction *remove=[UIAction actionWithTitle:@"Delete chat" image:DriftActionGlyph(@"trash",17) identifier:nil handler:^(__kindof UIAction *a){[weak confirmDelete:NO];}];remove.attributes=UIMenuElementAttributesDestructive;more.menu=[UIMenu menuWithChildren:@[rename,pin,remove]];
         [self.toolbar addArrangedSubview:AIStack(@[model,safety,more],YES,8)];[self renderChat];[self updateComposer];return;
     }
     if([self.route isEqual:@"providers"]){
@@ -96,7 +96,7 @@ static UIStackView *AIStack(NSArray *views,BOOL horizontal,CGFloat spacing){UISt
     }
     [self.view layoutIfNeeded];if(nearBottom)[self.scroll setContentOffset:CGPointMake(0,MAX(0,self.scroll.contentSize.height-self.scroll.bounds.size.height)) animated:NO];
 }
-- (void)updateComposer{[self.send setTitle:self.busy?@"Stop":@"Send" forState:UIControlStateNormal];self.composer.editable=!self.busy;self.send.enabled=self.busy||[[self selectedProvider][@"configured"] boolValue];}
+- (void)updateComposer{[self.send setTitle:self.busy?@"Stop":@"Send" forState:UIControlStateNormal];DriftApplyActionGlyph(self.send,self.busy?@"stop":@"send",14,NO);self.composer.editable=!self.busy;self.send.enabled=self.busy||[[self selectedProvider][@"configured"] boolValue];}
 - (void)sendAction{
     if(self.busy){if(self.stopMessage)self.stopMessage();return;}
     NSString *text=[self.composer.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];if(!text.length||!self.session.length||!self.sendMessage)return;self.composer.text=@"";self.notice.hidden=YES;__weak typeof(self) weak=self;self.sendMessage(self.session,text,^(NSString *error){if(error.length){weak.notice.text=error;weak.notice.hidden=NO;}});

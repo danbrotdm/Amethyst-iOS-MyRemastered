@@ -1,5 +1,6 @@
 #import <UIKit/UIKit.h>
 #import "../../Natives/Drift/DriftProfileLibrary.h"
+#import "../../Natives/Drift/DriftAppearance.h"
 
 static void Require(BOOL ok,NSString *reason){if(!ok)@throw [NSException exceptionWithName:@"DriftProfileCheck" reason:reason userInfo:nil];}
 
@@ -24,6 +25,16 @@ void DriftCheckProfileLibrary(void){
     Require([library profileWithIdentifier:@"does-not-exist"]==nil,@"Unknown profile identifier must not resolve");
     DriftProfileLibrary *art=[[DriftProfileLibrary alloc]initWithProfiles:@{@"art":@{@"name":@"Art test",@"lastVersionId":@"26.4",@"driftArtwork":@"blue"},@"bad":@{@"name":@"Safe fallback",@"lastVersionId":@"26.4",@"driftArtwork":@"../../other"}} selectedIdentifier:@"art"];
     Require(art.selected.icon!=nil&&[art.selected.version isEqual:@"26.4"]&&![[art profileWithIdentifier:@"bad"].tileColor isEqual:art.selected.tileColor],@"Artwork choice must be bounded and must not alter launch identity");
+    Require(DriftActionGlyph(@"back",17).renderingMode==UIImageRenderingModeAlwaysTemplate,@"Native actions must respect app tint");
+    for(NSString *loader in @[@"fabric",@"forge",@"quilt",@"neoforge",@"optifine"]){
+        UIImage *icon=DriftLoaderArtwork(loader);
+        Require(icon!=nil&&icon.renderingMode==UIImageRenderingModeAlwaysOriginal,@"Loader art must be present and full color");
+    }
+    Require(DriftLoaderArtwork(@"../../forge")==nil,@"Untrusted loader path must not be read");
+    Require(DriftMinecraftArtworkURL(@"unknown")==nil&&[DriftVersionArtworkType(@"latest-snapshot") isEqual:@"snapshot"],@"Unknown versions must not be presented as verified Mojang releases");
+    Require(DriftMinecraftArtwork(@"release").renderingMode==UIImageRenderingModeAlwaysOriginal&&DriftMinecraftArtwork(@"snapshot").renderingMode==UIImageRenderingModeAlwaysOriginal,@"Official game identities must retain color");
+    Require([library profileWithIdentifier:@"stable-b"].icon.renderingMode==UIImageRenderingModeAlwaysOriginal,@"Fabric instance must use original brand art");
+    Require(art.selected.icon.renderingMode==UIImageRenderingModeAlwaysTemplate,@"Explicit custom artwork must take precedence");
     DriftProfileLibrary *empty=[[DriftProfileLibrary alloc]initWithProfiles:@{} selectedIdentifier:@"stale"];
     Require(!empty.selected&&empty.profiles.count==0&&empty.recents.count==0,@"No sample instance may be inserted into empty model");
     DriftHomeState *home=[DriftHomeState new];home.launchEnabled=YES;home.jitTitle=@"Fixture JIT";

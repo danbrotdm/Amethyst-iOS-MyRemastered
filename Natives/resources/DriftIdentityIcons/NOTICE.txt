@@ -1,0 +1,16 @@
+Air is an independent launcher. These identity marks are used to identify supported loader projects, not as Air branding or an endorsement.
+
+Fabric artwork: FabricMC/fabric-installer, src/main/resources/profile_icon.png.
+https://github.com/FabricMC/fabric-installer/blob/master/src/main/resources/profile_icon.png
+Fabric installer is Apache-2.0 licensed; image converted to RGBA PNG.
+Forge artwork: MinecraftForge/MinecraftForge, 26.4.1/icon.ico.
+https://github.com/MinecraftForge/MinecraftForge/blob/26.4.1/icon.ico
+Forge project is LGPL-2.1; ICO converted to PNG. Forge remains the mark of its owner.
+Quilt artwork: QuiltMC/art, brand/128png/quilt_logo_dark_rounded.png, CC0 1.0.
+https://github.com/QuiltMC/art/blob/master/brand/128png/quilt_logo_dark_rounded.png
+NeoForge artwork: NeoForged/.github art/neoforged.ico, by Ridanisaurus, CC BY 4.0.
+https://github.com/neoforged/.github/tree/main/art
+https://creativecommons.org/licenses/by/4.0/
+ICO converted to PNG. All display art may be resized for layout; no recoloring.
+OptiFine uses the launcher’s existing ModLoaderIcons resource.
+Minecraft artwork is retrieved from Mojang's official asset CDN at runtime; it is not redistributed in this folder.

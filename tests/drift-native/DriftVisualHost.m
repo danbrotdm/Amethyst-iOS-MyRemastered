@@ -55,7 +55,7 @@ static DriftNavigationView *FindNav(UIView *view){
     for(UIView *v in view.subviews){DriftNavigationView *found=FindNav(v);if(found)return found;}return nil;
 }
 static DriftProfileSummary *Profile(NSString *name,NSString *subtitle,NSString *icon){
-    DriftProfileSummary *p=[DriftProfileSummary new];p.identifier=name;p.name=name;p.subtitle=subtitle;p.icon=DriftIcon(icon,[icon isEqual:@"weave"]);
+    DriftProfileSummary *p=[DriftProfileSummary new];p.identifier=name;p.name=name;p.subtitle=subtitle;p.icon=[icon isEqual:@"weave"]?DriftLoaderArtwork(@"fabric"):DriftMinecraftArtwork(@"release");
     if([icon isEqual:@"weave"])p.tileColor=[UIColor colorWithRed:.60 green:.43 blue:.28 alpha:1];
     return p;
 }
@@ -71,6 +71,12 @@ static void WriteTestFile(NSString *name, NSString *value) {
 @end
 @implementation DriftTestDelegate
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {
+    for(NSString *type in @[@"release",@"snapshot"]){
+        NSString *path=[NSBundle.mainBundle pathForResource:type ofType:@"png" inDirectory:@"DriftMinecraftTestIcons"];
+        UIImage *image=path?[UIImage imageWithContentsOfFile:path]:nil;
+        if(image)DriftSetMinecraftArtwork(type,image);
+    }
+    DriftSetVersionArtworkManifest(@[@{@"id":@"26.4",@"type":@"release"},@{@"id":@"26.5-snapshot",@"type":@"snapshot"},@{@"id":@"1.21.1",@"type":@"release"},@{@"id":@"1.20.4",@"type":@"release"}]);
     WriteTestFile(@"stage.txt",@"application launched");
     return YES;
 }

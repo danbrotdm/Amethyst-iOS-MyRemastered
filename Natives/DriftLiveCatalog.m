@@ -4,6 +4,7 @@
 #import "PLPreferences.h"
 #import "PLVersionManifest.h"
 #import "IconLoader.h"
+#import "Drift/DriftAppearance.h"
 #import "installer/modpack/ModrinthAPI.h"
 #import "installer/modpack/CurseForgeAPI.h"
 
@@ -25,9 +26,10 @@
     controller.bindIcon=^(UIImageView *imageView,DriftCatalogRecord *record){
         [IconLoader cancelLoadingForImageView:imageView];imageView.contentMode=UIViewContentModeScaleAspectFit;
         NSString *url=[record.raw[@"imageUrl"] isKindOfClass:NSString.class]?record.raw[@"imageUrl"]:nil;
+        if(record.source==DriftCatalogMinecraft)url=DriftMinecraftArtworkURL(record.raw[@"type"]);
         if(!url.length)return;
         UIImage *placeholder=imageView.image;__weak UIImageView *weakView=imageView;
-        [IconLoader loadIconForImageView:imageView URL:url placeholder:placeholder fallback:placeholder targetSize:CGSizeMake(36,36) options:IconLoaderOptionsDefault completion:^(UIImage *image){if(image)weakView.contentMode=UIViewContentModeScaleAspectFill;}];
+        [IconLoader loadIconForImageView:imageView URL:url placeholder:placeholder fallback:placeholder targetSize:record.source==DriftCatalogMinecraft?CGSizeMake(40,40):CGSizeMake(36,36) options:record.source==DriftCatalogMinecraft?IconLoaderOptionsNoMirror:IconLoaderOptionsDefault completion:^(UIImage *image){if(image)weakView.contentMode=record.source==DriftCatalogMinecraft?UIViewContentModeScaleAspectFit:UIViewContentModeScaleAspectFill;}];
     };
     controller.fetch=^(DriftCatalogRequest *r,DriftCatalogReply reply){
         if(r.source==DriftCatalogMinecraft){

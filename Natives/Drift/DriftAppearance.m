@@ -58,6 +58,86 @@ UIImage *DriftGlyph(NSString *name,CGFloat points){
     UIImage *image=DriftIcon(name,YES);if(!image.CGImage||points<=0)return image;
     return [[UIImage imageWithCGImage:image.CGImage scale:CGImageGetWidth(image.CGImage)/points orientation:UIImageOrientationUp] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
 }
+UIImage *DriftActionGlyph(NSString *name,CGFloat points){
+    static NSDictionary<NSString *,NSString *> *symbols;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        symbols=@{@"back":@"chevron.backward",@"chevron":@"chevron.forward",@"down":@"chevron.down",
+                  @"search":@"magnifyingglass",@"more":@"ellipsis",@"account":@"person.crop.circle",
+                  @"play":@"play.fill",@"plus":@"plus",@"close":@"xmark",@"download":@"arrow.down.to.line",
+                  @"import":@"square.and.arrow.down",@"export":@"square.and.arrow.up",@"filter":@"line.3.horizontal.decrease",
+                  @"refresh":@"arrow.clockwise",@"edit":@"pencil",@"trash":@"trash",@"send":@"paperplane.fill",
+                  @"stop":@"stop.fill",@"pause":@"pause.fill",@"check":@"checkmark",@"eye":@"eye",@"key":@"key",
+                  @"info":@"info.circle",@"alert":@"exclamationmark.triangle",@"clock":@"clock",@"folder":@"folder",
+                  @"globe":@"globe",@"wifi":@"wifi",@"image":@"photo",@"settings":@"gearshape",@"shield":@"shield",
+                  @"controller":@"gamecontroller",@"terminal":@"terminal",@"message":@"bubble.left",@"file":@"doc"};
+    });
+    UIImageSymbolConfiguration *config=[UIImageSymbolConfiguration configurationWithPointSize:points weight:UIImageSymbolWeightMedium];
+    UIImage *image=[UIImage systemImageNamed:symbols[name]?:name withConfiguration:config];
+    return image?[image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate]:DriftGlyph(name,points);
+}
+void DriftApplyActionGlyph(UIButton *button,NSString *name,CGFloat points,BOOL iconOnly){
+    UIImage *image=DriftActionGlyph(name,points);
+    if(!image)return;
+    NSString *label=[button titleForState:UIControlStateNormal];
+    if(iconOnly){if(!button.accessibilityLabel.length)button.accessibilityLabel=label;[button setTitle:nil forState:UIControlStateNormal];[button.widthAnchor constraintGreaterThanOrEqualToConstant:44].active=YES;}
+    [button setImage:image forState:UIControlStateNormal];
+    button.tintColor=[button titleColorForState:UIControlStateNormal]?:button.tintColor;
+    if(!iconOnly){button.imageEdgeInsets=UIEdgeInsetsMake(0,-3,0,3);button.titleEdgeInsets=UIEdgeInsetsMake(0,3,0,-3);}
+}
+UIImage *DriftLoaderArtwork(NSString *kind){
+    NSString *key=kind.lowercaseString;
+    if(![@[@"fabric",@"forge",@"quilt",@"neoforge",@"optifine"] containsObject:key])return nil;
+    static NSMutableDictionary<NSString *,UIImage *> *cache;
+    if(!cache)cache=[NSMutableDictionary dictionary];
+    if(cache[key])return cache[key];
+    NSString *path=[NSBundle.mainBundle pathForResource:key ofType:@"png" inDirectory:@"DriftIdentityIcons"];
+    if(!path)path=[NSBundle.mainBundle pathForResource:[key stringByAppendingString:@"@2x"] ofType:@"png" inDirectory:@"ModLoaderIcons"];
+    UIImage *image=path?[UIImage imageWithContentsOfFile:path]:nil;
+    // Native loader-choice buttons share these same 24pt, aspect-fit images.
+    if(!image.CGImage)return nil;
+    UIGraphicsImageRenderer *renderer=[[UIGraphicsImageRenderer alloc]initWithSize:CGSizeMake(24,24)];
+    CGFloat factor=MIN(24/image.size.width,24/image.size.height);
+    CGSize size=CGSizeMake(image.size.width*factor,image.size.height*factor);
+    UIImage *scaled=[renderer imageWithActions:^(UIGraphicsImageRendererContext *ctx){
+        CGContextSetInterpolationQuality(ctx.CGContext,kCGInterpolationHigh);
+        [image drawInRect:CGRectMake((24-size.width)/2,(24-size.height)/2,size.width,size.height)];
+    }];
+    cache[key]=[scaled imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+    return cache[key];
+}
+static UIImage *releaseArtwork,*snapshotArtwork;
+static NSDictionary<NSString *,NSString *> *versionArtworkTypes;
+NSString *DriftMinecraftArtworkURL(NSString *type){
+    // Official Java Edition asset-index 17, icons/icon_128x128.png and icons/snapshot/icon_128x128.png.
+    if([type isEqual:@"release"])return @"https://resources.download.minecraft.net/b6/b62ca8ec10d07e6bf5ac8dae0c8c1d2e6a1e3356";
+    if([type isEqual:@"snapshot"])return @"https://resources.download.minecraft.net/95/958d57021d8009de55d6e9e19957a72545e3c30c";
+    return nil;
+}
+void DriftSetMinecraftArtwork(NSString *type,UIImage *image){
+    if(!image.CGImage)return;
+    if([type isEqual:@"release"])releaseArtwork=[image imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+    else if([type isEqual:@"snapshot"])snapshotArtwork=[image imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+}
+UIImage *DriftMinecraftArtwork(NSString *type){
+    if([type isEqual:@"release"])return releaseArtwork?:DriftIcon(@"grassblock",NO);
+    if([type isEqual:@"snapshot"])return snapshotArtwork?:DriftIcon(@"cube",YES);
+    return DriftIcon(@"cube",YES);
+}
+void DriftSetVersionArtworkManifest(NSArray *versions){
+    NSMutableDictionary *types=[NSMutableDictionary dictionary];
+    for(id entry in versions){
+        if(![entry isKindOfClass:NSDictionary.class])continue;
+        id identifier=entry[@"id"],type=entry[@"type"];
+        if([identifier isKindOfClass:NSString.class]&&[type isKindOfClass:NSString.class])types[identifier]=type;
+    }
+    versionArtworkTypes=[types copy];
+}
+NSString *DriftVersionArtworkType(NSString *version){
+    if([version isEqual:@"latest-release"])return @"release";
+    if([version isEqual:@"latest-snapshot"])return @"snapshot";
+    return versionArtworkTypes[version]?:@"";
+}
 UIView *DriftIconWell(NSString *name,BOOL dark,UIColor *tone){
     UIView *well=[UIView new];UIColor*color=tone?:DriftColor(DriftAccent,dark,NO);well.backgroundColor=[color colorWithAlphaComponent:dark?.13:.10];well.layer.cornerRadius=11;well.layer.cornerCurve=kCACornerCurveContinuous;well.layer.borderWidth=1;well.layer.borderColor=[color colorWithAlphaComponent:.18].CGColor;
     UIImageView *icon=[[UIImageView alloc]initWithImage:DriftGlyph(name,18)];icon.tintColor=color;icon.contentMode=UIViewContentModeScaleAspectFit;icon.translatesAutoresizingMaskIntoConstraints=NO;[well addSubview:icon];

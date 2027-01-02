@@ -35,12 +35,20 @@ static UIStackView *DLStack(NSArray *a,BOOL wide,CGFloat gap){UIStackView*s=[[UI
 - (UIButton*)button:(NSString*)name identifier:(NSString*)identifier action:(dispatch_block_t)action{
     UIButton*b=[UIButton buttonWithType:UIButtonTypeSystem];[b setTitle:name forState:UIControlStateNormal];b.accessibilityIdentifier=identifier;b.backgroundColor=DriftColor(DriftSurface,self.dark,NO);[b setTitleColor:self.ink forState:UIControlStateNormal];b.titleLabel.font=[UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];b.contentHorizontalAlignment=UIControlContentHorizontalAlignmentLeading;b.contentEdgeInsets=UIEdgeInsetsMake(10,14,10,14);b.layer.cornerRadius=18;b.layer.borderWidth=1;b.layer.borderColor=DriftColor(DriftBorder,self.dark,NO).CGColor;[b.heightAnchor constraintGreaterThanOrEqualToConstant:52].active=YES;[b addAction:[UIAction actionWithHandler:^(__kindof UIAction*a){if(action)action();}] forControlEvents:UIControlEventTouchUpInside];return b;
 }
-- (void)render{[self clear:self.header];[self.search removeFromSuperview];__weak typeof(self)w=self;UIButton*back=[self button:@"‹" identifier:@"drift.loader.back" action:^{if(w.kind&&!w.initialKind.length){w.generation++;w.kind=nil;w.loading=NO;[w render];}else if(w.didReturn)w.didReturn();}];[back.widthAnchor constraintGreaterThanOrEqualToConstant:44].active=YES;back.accessibilityLabel=@"Back";[self.header addArrangedSubview:DLStack(@[back,DLLabel(self.kind?@"Loader version":@"Choose mod loader",25,UIFontWeightBold,self.ink)],YES,10)];[self.header addArrangedSubview:DLLabel(self.minecraft,13,UIFontWeightRegular,self.muted)];if(self.kind)[self.header addArrangedSubview:self.search];[self renderBody];}
+- (void)render{[self clear:self.header];[self.search removeFromSuperview];__weak typeof(self)w=self;UIButton*back=[self button:@"‹" identifier:@"drift.loader.back" action:^{if(w.kind&&!w.initialKind.length){w.generation++;w.kind=nil;w.loading=NO;[w render];}else if(w.didReturn)w.didReturn();}];[back.widthAnchor constraintGreaterThanOrEqualToConstant:44].active=YES;back.accessibilityLabel=@"Back";DriftApplyActionGlyph(back,@"back",17,YES);[self.header addArrangedSubview:DLStack(@[back,DLLabel(self.kind?@"Loader version":@"Choose mod loader",25,UIFontWeightBold,self.ink)],YES,10)];[self.header addArrangedSubview:DLLabel(self.minecraft,13,UIFontWeightRegular,self.muted)];if(self.kind)[self.header addArrangedSubview:self.search];[self renderBody];}
 - (void)renderBody{
     [self clear:self.body];__weak typeof(self)w=self;
     if(!self.kind){
         for(NSArray *pair in @[@[@"vanilla",@"Vanilla"],@[@"fabric",@"Fabric"],@[@"forge",@"Forge"],@[@"quilt",@"Quilt"],@[@"neoforge",@"NeoForge"],@[@"optifine",@"OptiFine"]]){
-            NSString*k=pair[0];[self.body addArrangedSubview:[self button:pair[1] identifier:[@"drift.loader.kind." stringByAppendingString:k] action:^{if([k isEqual:@"vanilla"]){DriftLoaderChoice*c=[DriftLoaderChoice new];c.kind=k;c.minecraft=w.minecraft;c.version=@"";c.label=@"Vanilla";c.raw=@{};if(w.didChoose)w.didChoose(c);}else [w fetch:k];}]];
+            NSString*k=pair[0];UIButton *choice=[self button:pair[1] identifier:[@"drift.loader.kind." stringByAppendingString:k] action:^{if([k isEqual:@"vanilla"]){DriftLoaderChoice*c=[DriftLoaderChoice new];c.kind=k;c.minecraft=w.minecraft;c.version=@"";c.label=@"Vanilla";c.raw=@{};if(w.didChoose)w.didChoose(c);}else [w fetch:k];}];
+            UIImage *art=[k isEqual:@"vanilla"]?DriftMinecraftArtwork(DriftVersionArtworkType(self.minecraft)):DriftLoaderArtwork(k);
+            if(art){
+                UIGraphicsImageRenderer *r=[[UIGraphicsImageRenderer alloc]initWithSize:CGSizeMake(24,24)];
+                UIImage *tile=[r imageWithActions:^(UIGraphicsImageRendererContext *ctx){[art drawInRect:CGRectMake(0,0,24,24)];}];
+                [choice setImage:[tile imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal] forState:UIControlStateNormal];
+                choice.imageEdgeInsets=UIEdgeInsetsMake(0,-3,0,3);choice.titleEdgeInsets=UIEdgeInsetsMake(0,8,0,-8);
+            }
+            [self.body addArrangedSubview:choice];
         }return;
     }
     if(self.loading){[self.body addArrangedSubview:DLLabel(@"Loading compatible versions…",14,UIFontWeightRegular,self.muted)];return;}

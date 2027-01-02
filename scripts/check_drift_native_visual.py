@@ -2,7 +2,7 @@
 No full Air build or data access. A missing simulator is a hard gate failure.
 On macOS with Xcode 26+, run: python3 scripts/check_drift_native_visual.py OUTPUT_DIR
 """
-import json,os,platform,plistlib,shutil,subprocess,sys,tempfile,time
+import hashlib,json,os,platform,plistlib,shutil,subprocess,sys,tempfile,time,urllib.request
 from pathlib import Path
 root=Path(__file__).resolve().parents[1]
 if sys.platform!='darwin' or len(sys.argv)!=2:
@@ -44,6 +44,20 @@ with tempfile.TemporaryDirectory(prefix='drift-visual-') as tmp:
            'UILaunchScreen':{},'UIApplicationSceneManifest':{'UIApplicationSupportsMultipleScenes':False,'UISceneConfigurations':{'UIWindowSceneSessionRoleApplication':[{'UISceneConfigurationName':'Default Configuration','UISceneDelegateClassName':'DriftTestScene'}]}}}
     (app/'Info.plist').write_bytes(plistlib.dumps(plist))
     shutil.copytree(root/'Natives/resources/DriftIcons',app/'DriftIcons')
+    shutil.copytree(root/'Natives/resources/DriftIdentityIcons',app/'DriftIdentityIcons')
+    shutil.copytree(root/'Natives/resources/ModLoaderIcons',app/'ModLoaderIcons')
+    # Fetch official Mojang artwork ONLY into the disposable test host, not the IPA.
+    fixture=app/'DriftMinecraftTestIcons';fixture.mkdir()
+    for kind,digest in {'release':'b62ca8ec10d07e6bf5ac8dae0c8c1d2e6a1e3356','snapshot':'958d57021d8009de55d6e9e19957a72545e3c30c'}.items():
+        url=f'https://resources.download.minecraft.net/{digest[:2]}/{digest}'
+        for attempt in range(3):
+            try:
+                with urllib.request.urlopen(url,timeout=20) as response: data=response.read(1000000)
+                if hashlib.sha1(data).hexdigest()!=digest: raise ValueError('Mojang icon digest mismatch')
+                (fixture/f'{kind}.png').write_bytes(data);break
+            except Exception:
+                if attempt==2: raise
+                time.sleep(2)
     shutil.copy2(root/'Natives/resources/DriftLandscape.jpg',app)
     subprocess.run(['codesign','--force','--sign','-',str(app)],check=True)
     results={}

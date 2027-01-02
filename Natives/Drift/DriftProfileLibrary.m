@@ -60,6 +60,13 @@ static NSString *DriftProfilePlayed(NSTimeInterval timestamp){
             NSDictionary *artwork=@{@"grass":@[@"grassblock",@0x587f55],@"fabric":@[@"weave",@0x99704a],@"forge":@[@"anvil",@0x637b9a],@"blue":@[@"shard",@0x457b9f],@"amber":@[@"sun",@0xa57542],@"purple":@[@"packs",@0x8063aa]};
             NSArray *choice=artwork[art];if(!choice)choice=artwork[fabric?@"fabric":@"grass"];
             unsigned rgb=[choice[1] unsignedIntValue];summary.icon=DriftIcon(choice[0],![choice[0] isEqual:@"grassblock"]);
+            if(!artwork[art]){
+                NSString *kind=DriftProfileStringValue(identity[@"loader"]);
+                UIImage *loader=DriftLoaderArtwork(kind);
+                if(loader)summary.icon=loader;
+                else if(!kind.length)summary.icon=DriftMinecraftArtwork(DriftVersionArtworkType(summary.version));
+                else summary.icon=DriftIcon(@"cube",YES);
+            }
             summary.tileColor=[UIColor colorWithRed:((rgb>>16)&255)/255.0 green:((rgb>>8)&255)/255.0 blue:(rgb&255)/255.0 alpha:1];
             [records addObject:summary];
         }

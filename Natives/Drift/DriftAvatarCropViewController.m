@@ -13,7 +13,7 @@
 @implementation DriftAvatarCropViewController
 - (instancetype)initWithImage:(UIImage*)image dark:(BOOL)dark{if((self=[super initWithNibName:nil bundle:nil])){_image=image;_dark=dark;}return self;}
 - (void)viewDidLoad{
-    [super viewDidLoad];self.view.backgroundColor=DriftColor(DriftBackground,self.dark,NO);
+    [super viewDidLoad];self.view.backgroundColor=UIColor.clearColor;
     self.titleLabel=[UILabel new];self.titleLabel.text=@"Adjust avatar";self.titleLabel.font=[UIFont systemFontOfSize:25 weight:UIFontWeightBold];self.titleLabel.textColor=DriftColor(DriftText,self.dark,NO);
     self.subtitle=[UILabel new];self.subtitle.text=@"Pinch to zoom and drag to position your photo.";self.subtitle.font=[UIFont systemFontOfSize:13];self.subtitle.numberOfLines=2;self.subtitle.textColor=DriftColor(DriftMuted,self.dark,NO);
     self.crop=[UIScrollView new];self.crop.delegate=self;self.crop.clipsToBounds=YES;self.crop.layer.cornerRadius=20;self.crop.backgroundColor=UIColor.blackColor;self.crop.showsVerticalScrollIndicator=NO;self.crop.showsHorizontalScrollIndicator=NO;self.crop.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;

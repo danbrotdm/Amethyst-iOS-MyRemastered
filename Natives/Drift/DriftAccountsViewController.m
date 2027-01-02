@@ -39,7 +39,7 @@ static UIStackView *AccountStack(NSArray *views,BOOL horizontal,CGFloat spacing)
     UIStackView *root=AccountStack(@[self.header,self.scroll],NO,12);root.translatesAutoresizingMaskIntoConstraints=NO;[self.view addSubview:root];
     [NSLayoutConstraint activateConstraints:@[[root.topAnchor constraintEqualToAnchor:self.view.topAnchor],[root.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],[root.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],[root.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],[self.body.topAnchor constraintEqualToAnchor:self.scroll.contentLayoutGuide.topAnchor],[self.body.bottomAnchor constraintEqualToAnchor:self.scroll.contentLayoutGuide.bottomAnchor constant:-12],[self.body.leadingAnchor constraintEqualToAnchor:self.scroll.contentLayoutGuide.leadingAnchor],[self.body.trailingAnchor constraintEqualToAnchor:self.scroll.contentLayoutGuide.trailingAnchor],[self.body.widthAnchor constraintEqualToAnchor:self.scroll.frameLayoutGuide.widthAnchor]]];[self render];
 }
-- (void)setDriftContentWidth:(CGFloat)width{self.wide=width>=600;}
+- (void)setDriftContentWidth:(CGFloat)width{BOOL wide=width>=600;if(wide==self.wide)return;self.wide=wide;if(self.isViewLoaded&&!self.busy&&[@[@"accounts",@"add"] containsObject:self.route])[self render];}
 - (void)applyAccounts:(NSArray *)accounts selected:(NSString *)identifier{self.accounts=[accounts copy];self.selected=[identifier copy];if(self.isViewLoaded&&!self.busy)[self render];}
 - (DriftAccountSummary *)account:(NSString *)identifier{for(DriftAccountSummary *a in self.accounts)if([a.identifier isEqual:identifier])return a;return nil;}
 - (void)clear:(UIStackView *)s{for(UIView *v in s.arrangedSubviews.copy){[s removeArrangedSubview:v];[v removeFromSuperview];}}
@@ -71,14 +71,17 @@ static UIStackView *AccountStack(NSArray *views,BOOL horizontal,CGFloat spacing)
     if([self.route isEqual:@"accounts"]){
         UIButton *add=[self button:@"Add account" id:@"drift.accounts.add" primary:YES action:^{[weak routeTo:@"add"];}];DriftApplyActionGlyph(add,@"plus",15,NO);[add setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];[add setContentCompressionResistancePriority:UILayoutPriorityDefaultHigh forAxis:UILayoutConstraintAxisHorizontal];[self.header addArrangedSubview:add];
         [self.body addArrangedSubview:AccountLabel(NSLocalizedString(@"Choose the identity used to launch Minecraft.",nil),13,UIFontWeightRegular,self.muted)];
-        [self section:@"Available accounts"];if(!self.accounts.count)[self.body addArrangedSubview:AccountLabel(NSLocalizedString(@"No saved accounts",nil),14,UIFontWeightRegular,self.muted)];
+        [self section:@"Available accounts"];NSUInteger availableStart=self.body.arrangedSubviews.count;if(!self.accounts.count)[self.body addArrangedSubview:AccountLabel(NSLocalizedString(@"No saved accounts",nil),14,UIFontWeightRegular,self.muted)];
         for(DriftAccountSummary *a in self.accounts){NSString *identity=[a.identifier copy];BOOL selected=[identity isEqual:self.selected];[self row:a.name detail:[NSString stringWithFormat:@"%@ · %@",a.kind,a.status] icon:@"account" trail:selected?@"✓":@"›" identifier:[@"drift.accounts.select." stringByAppendingString:identity] action:^{[weak select:identity];}];}
-        [self section:@"Account settings"];
+        if(self.wide&&self.accounts.count>1)DriftPairTrailingRows(self.body,availableStart);
+        [self section:@"Account settings"];NSUInteger settingsStart=self.body.arrangedSubviews.count;
         [self row:@"Customize avatar" detail:@"Image, crop, or reset" icon:@"image" trail:@"›" identifier:@"drift.accounts.avatar" action:self.selected.length?(dispatch_block_t)^{weak.viewed=weak.selected;[weak routeTo:@"avatar"];}:(dispatch_block_t)nil];
         [self row:@"Account details" detail:@"Access and sign-in status" icon:@"shield" trail:@"›" identifier:@"drift.accounts.details" action:self.selected.length?(dispatch_block_t)^{weak.viewed=weak.selected;[weak routeTo:@"details"];}:(dispatch_block_t)nil];
+        if(self.wide)DriftPairTrailingRows(self.body,settingsStart);
     }else if([self.route isEqual:@"add"]){
         NSArray *choices=@[@[@"Microsoft",@"Sign in with Microsoft",@"account",@"microsoft"],@[@"Local account",@"Offline play",@"account",@"local"],@[@"Demo account",@"Try Minecraft demo mode",@"play",@"demo"],@[@"Third-party account",@"Custom authentication server",@"globe",@"third"]];
-        for(NSArray *choice in choices){NSString *route=choice[3];[self row:choice[0] detail:choice[1] icon:choice[2] trail:@"›" identifier:[@"drift.accounts.kind." stringByAppendingString:route] action:^{[weak routeTo:route];}];}
+        NSUInteger choicesStart=self.body.arrangedSubviews.count;for(NSArray *choice in choices){NSString *route=choice[3];[self row:choice[0] detail:choice[1] icon:choice[2] trail:@"›" identifier:[@"drift.accounts.kind." stringByAppendingString:route] action:^{[weak routeTo:route];}];}
+        if(self.wide)DriftPairTrailingRows(self.body,choicesStart);
     }else if([self.route isEqual:@"details"]){
         DriftAccountSummary *a=[self account:self.viewed];if(!a)return;[self row:a.kind detail:a.status icon:@"shield" trail:@"" identifier:@"drift.accounts.info" action:nil];[self row:a.gamertag.length?a.gamertag:a.name detail:@"Account identity" icon:@"account" trail:@"" identifier:@"drift.accounts.identity" action:nil];
         [self.body addArrangedSubview:[self button:@"Sign out" id:@"drift.accounts.signout" primary:NO action:^{[weak confirmSignOut:a.identifier];}]];

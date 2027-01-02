@@ -13,6 +13,13 @@ DriftAccountsViewController *DriftAccountsFixture(void){
 void DriftCheckAccounts(DriftAccountsViewController *vc,BOOL showAdd){
     UIView *v=vc.view;Require(Find(v,@"drift.accounts.add")!=nil,@"Single Add account action missing");
     Require(Find(v,@"drift.accounts.select.account-ms")!=nil&&Find(v,@"drift.accounts.select.account-local")!=nil,@"Account identifiers must stay distinct");
+    [v layoutIfNeeded];
+    if(v.bounds.size.width>=600){
+        UIView *a=Find(v,@"drift.accounts.select.account-ms"),*b=Find(v,@"drift.accounts.select.account-local");
+        UIView *c=Find(v,@"drift.accounts.avatar"),*d=Find(v,@"drift.accounts.details");
+        CGRect ar=[a convertRect:a.bounds toView:v],br=[b convertRect:b.bounds toView:v],cr=[c convertRect:c.bounds toView:v],dr=[d convertRect:d.bounds toView:v];
+        Require(fabs(ar.origin.y-br.origin.y)<1&&CGRectGetMaxX(ar)<=CGRectGetMinX(br)&&fabs(cr.origin.y-dr.origin.y)<1,@"Landscape account groups must pair logically, with equal aligned rows");
+    }
     DriftAccountSummary *third=[DriftAccountSummary summaryWithIdentifier:@"third" record:@{@"username":@"Same name",@"clientToken":@"fixture"}];Require([third.kind isEqual:@"Third-party"],@"Third-party with no expiration must not be local");
     Require([DriftAccountSummary summaryWithIdentifier:@"bad" record:@{}]==nil,@"Corrupt account should not be shown");
     __block NSString *selected=nil;

@@ -131,6 +131,7 @@ jobs:
             Natives/resources/DriftIdentityIcons
             Natives/resources/ModLoaderIcons
             scripts/test_air_drift_icon_refinement.py
+            scripts/test_air_drift_final_visual_audit.py
             Natives/resources/DriftLandscape.jpg
             tests/drift-native
             scripts/check_drift_native_visual.py
@@ -144,6 +145,7 @@ jobs:
         run: |
           python3 scripts/test_air_drift_runtime_archive.py
           python3 scripts/test_air_drift_icon_refinement.py
+          python3 scripts/test_air_drift_final_visual_audit.py
       - name: Render actual native Drift components
         env:
           DRIFT_FINAL_VISUAL: ${{ contains(github.event.head_commit.message, '[final-native]') && '1' || '0' }}

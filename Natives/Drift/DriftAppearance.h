@@ -29,6 +29,8 @@ void DriftSetMinecraftArtwork(NSString *type, UIImage *image);
 UIImage * _Nullable DriftMinecraftArtwork(NSString *type);
 void DriftSetVersionArtworkManifest(NSArray *versions);
 NSString *DriftVersionArtworkType(NSString *version);
+// Reflow an explicitly selected group of trailing rows in reading order.
+void DriftPairTrailingRows(UIStackView *stack, NSUInteger start);
 void DriftStylePrimary(UIButton *button, BOOL dark, BOOL home);
 void DriftSelectionFeedback(void);
 void DriftSetGlassContrast(UIVisualEffectView *view, BOOL liquid, BOOL dark, BOOL interactive, CGFloat strength);

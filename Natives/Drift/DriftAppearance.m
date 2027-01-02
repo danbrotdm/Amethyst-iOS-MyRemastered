@@ -80,7 +80,7 @@ void DriftApplyActionGlyph(UIButton *button,NSString *name,CGFloat points,BOOL i
     UIImage *image=DriftActionGlyph(name,points);
     if(!image)return;
     NSString *label=[button titleForState:UIControlStateNormal];
-    if(iconOnly){if(!button.accessibilityLabel.length)button.accessibilityLabel=label;[button setTitle:nil forState:UIControlStateNormal];[button.widthAnchor constraintGreaterThanOrEqualToConstant:44].active=YES;}
+    if(iconOnly){NSString *accessible=button.accessibilityLabel.length?button.accessibilityLabel:label;[button setTitle:nil forState:UIControlStateNormal];button.accessibilityLabel=accessible;[button.widthAnchor constraintGreaterThanOrEqualToConstant:44].active=YES;}
     [button setImage:image forState:UIControlStateNormal];
     button.tintColor=[button titleColorForState:UIControlStateNormal]?:button.tintColor;
     if(!iconOnly){button.imageEdgeInsets=UIEdgeInsetsMake(0,-3,0,3);button.titleEdgeInsets=UIEdgeInsetsMake(0,3,0,-3);}
@@ -142,6 +142,19 @@ UIView *DriftIconWell(NSString *name,BOOL dark,UIColor *tone){
     UIView *well=[UIView new];UIColor*color=tone?:DriftColor(DriftAccent,dark,NO);well.backgroundColor=[color colorWithAlphaComponent:dark?.13:.10];well.layer.cornerRadius=11;well.layer.cornerCurve=kCACornerCurveContinuous;well.layer.borderWidth=1;well.layer.borderColor=[color colorWithAlphaComponent:.18].CGColor;
     UIImageView *icon=[[UIImageView alloc]initWithImage:DriftGlyph(name,18)];icon.tintColor=color;icon.contentMode=UIViewContentModeScaleAspectFit;icon.translatesAutoresizingMaskIntoConstraints=NO;[well addSubview:icon];
     [NSLayoutConstraint activateConstraints:@[[well.widthAnchor constraintEqualToConstant:34],[well.heightAnchor constraintEqualToConstant:34],[icon.widthAnchor constraintEqualToConstant:18],[icon.heightAnchor constraintEqualToConstant:18],[icon.centerXAnchor constraintEqualToAnchor:well.centerXAnchor],[icon.centerYAnchor constraintEqualToAnchor:well.centerYAnchor]]];well.userInteractionEnabled=NO;return well;
+}
+void DriftPairTrailingRows(UIStackView *stack,NSUInteger start){
+    NSArray<UIView *> *all=stack.arrangedSubviews.copy;
+    if(start>=all.count||all.count-start<2)return;
+    NSArray<UIView *> *rows=[all subarrayWithRange:NSMakeRange(start,all.count-start)];
+    for(UIView *v in rows){[stack removeArrangedSubview:v];[v removeFromSuperview];}
+    for(NSUInteger i=0;i<rows.count;i+=2){
+        if(i+1==rows.count){[stack addArrangedSubview:rows[i]];break;}
+        UIStackView *pair=[[UIStackView alloc]initWithArrangedSubviews:@[rows[i],rows[i+1]]];
+        pair.axis=UILayoutConstraintAxisHorizontal;pair.alignment=UIStackViewAlignmentFill;
+        pair.distribution=UIStackViewDistributionFillEqually;pair.spacing=8;
+        [stack addArrangedSubview:pair];
+    }
 }
 void DriftStylePrimary(UIButton *b,BOOL dark,BOOL home){
     b.backgroundColor=DriftColor(DriftAccent,dark,home);

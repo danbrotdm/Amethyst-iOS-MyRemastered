@@ -144,7 +144,7 @@ static UIStackView *DriftCatalogStack(NSArray *views,UILayoutConstraintAxis axis
     NSString *placeholder=[NSString stringWithFormat:NSLocalizedString(@"Search %@…",nil),DriftCatalogNames()[current].lowercaseString];
     self.search.attributedPlaceholder=[[NSAttributedString alloc]initWithString:placeholder attributes:@{NSForegroundColorAttributeName:DriftColor(DriftMuted,self.dark,NO)}];
     for(UIButton *chip in self.categories.arrangedSubviews){BOOL active=chip.tag==current;chip.backgroundColor=active?DriftColor(DriftRaisedSurface,self.dark,NO):UIColor.clearColor;chip.accessibilityTraits=active?UIAccessibilityTraitButton|UIAccessibilityTraitSelected:UIAccessibilityTraitButton;}
-    NSArray *choices=versions?@[NSLocalizedString(@"All",nil),NSLocalizedString(@"Release",nil),NSLocalizedString(@"Snapshot",nil),NSLocalizedString(@"Old beta / alpha",nil)]:@[ @"Modrinth",@"CurseForge" ];
+    NSArray *choices=versions?@[NSLocalizedString(@"All",nil),NSLocalizedString(@"Release",nil),NSLocalizedString(@"Snapshot",nil),NSLocalizedString(@"Legacy",nil)]:@[ @"Modrinth",@"CurseForge" ];
     NSUInteger selected=versions?self.versionFilter:self.source==DriftCatalogCurseForge?1:0;
     [self.options removeAllSegments];for(NSUInteger i=0;i<choices.count;i++){[self.options insertSegmentWithTitle:choices[i] atIndex:i animated:NO];if([self.category isEqual:@"world"]&&i==0)[self.options setEnabled:NO forSegmentAtIndex:i];}self.options.selectedSegmentIndex=selected;
     [self.filter setTitle:choices[selected] forState:UIControlStateNormal];NSMutableArray *actions=[NSMutableArray array];__weak typeof(self) weakSelf=self;

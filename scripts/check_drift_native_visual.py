@@ -16,15 +16,15 @@ dtype=next((x['identifier'] for x in info['devicetypes'] if x['name']=='iPhone 1
 if not runtime or not dtype: raise SystemExit('iOS 26+ iPhone 16 Pro simulator unavailable; visual gate not passed')
 bundle='com.air-devs.drift-visual-test'
 final=os.environ.get('DRIFT_FINAL_VISUAL')=='1'
-full_cases=[(screen,o) for screen in ['home','downloads','instances','instance-detail','catalog','asset-review','settings','accounts','ai','ai-chat'] for o in ['portrait','landscape-left','landscape-right']]+[(screen,o) for screen in ['create-review','modpack-review','settings-panel','accounts-add','ai-provider','launch-progress','resources','resource-detail','loader-picker','loader-version','avatar-crop','news','controls-editor'] for o in ['portrait','landscape-left']]
+all_screens=['home','downloads','instances','instance-detail','catalog','asset-review','settings','accounts','ai','ai-chat','create-review','modpack-review','settings-panel','accounts-add','ai-provider','launch-progress','resources','resource-detail','loader-picker','loader-version','avatar-crop','news','controls-editor']
+full_cases=[(screen,o) for screen in all_screens for o in ['portrait','landscape-left','landscape-right']]
 suites=[(dtype,'',full_cases)]
 if final:
-    # Recheck changed surfaces and add a genuine compact-device run.
-    focus=['home','settings','settings-panel','accounts','ai','ai-chat','downloads','catalog','instances','instance-detail','launch-progress','create-review','controls-editor']
+    # Full main device matrix and every supported fixture on a genuine compact phone.
     small=next((x['identifier'] for name in ('iPhone SE (3rd generation)','iPhone 13 mini') for x in info['devicetypes'] if x['name']==name),None)
     if not small: raise SystemExit('No compact iPhone simulator available for final visual gate')
-    suites=[(dtype,'',[(screen,o) for screen in focus for o in ['portrait','landscape-left']]+[(screen,'landscape-right') for screen in ['home','settings','ai','downloads','catalog','instances']]),(small,'compact-',[(screen,o) for screen in ['home','downloads','catalog','instances','settings','accounts','ai','controls-editor'] for o in ['portrait','landscape-left']])]
-    (dest/'devices.json').write_text(json.dumps({'runtime':runtime,'suites':[{'device':d,'prefix':p,'cases':c} for d,p,c in suites]},indent=2))
+    suites.append((small,'compact-',[(screen,o) for screen in all_screens for o in ['portrait','landscape-left']]))
+(dest/'devices.json').write_text(json.dumps({'runtime':runtime,'suites':[{'device':d,'prefix':p,'cases':c} for d,p,c in suites]},indent=2))
 with tempfile.TemporaryDirectory(prefix='drift-visual-') as tmp:
     app=Path(tmp)/'DriftVisual.app';app.mkdir()
     sources=list((root/'Natives/Drift').glob('*.m'))+list((root/'tests/drift-native').glob('*.m'))+[root/'Natives/PLProfiles.m']
@@ -113,4 +113,5 @@ with tempfile.TemporaryDirectory(prefix='drift-visual-') as tmp:
             subprocess.run(['xcrun','simctl','delete',device],check=False)
     failures={k:v for k,v in results.items() if v!='ok'}
     if failures: raise RuntimeError(f'Native visual assertions failed: {failures}')
+    assert len(results)==sum(len(cases) for _,_,cases in suites),'Missing screenshot cases'
     print('Native visual checks passed; inspect screenshots against V12 before calling visual fidelity complete.')

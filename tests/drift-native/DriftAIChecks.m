@@ -17,6 +17,8 @@ void DriftCheckAI(DriftAIViewController *vc,NSString *screen){
     vc.sendMessage=^(NSString *identifier,NSString *text,DriftAIReply reply){sent=text;target=identifier;[weak applyMessages:messages session:identifier busy:YES];reply(nil);};
     vc.stopMessage=^{[weak applyMessages:messages session:@"performance" busy:NO];};
     Tap(v,@"drift.ai.session.performance");Require([opened isEqual:@"performance"],@"Conversation route must retain exact ID");
+    [v layoutIfNeeded];UIView *more=Find(v,@"drift.ai.chat.more");
+    Require(more.bounds.size.width>=44&&more.bounds.size.width<=45&&more.bounds.size.height>=44,@"Chat overflow must remain a compact usable control");
     UITextView *composer=(UITextView *)Find(v,@"drift.ai.message");Require([composer isKindOfClass:UITextView.class],@"Native composer expected");composer.text=@"Fixture request";Tap(v,@"drift.ai.send");
     Require([sent isEqual:@"Fixture request"]&&[target isEqual:@"performance"]&&!composer.editable,@"Send must route exact session and text, then lock composer");Tap(v,@"drift.ai.send");Require(composer.editable,@"Stop must re-enable composer");
     if([screen isEqual:@"ai-chat"])return;

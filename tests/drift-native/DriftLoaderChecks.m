@@ -11,6 +11,12 @@ void DriftCheckLoader(DriftLoaderPickerViewController *vc,BOOL version){
         Require([button isKindOfClass:UIButton.class]&&[button imageForState:UIControlStateNormal]!=nil,@"Loader category or identity artwork missing");
         Require([button imageForState:UIControlStateNormal].renderingMode==UIImageRenderingModeAlwaysOriginal,@"Loader identity must retain original color");
     }
+    [v layoutIfNeeded];
+    if(v.bounds.size.width>=480){
+        UIView *a=Find(v,@"drift.loader.kind.vanilla"),*b=Find(v,@"drift.loader.kind.fabric");
+        CGRect ar=[a convertRect:a.bounds toView:v],br=[b convertRect:b.bounds toView:v];
+        Require(fabs(ar.origin.y-br.origin.y)<1&&CGRectGetMaxX(ar)<=CGRectGetMinX(br),@"Wide loader choices must reflow into aligned pairs");
+    }
     __block NSString *idn=nil;vc.didChoose=^(DriftLoaderChoice*c){idn=c.installedVersionIdentifier;};Tap(v,@"drift.loader.kind.fabric");Tap(v,@"drift.loader.version.0.16.0");Require([idn isEqual:@"fabric-loader-0.16.0-1.21.1"],@"Loader choice must preserve exact version ID");
     DriftLoaderChoice *bad=[DriftLoaderChoice new];bad.kind=@"fabric";bad.minecraft=@"../bad";bad.version=@"x";Require(!bad.installedVersionIdentifier,@"Unsafe loader identifier must fail");
     if(!version)Tap(v,@"drift.loader.back");

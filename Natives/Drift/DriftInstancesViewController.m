@@ -31,7 +31,7 @@ static void DriftInstanceSurface(UIView *view,BOOL dark,CGFloat radius){
 - (instancetype)initWithTitle:(NSString *)title subtitle:(NSString *)subtitle icon:(UIImage *)icon tile:(UIColor *)tile trail:(NSString *)trail dark:(BOOL)dark{
     if((self=[super initWithFrame:CGRectZero])){
         DriftInstanceSurface(self,dark,20);UIColor *ink=DriftColor(DriftText,dark,NO),*muted=DriftColor(DriftMuted,dark,NO);
-        UIImageView *image=[[UIImageView alloc]initWithImage:icon];image.tintColor=ink;image.contentMode=UIViewContentModeScaleAspectFit;image.backgroundColor=tile;image.layer.cornerRadius=11;image.clipsToBounds=YES;
+        UIImageView *image=[[UIImageView alloc]initWithImage:icon];image.tintColor=ink;image.contentMode=icon.renderingMode==UIImageRenderingModeAlwaysTemplate?UIViewContentModeCenter:UIViewContentModeScaleAspectFit;image.backgroundColor=tile;image.layer.cornerRadius=11;image.clipsToBounds=YES;
         [image.widthAnchor constraintEqualToConstant:38].active=YES;[image.heightAnchor constraintEqualToConstant:38].active=YES;
         UILabel *name=DriftInstanceText(title,15,UIFontWeightSemibold,ink),*meta=DriftInstanceText(subtitle,12,UIFontWeightRegular,muted);name.numberOfLines=2;meta.numberOfLines=2;
         UILabel *end=DriftInstanceText(trail,12,UIFontWeightSemibold,DriftColor(DriftAccent,dark,NO));end.numberOfLines=1;[end setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];[end setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
@@ -67,8 +67,9 @@ static void DriftInstanceSurface(UIView *view,BOOL dark,CGFloat radius){
     self.create=DriftInstanceActionButton(NSLocalizedString(@"New instance",nil),@"drift.instance.create",YES,self.dark);
     DriftApplyActionGlyph(self.create,@"plus",15,NO);[self.create addTarget:self action:@selector(createInstance) forControlEvents:UIControlEventTouchUpInside];
     self.back=DriftInstanceActionButton(NSLocalizedString(@"Back",nil),@"drift.instance.back",NO,self.dark);
+    DriftApplyActionGlyph(self.back,@"back",17,YES);[self.back.widthAnchor constraintEqualToConstant:44].active=YES;[self.back setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
     [self.back addTarget:self action:@selector(backAction) forControlEvents:UIControlEventTouchUpInside];
-    self.search=[UISearchTextField new];self.search.accessibilityIdentifier=@"drift.instance.search";self.search.placeholder=NSLocalizedString(@"Find an instance",nil);
+    self.search=[UISearchTextField new];self.search.accessibilityIdentifier=@"drift.instance.search";self.search.attributedPlaceholder=[[NSAttributedString alloc]initWithString:NSLocalizedString(@"Find an instance",nil) attributes:@{NSForegroundColorAttributeName:DriftColor(DriftMuted,self.dark,NO)}];
     self.search.textColor=DriftColor(DriftText,self.dark,NO);self.search.backgroundColor=DriftColor(DriftRaisedSurface,self.dark,NO);
     [self.search.heightAnchor constraintGreaterThanOrEqualToConstant:44].active=YES;[self.search addTarget:self action:@selector(filterChanged) forControlEvents:UIControlEventEditingChanged];
     self.root=DriftInstanceVertical(@[],12);self.root.translatesAutoresizingMaskIntoConstraints=NO;[self.view addSubview:self.root];
@@ -101,7 +102,7 @@ static void DriftInstanceSurface(UIView *view,BOOL dark,CGFloat radius){
     if(detail){
         UIButton *options=DriftInstanceActionButton(@"•••",@"drift.instance.options",NO,self.dark);options.accessibilityLabel=NSLocalizedString(@"Instance options",nil);DriftApplyActionGlyph(options,@"more",17,YES);
         [options addTarget:self action:@selector(showOptions) forControlEvents:UIControlEventTouchUpInside];
-        [options setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+        [options.widthAnchor constraintEqualToConstant:44].active=YES;[options setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
         [self.toolbar addArrangedSubview:DriftInstanceHorizontal(@[self.back,self.titleLabel,options],10)];
     }
     else{
@@ -140,7 +141,7 @@ static void DriftInstanceSurface(UIView *view,BOOL dark,CGFloat radius){
     }
 }
 - (DriftInstanceRow *)routeRow:(NSString *)title subtitle:(NSString *)subtitle icon:(NSString *)icon route:(NSString *)route{
-    DriftInstanceRow *row=[[DriftInstanceRow alloc]initWithTitle:title subtitle:subtitle icon:DriftIcon(icon,YES) tile:DriftColor(DriftRaisedSurface,self.dark,NO) trail:@"›" dark:self.dark];
+    DriftInstanceRow *row=[[DriftInstanceRow alloc]initWithTitle:title subtitle:subtitle icon:DriftGlyph(icon,22) tile:DriftColor(DriftRaisedSurface,self.dark,NO) trail:@"›" dark:self.dark];
     row.accessibilityIdentifier=[@"drift.instance.route." stringByAppendingString:route];
     __weak typeof(self) weakSelf=self;
     [row addAction:[UIAction actionWithHandler:^(__kindof UIAction *a){[weakSelf emit:DriftInstanceOpenRoute identifier:weakSelf.viewedIdentifier?:@"" route:route];}] forControlEvents:UIControlEventTouchUpInside];return row;
@@ -151,10 +152,10 @@ static void DriftInstanceSurface(UIView *view,BOOL dark,CGFloat radius){
     NSString *subtitle=[NSString stringWithFormat:@"%@ · %@",p.displayVersion.length?p.displayVersion:NSLocalizedString(@"Version not selected",nil),p.javaRuntime];
     DriftInstanceRow *hero=[[DriftInstanceRow alloc]initWithTitle:p.name subtitle:subtitle icon:p.icon tile:p.tileColor trail:selected?NSLocalizedString(@"Current",nil):@"" dark:self.dark];hero.userInteractionEnabled=NO;hero.accessibilityTraits=UIAccessibilityTraitStaticText;
     [self.body addArrangedSubview:hero];
-    UIButton *play=DriftInstanceActionButton(NSLocalizedString(@"Play",nil),@"drift.instance.play",YES,self.dark);play.enabled=p.version.length>0;
+    UIButton *play=DriftInstanceActionButton(NSLocalizedString(@"Play",nil),@"drift.instance.play",YES,self.dark);play.enabled=p.version.length>0;DriftApplyActionGlyph(play,@"play",15,NO);
     [play addTarget:self action:@selector(playViewed) forControlEvents:UIControlEventTouchUpInside];
-    NSLayoutConstraint *playWidth=[play.widthAnchor constraintGreaterThanOrEqualToConstant:142];playWidth.priority=UILayoutPriorityDefaultHigh;playWidth.active=YES;
-    [play setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    NSLayoutConstraint *playWidth=[play.widthAnchor constraintGreaterThanOrEqualToConstant:112];playWidth.priority=UILayoutPriorityRequired-1;playWidth.active=YES;
+    [play setContentHuggingPriority:UILayoutPriorityDefaultHigh forAxis:UILayoutConstraintAxisHorizontal];
     if(selected){UIStackView *actions=DriftInstanceHorizontal(@[play,[UIView new]],10);[self.body addArrangedSubview:actions];}
     else{UIButton *use=DriftInstanceActionButton(NSLocalizedString(@"Set as current",nil),@"drift.instance.use",NO,self.dark);[use addTarget:self action:@selector(useViewed) forControlEvents:UIControlEventTouchUpInside];UIStackView *actions=DriftInstanceHorizontal(@[play,use],10);[use setContentHuggingPriority:UILayoutPriorityDefaultHigh forAxis:UILayoutConstraintAxisHorizontal];[actions addArrangedSubview:[UIView new]];[self.body addArrangedSubview:actions];}
     NSArray *groups=@[

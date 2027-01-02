@@ -3,7 +3,7 @@
 
 static UILabel *AILabel(NSString *text,CGFloat size,UIFontWeight weight,UIColor *color){UILabel *l=[UILabel new];l.text=text;l.font=[UIFont systemFontOfSize:size weight:weight];l.textColor=color;l.numberOfLines=0;return l;}
 static UIStackView *AIStack(NSArray *views,BOOL horizontal,CGFloat spacing){UIStackView *s=[[UIStackView alloc]initWithArrangedSubviews:views];s.axis=horizontal?UILayoutConstraintAxisHorizontal:UILayoutConstraintAxisVertical;s.spacing=spacing;s.alignment=horizontal?UIStackViewAlignmentCenter:UIStackViewAlignmentFill;return s;}
-@interface DriftAIViewController ()
+@interface DriftAIViewController ()<UITextViewDelegate>
 @property(nonatomic) BOOL dark,liquid,wide,busy,providerBusy;
 @property(nonatomic,copy) NSString *route;
 @property(nonatomic,copy,nullable) NSString *session,*providerID,*editingProvider;
@@ -12,7 +12,7 @@ static UIStackView *AIStack(NSArray *views,BOOL horizontal,CGFloat spacing){UISt
 @property(nonatomic,strong) UIScrollView *scroll;
 @property(nonatomic,strong) UITextView *composer;
 @property(nonatomic,strong) UIButton *send;
-@property(nonatomic,strong) UILabel *notice,*chatHeading;
+@property(nonatomic,strong) UILabel *notice,*chatHeading,*composerHint;
 @property(nonatomic,strong) NSMutableDictionary<NSString *,UITextField *> *fields;
 @property(nonatomic,strong) UISlider *temperature;
 @property(nonatomic,strong) UISwitch *clearKey;
@@ -26,7 +26,11 @@ static UIStackView *AIStack(NSArray *views,BOOL horizontal,CGFloat spacing){UISt
     [super viewDidLoad];self.view.backgroundColor=UIColor.clearColor;
     self.toolbar=AIStack(@[],NO,8);self.body=AIStack(@[],NO,8);self.scroll=[DriftHintScrollView new];self.scroll.keyboardDismissMode=UIScrollViewKeyboardDismissModeOnDrag;self.scroll.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;
     self.body.translatesAutoresizingMaskIntoConstraints=NO;[self.scroll addSubview:self.body];
-    self.composer=[UITextView new];self.composer.font=[UIFont systemFontOfSize:15];self.composer.textColor=self.ink;self.composer.backgroundColor=DriftColor(DriftSurface,self.dark,NO);self.composer.layer.cornerRadius=15;self.composer.textContainerInset=UIEdgeInsetsMake(10,10,10,10);self.composer.accessibilityLabel=@"Message";self.composer.accessibilityIdentifier=@"drift.ai.message";[self.composer.heightAnchor constraintEqualToConstant:52].active=YES;
+    self.composer=[UITextView new];self.composer.font=[UIFont systemFontOfSize:15];self.composer.textColor=self.ink;self.composer.backgroundColor=DriftColor(DriftSurface,self.dark,NO);self.composer.layer.cornerRadius=15;self.composer.textContainerInset=UIEdgeInsetsMake(10,10,10,10);self.composer.delegate=self;self.composer.accessibilityLabel=@"Message";self.composer.accessibilityIdentifier=@"drift.ai.message";[self.composer.heightAnchor constraintEqualToConstant:52].active=YES;
+    self.composerHint=AILabel(NSLocalizedString(@"Ask Air…",nil),15,UIFontWeightRegular,self.muted);
+    self.composerHint.translatesAutoresizingMaskIntoConstraints=NO;self.composerHint.userInteractionEnabled=NO;self.composerHint.isAccessibilityElement=NO;
+    [self.composer addSubview:self.composerHint];
+    [NSLayoutConstraint activateConstraints:@[[self.composerHint.leadingAnchor constraintEqualToAnchor:self.composer.frameLayoutGuide.leadingAnchor constant:15],[self.composerHint.topAnchor constraintEqualToAnchor:self.composer.frameLayoutGuide.topAnchor constant:10],[self.composerHint.trailingAnchor constraintLessThanOrEqualToAnchor:self.composer.frameLayoutGuide.trailingAnchor constant:-10]]];
     __weak typeof(self) weak=self;self.send=[self button:@"Send" identifier:@"drift.ai.send" primary:YES action:^{[weak sendAction];}];self.composerRow=AIStack(@[self.composer,self.send],YES,8);
     self.notice=AILabel(@"",12,UIFontWeightRegular,self.muted);self.notice.hidden=YES;
     self.root=AIStack(@[self.toolbar,self.scroll,self.notice,self.composerRow],NO,10);self.root.translatesAutoresizingMaskIntoConstraints=NO;[self.view addSubview:self.root];self.bottom=[self.root.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor];
@@ -75,7 +79,10 @@ static UIStackView *AIStack(NSArray *views,BOOL horizontal,CGFloat spacing){UISt
         UIButton *safety=[self button:@"Safety" identifier:@"drift.ai.chat.safety" primary:NO action:^{if(weak.openSafety)weak.openSafety();}];
         UIButton *more=[self button:@"•••" identifier:@"drift.ai.chat.more" primary:NO action:nil];more.accessibilityLabel=@"Conversation options";DriftApplyActionGlyph(more,@"more",17,YES);more.enabled=!self.busy;more.showsMenuAsPrimaryAction=YES;
         UIAction *rename=[UIAction actionWithTitle:@"Rename" image:DriftActionGlyph(@"edit",17) identifier:nil handler:^(__kindof UIAction *a){[weak rename];}];UIAction *pin=[UIAction actionWithTitle:[[self sessionRecord][@"pinned"] boolValue]?@"Unpin":@"Pin" image:nil identifier:nil handler:^(__kindof UIAction *a){if(weak.pinSession)weak.pinSession(weak.session,![[weak sessionRecord][@"pinned"] boolValue]);}];UIAction *remove=[UIAction actionWithTitle:@"Delete chat" image:DriftActionGlyph(@"trash",17) identifier:nil handler:^(__kindof UIAction *a){[weak confirmDelete:NO];}];remove.attributes=UIMenuElementAttributesDestructive;more.menu=[UIMenu menuWithChildren:@[rename,pin,remove]];
-        [self.toolbar addArrangedSubview:AIStack(@[model,safety,more],YES,8)];[self renderChat];[self updateComposer];return;
+        [more.widthAnchor constraintEqualToConstant:44].active=YES;
+        [model setContentHuggingPriority:UILayoutPriorityDefaultHigh forAxis:UILayoutConstraintAxisHorizontal];[safety setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+        [model setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+        [self.toolbar addArrangedSubview:AIStack(@[model,safety,[UIView new],more],YES,8)];[self renderChat];[self updateComposer];return;
     }
     if([self.route isEqual:@"providers"]){
         [self.body addArrangedSubview:AILabel(@"Manage local provider configuration.",13,UIFontWeightRegular,self.muted)];NSMutableArray *rows=[NSMutableArray array];
@@ -96,10 +103,11 @@ static UIStackView *AIStack(NSArray *views,BOOL horizontal,CGFloat spacing){UISt
     }
     [self.view layoutIfNeeded];if(nearBottom)[self.scroll setContentOffset:CGPointMake(0,MAX(0,self.scroll.contentSize.height-self.scroll.bounds.size.height)) animated:NO];
 }
-- (void)updateComposer{[self.send setTitle:self.busy?@"Stop":@"Send" forState:UIControlStateNormal];DriftApplyActionGlyph(self.send,self.busy?@"stop":@"send",14,NO);self.composer.editable=!self.busy;self.send.enabled=self.busy||[[self selectedProvider][@"configured"] boolValue];}
+- (void)textViewDidChange:(UITextView *)textView{self.composerHint.hidden=textView.text.length>0;}
+- (void)updateComposer{self.composerHint.hidden=self.composer.text.length>0;[self.send setTitle:self.busy?@"Stop":@"Send" forState:UIControlStateNormal];DriftApplyActionGlyph(self.send,self.busy?@"stop":@"send",14,NO);self.composer.editable=!self.busy;self.send.enabled=self.busy||[[self selectedProvider][@"configured"] boolValue];}
 - (void)sendAction{
     if(self.busy){if(self.stopMessage)self.stopMessage();return;}
-    NSString *text=[self.composer.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];if(!text.length||!self.session.length||!self.sendMessage)return;self.composer.text=@"";self.notice.hidden=YES;__weak typeof(self) weak=self;self.sendMessage(self.session,text,^(NSString *error){if(error.length){weak.notice.text=error;weak.notice.hidden=NO;}});
+    NSString *text=[self.composer.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];if(!text.length||!self.session.length||!self.sendMessage)return;self.composer.text=@"";self.composerHint.hidden=NO;self.notice.hidden=YES;__weak typeof(self) weak=self;self.sendMessage(self.session,text,^(NSString *error){if(error.length){weak.notice.text=error;weak.notice.hidden=NO;}});
 }
 - (UITextField *)field:(NSString *)key label:(NSString *)label value:(NSString *)value secure:(BOOL)secure{
     [self section:label];UITextField *field=[UITextField new];field.text=value;field.borderStyle=UITextBorderStyleNone;field.backgroundColor=DriftColor(DriftSurface,self.dark,NO);field.textColor=self.ink;field.layer.cornerRadius=14;field.layer.borderWidth=1;field.layer.borderColor=DriftColor(DriftBorder,self.dark,NO).CGColor;field.leftView=[[UIView alloc]initWithFrame:CGRectMake(0,0,12,1)];field.leftViewMode=UITextFieldViewModeAlways;field.secureTextEntry=secure;field.autocorrectionType=UITextAutocorrectionTypeNo;field.autocapitalizationType=UITextAutocapitalizationTypeNone;field.accessibilityIdentifier=[@"drift.ai.field." stringByAppendingString:key];[field.heightAnchor constraintGreaterThanOrEqualToConstant:44].active=YES;[self.body addArrangedSubview:field];self.fields[key]=field;return field;

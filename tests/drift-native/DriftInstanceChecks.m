@@ -15,6 +15,10 @@ void DriftCheckInstances(DriftInstancesViewController *controller){
     Require(row.bounds.size.height>=44,@"Instance touch target must be at least 44pt");
     [row sendActionsForControlEvents:UIControlEventTouchUpInside];
     Require(Matches(controller.view,@"drift.instance.play").count==1,@"Instance row must open overview with Play");
+    [controller.view layoutIfNeeded];
+    UIView *back=Matches(controller.view,@"drift.instance.back").firstObject,*play=Matches(controller.view,@"drift.instance.play").firstObject,*options=Matches(controller.view,@"drift.instance.options").firstObject;
+    Require(back.bounds.size.width>=44&&back.bounds.size.width<=45&&options.bounds.size.width>=44&&options.bounds.size.width<=45,@"Overview header controls must stay compact");
+    Require(play.bounds.size.width>=110&&play.bounds.size.height>=44,@"Play must be a proper primary action, not a tiny chip");
     __block NSString *actionIdentifier=nil;
     controller.didAct=^(DriftInstanceAction action,NSString *identifier,NSString *route){if(action==DriftInstancePlay)actionIdentifier=identifier;};
     [Matches(controller.view,@"drift.instance.play").firstObject sendActionsForControlEvents:UIControlEventTouchUpInside];

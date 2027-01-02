@@ -38,6 +38,7 @@ static UIStackView *DriftAssetStack(NSArray *views,UILayoutConstraintAxis axis,C
     UIStackView *s=[[UIStackView alloc]initWithArrangedSubviews:views];s.axis=axis;s.spacing=spacing;s.alignment=axis==UILayoutConstraintAxisVertical?UIStackViewAlignmentFill:UIStackViewAlignmentCenter;return s;
 }
 @interface DriftAssetDetailViewController ()
+@property(nonatomic) BOOL reviewWide;
 @property(nonatomic,strong) DriftCatalogRecord *record;
 @property(nonatomic,strong) DriftAssetRelease *selectedRelease;
 @property(nonatomic,strong) DriftAssetReview *review;
@@ -59,13 +60,14 @@ static UIStackView *DriftAssetStack(NSArray *views,UILayoutConstraintAxis axis,C
 - (void)viewDidLoad{
     [super viewDidLoad];self.view.backgroundColor=UIColor.clearColor;
     self.titleLabel=DriftAssetText(@"",25,UIFontWeightBold,DriftColor(DriftText,self.dark,NO));
-    UIButton *back=DriftAssetButton(NSLocalizedString(@"Back",nil),@"drift.asset.back",NO,self.dark);[back addTarget:self action:@selector(back) forControlEvents:UIControlEventTouchUpInside];[back setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    UIButton *back=DriftAssetButton(NSLocalizedString(@"Back",nil),@"drift.asset.back",NO,self.dark);[back addTarget:self action:@selector(back) forControlEvents:UIControlEventTouchUpInside];DriftApplyActionGlyph(back,@"back",17,YES);[back.widthAnchor constraintEqualToConstant:44].active=YES;[back setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
     UIStackView *header=DriftAssetStack(@[back,self.titleLabel],UILayoutConstraintAxisHorizontal,10);
     self.scroll=[DriftHintScrollView new];self.scroll.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;
     self.body=DriftAssetStack(@[],UILayoutConstraintAxisVertical,10);self.body.translatesAutoresizingMaskIntoConstraints=NO;[self.scroll addSubview:self.body];
     UIStackView *root=DriftAssetStack(@[header,self.scroll],UILayoutConstraintAxisVertical,12);root.translatesAutoresizingMaskIntoConstraints=NO;[self.view addSubview:root];
     [NSLayoutConstraint activateConstraints:@[[root.topAnchor constraintEqualToAnchor:self.view.topAnchor],[root.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],[root.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],[root.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],[self.body.topAnchor constraintEqualToAnchor:self.scroll.contentLayoutGuide.topAnchor],[self.body.bottomAnchor constraintEqualToAnchor:self.scroll.contentLayoutGuide.bottomAnchor constant:-12],[self.body.leadingAnchor constraintEqualToAnchor:self.scroll.contentLayoutGuide.leadingAnchor],[self.body.trailingAnchor constraintEqualToAnchor:self.scroll.contentLayoutGuide.trailingAnchor],[self.body.widthAnchor constraintEqualToAnchor:self.scroll.frameLayoutGuide.widthAnchor]]];[self render];
 }
+- (void)viewDidLayoutSubviews{[super viewDidLayoutSubviews];BOOL wide=self.view.bounds.size.width>=600;if(wide!=self.reviewWide){self.reviewWide=wide;if(self.page==DriftAssetReviewPage)[self render];}}
 - (void)addText:(NSString *)text role:(DriftColorRole)role{[self.body addArrangedSubview:DriftAssetText(text,14,UIFontWeightRegular,DriftColor(role,self.dark,NO))];}
 - (void)addRow:(NSString *)title text:(NSString *)text identifier:(nullable NSString *)identifier handler:(nullable void (^)(void))handler{
     UILabel *headline=DriftAssetText(title,15,UIFontWeightSemibold,DriftColor(DriftText,self.dark,NO)),*detail=DriftAssetText(text,12,UIFontWeightRegular,DriftColor(DriftMuted,self.dark,NO));
@@ -113,6 +115,7 @@ static UIStackView *DriftAssetStack(NSArray *views,UILayoutConstraintAxis axis,C
         [self addText:NSLocalizedString(@"Required",nil) role:DriftText];for(NSString *name in self.review.required)[self addRow:name text:NSLocalizedString(@"Included",nil) identifier:nil handler:nil];if(!self.review.required.count)[self addText:NSLocalizedString(@"No additional required files",nil) role:DriftMuted];
         [self addText:NSLocalizedString(@"Optional",nil) role:DriftText];for(NSString *name in self.review.optional)[self addRow:name text:NSLocalizedString(@"Not installed automatically",nil) identifier:nil handler:nil];
     }else{
+        NSUInteger reviewStart=self.body.arrangedSubviews.count;
         void (^changeTarget)(void)=nil;if(!self.installing)changeTarget=^{++weakSelf.generation;weakSelf.loading=NO;weakSelf.review=nil;weakSelf.page=DriftAssetTargets;[weakSelf render];};
         [self addRow:NSLocalizedString(@"Install into",nil) text:self.target.name?:@"" identifier:@"drift.asset.change-target" handler:changeTarget];
         [self addRow:NSLocalizedString(@"Minecraft version",nil) text:self.target.displayVersion?:@"" identifier:nil handler:nil];
@@ -121,9 +124,10 @@ static UIStackView *DriftAssetStack(NSArray *views,UILayoutConstraintAxis axis,C
         [self addRow:NSLocalizedString(@"Selected file",nil) text:filename identifier:nil handler:nil];
         if(self.review){
             [self addRow:NSLocalizedString(@"Dependencies",nil) text:[NSString stringWithFormat:NSLocalizedString(@"%lu required · %lu optional",nil),(unsigned long)self.review.required.count,(unsigned long)self.review.optional.count] identifier:@"drift.asset.dependencies" handler:^{weakSelf.page=DriftAssetDependencyPage;[weakSelf render];}];
+            if(self.reviewWide)DriftPairTrailingRows(self.body,reviewStart);
             void (^install)(void)=nil;if(!self.installing&&!self.successMessage.length)install=^{[weakSelf install];};
             [self addAction:self.installing?NSLocalizedString(@"Installing…",nil):self.successMessage.length?NSLocalizedString(@"Completed",nil):NSLocalizedString(@"Install",nil) identifier:@"drift.asset.install" primary:YES handler:install];
-        }else if(!self.loading)[self addAction:NSLocalizedString(@"Retry review",nil) identifier:@"drift.asset.review-retry" primary:NO handler:^{[weakSelf chooseTarget:weakSelf.target];}];
+        }else{if(self.reviewWide)DriftPairTrailingRows(self.body,reviewStart);if(!self.loading)[self addAction:NSLocalizedString(@"Retry review",nil) identifier:@"drift.asset.review-retry" primary:NO handler:^{[weakSelf chooseTarget:weakSelf.target];}];}
         if(self.installing||self.successMessage.length)[self addAction:NSLocalizedString(@"Download center",nil) identifier:@"drift.asset.transfers" primary:NO handler:^{if(weakSelf.didOpenTransfers)weakSelf.didOpenTransfers();}];
     }
 }

@@ -20,7 +20,7 @@ static UIView *DriftCreateRow(NSString *title,NSString *text,NSString *identifie
 }
 static void DriftCreateClear(UIStackView *body){for(UIView *v in body.arrangedSubviews.copy){[body removeArrangedSubview:v];[v removeFromSuperview];}}
 static UIStackView *DriftCreateLayout(UIView *view,UILabel *heading,UIButton *back,UIScrollView **scrollOut){
-    [back setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];UIStackView *header=DriftCreateStack(@[back,heading],UILayoutConstraintAxisHorizontal,10);
+    DriftApplyActionGlyph(back,@"back",17,YES);[back.widthAnchor constraintEqualToConstant:44].active=YES;[back setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];UIStackView *header=DriftCreateStack(@[back,heading],UILayoutConstraintAxisHorizontal,10);
     UIScrollView *scroll=[DriftHintScrollView new];scroll.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;scroll.keyboardDismissMode=UIScrollViewKeyboardDismissModeOnDrag;if(scrollOut)*scrollOut=scroll;
     UIStackView *body=DriftCreateStack(@[],UILayoutConstraintAxisVertical,10);body.translatesAutoresizingMaskIntoConstraints=NO;[scroll addSubview:body];
     UIStackView *root=DriftCreateStack(@[header,scroll],UILayoutConstraintAxisVertical,12);root.translatesAutoresizingMaskIntoConstraints=NO;[view addSubview:root];
@@ -28,6 +28,7 @@ static UIStackView *DriftCreateLayout(UIView *view,UILabel *heading,UIButton *ba
 }
 typedef NS_ENUM(NSInteger,DriftCreatePage){DriftCreateForm,DriftCreateVersions,DriftCreateReview};
 @interface DriftCreateInstanceViewController ()
+@property(nonatomic) BOOL reviewWide;
 @property(nonatomic) BOOL dark,loading,creating,completed;
 @property(nonatomic) NSUInteger generation;
 @property(nonatomic) DriftCreatePage page;
@@ -53,6 +54,7 @@ typedef NS_ENUM(NSInteger,DriftCreatePage){DriftCreateForm,DriftCreateVersions,D
     self.search=[UISearchTextField new];self.search.placeholder=NSLocalizedString(@"Search versions",nil);self.search.accessibilityIdentifier=@"drift.create.search";[self.search.heightAnchor constraintGreaterThanOrEqualToConstant:44].active=YES;[self.search addTarget:self action:@selector(renderVersions) forControlEvents:UIControlEventEditingChanged];
     [self render];
 }
+- (void)viewDidLayoutSubviews{[super viewDidLayoutSubviews];BOOL wide=self.view.bounds.size.width>=600;if(wide!=self.reviewWide){self.reviewWide=wide;if(self.page==DriftCreateReview)[self render];}}
 - (void)applyLoaderChoice:(DriftLoaderChoice *)choice{if(![choice.minecraft isEqual:self.version.identifier]||!choice.installedVersionIdentifier)return;self.loaderChoice=choice;if(self.isViewLoaded)[self render];}
 - (NSString *)loaderLabel{return self.loaderChoice&&![self.loaderChoice.kind isEqual:@"vanilla"]?[NSString stringWithFormat:@"%@ %@",self.loaderChoice.kind.capitalizedString,self.loaderChoice.label]:@"Vanilla";}
 - (NSDictionary*)selectedControls{return self.chosenControls.copy;}
@@ -81,11 +83,13 @@ typedef NS_ENUM(NSInteger,DriftCreatePage){DriftCreateForm,DriftCreateVersions,D
     }else if(self.page==DriftCreateVersions){
         [self.body addArrangedSubview:self.search];self.versionRows=DriftCreateStack(@[],UILayoutConstraintAxisVertical,8);[self.body addArrangedSubview:self.versionRows];[self renderVersions];
     }else{
+        NSUInteger reviewStart=self.body.arrangedSubviews.count;
         [self.body addArrangedSubview:DriftCreateRow(NSLocalizedString(@"Instance name",nil),self.name.text?:@"",nil,self.dark,nil)];
         [self.body addArrangedSubview:DriftCreateRow(NSLocalizedString(@"Minecraft version",nil),self.version.identifier,nil,self.dark,nil)];
         [self.body addArrangedSubview:DriftCreateRow(NSLocalizedString(@"Mod loader",nil),[self loaderLabel],nil,self.dark,nil)];
         [self.body addArrangedSubview:DriftCreateRow(NSLocalizedString(@"Game directory",nil),NSLocalizedString(@"New isolated directory",nil),nil,self.dark,nil)];
         if(self.controlOptions.count){[self.body addArrangedSubview:DriftCreateRow(@"Touch layout",[self controlLabel:@"defaultTouchCtrl"],@"drift.create.touch",self.dark,self.page==DriftCreateForm?^{[weakSelf chooseControl:@"defaultTouchCtrl"];}:(void(^)(void))nil)];[self.body addArrangedSubview:DriftCreateRow(@"Controller layout",[self controlLabel:@"defaultGamepadCtrl"],@"drift.create.gamepad",self.dark,self.page==DriftCreateForm?^{[weakSelf chooseControl:@"defaultGamepadCtrl"];}:(void(^)(void))nil)];}
+        if(self.reviewWide)DriftPairTrailingRows(self.body,reviewStart);
         void (^create)(void)=nil;if(!self.creating&&!self.completed)create=^{[weakSelf create];};
         [self.body addArrangedSubview:DriftCreateButton(self.completed?NSLocalizedString(@"Created",nil):self.creating?NSLocalizedString(@"Installing…",nil):NSLocalizedString(@"Create instance",nil),@"drift.create.confirm",YES,self.dark,create)];
         if(self.creating&&self.didOpenTransfers)[self.body addArrangedSubview:DriftCreateButton(NSLocalizedString(@"Download center",nil),@"drift.create.transfers",NO,self.dark,^{weakSelf.didOpenTransfers();})];
@@ -123,6 +127,7 @@ typedef NS_ENUM(NSInteger,DriftCreatePage){DriftCreateForm,DriftCreateVersions,D
 @end
 
 @interface DriftModpackReviewViewController ()
+@property(nonatomic) BOOL reviewWide;
 @property(nonatomic) BOOL dark,loading,importing,completed;
 @property(nonatomic,strong) NSDictionary *info;
 @property(nonatomic,copy,nullable) NSString *error;
@@ -136,6 +141,7 @@ typedef NS_ENUM(NSInteger,DriftCreatePage){DriftCreateForm,DriftCreateVersions,D
     self.body=DriftCreateLayout(self.view,heading,DriftCreateButton(NSLocalizedString(@"Back",nil),@"drift.modpack.back",NO,self.dark,^{if(!weakSelf.loading&&!weakSelf.importing&&weakSelf.didRequestBack)weakSelf.didRequestBack();}),NULL);
     [self load];
 }
+- (void)viewDidLayoutSubviews{[super viewDidLayoutSubviews];BOOL wide=self.view.bounds.size.width>=600;if(wide!=self.reviewWide){self.reviewWide=wide;[self render];}}
 - (void)load{
     self.loading=YES;self.error=nil;[self render];__weak typeof(self) weakSelf=self;
     if(!self.loadInfo){self.loading=NO;self.error=NSLocalizedString(@"Import service unavailable",nil);[self render];return;}
@@ -146,8 +152,10 @@ typedef NS_ENUM(NSInteger,DriftCreatePage){DriftCreateForm,DriftCreateVersions,D
     if(self.error.length)[self.body addArrangedSubview:DriftCreateLabel(self.error,14,UIFontWeightRegular,DriftColor(DriftDanger,self.dark,NO))];
     if(self.loading){[self.body addArrangedSubview:DriftCreateLabel(NSLocalizedString(@"Reading modpack archive…",nil),14,UIFontWeightRegular,DriftColor(DriftMuted,self.dark,NO))];return;}
     if(!self.info){[self.body addArrangedSubview:DriftCreateButton(NSLocalizedString(@"Retry",nil),@"drift.modpack.retry",NO,self.dark,^{[weakSelf load];})];return;}
+    NSUInteger reviewStart=self.body.arrangedSubviews.count;
     for(NSArray *row in @[@[NSLocalizedString(@"Instance",nil),self.info[@"name"]?:@""],@[NSLocalizedString(@"Minecraft version",nil),self.info[@"minecraftVersion"]?:@""],@[NSLocalizedString(@"Loader",nil),self.info[@"loader"]?:@""],@[NSLocalizedString(@"Loader version",nil),self.info[@"loaderVersion"]?:@""],@[NSLocalizedString(@"Game directory",nil),NSLocalizedString(@"New isolated directory",nil)]])
         [self.body addArrangedSubview:DriftCreateRow(row[0],[row[1] isKindOfClass:NSString.class]?row[1]:[row[1] description],nil,self.dark,nil)];
+    if(self.reviewWide)DriftPairTrailingRows(self.body,reviewStart);
     void (^install)(void)=nil;if(!self.importing&&!self.completed)install=^{[weakSelf startImport];};
     [self.body addArrangedSubview:DriftCreateButton(self.completed?NSLocalizedString(@"Imported",nil):self.importing?NSLocalizedString(@"Importing…",nil):NSLocalizedString(@"Import modpack",nil),@"drift.modpack.confirm",YES,self.dark,install)];
     if(self.importing&&self.didOpenTransfers)[self.body addArrangedSubview:DriftCreateButton(NSLocalizedString(@"Download center",nil),@"drift.modpack.transfers",NO,self.dark,^{weakSelf.didOpenTransfers();})];

@@ -18,6 +18,8 @@
 #import "../../Natives/Drift/DriftAvatarCropViewController.h"
 #import "../../Natives/Drift/DriftFeedViewController.h"
 #import "../../Natives/Drift/DriftTouchCanvasViewController.h"
+#import "../../Natives/Drift/DriftControlsLibraryViewController.h"
+#import "../../Natives/Drift/DriftGameQuickMenuView.h"
 DriftTouchCanvasViewController*DriftControlFixture(void);
 void DriftCheckControlCanvas(DriftTouchCanvasViewController*);
 DriftFeedViewController*DriftFeedFixture(void);
@@ -106,6 +108,8 @@ static void WriteTestFile(NSString *name, NSString *value) {
 @property(nonatomic,strong) DriftAvatarCropViewController *avatarPage;
 @property(nonatomic,strong) DriftFeedViewController *feedPage;
 @property(nonatomic,strong) DriftTouchCanvasViewController*controlPage;
+@property(nonatomic,strong) DriftControlsLibraryViewController*libraryPage;
+@property(nonatomic,strong) DriftGameQuickMenuView*gameMenu;
 @property(nonatomic,copy) NSString *aiScreen;
 @property(nonatomic) BOOL showLaunch,showDownloads,showInstances,showInstanceDetail,showCatalog,showAssetReview,showCreate,showModpack,showSettings,showSettingsPanel,showAccounts,showAccountsAdd;
 @property(nonatomic) NSInteger attempts;
@@ -127,7 +131,13 @@ static void WriteTestFile(NSString *name, NSString *value) {
     state.launchTitle=@"Play";state.launchEnabled=YES;state.jitTitle=@"JIT ready";state.jitReady=YES;state.runtime=@"Java 21";
     [self.home applyState:state];
     NSString *mode=NSProcessInfo.processInfo.environment[@"DRIFT_TEST_SCREEN"];self.showLaunch=[mode isEqual:@"launch-progress"];self.showAccountsAdd=[mode isEqual:@"accounts-add"];self.showAccounts=self.showAccountsAdd||[mode isEqual:@"accounts"];
-    UIViewController *vc=[UIViewController new];vc.view=self.home;if([mode isEqual:@"controls-editor"]){self.controlPage=DriftControlFixture();[self.shell registerDestination:self.controlPage atIndex:0];}else if([mode isEqual:@"news"]){self.feedPage=DriftFeedFixture();[self.shell registerDestination:self.feedPage atIndex:0];}else if([mode isEqual:@"avatar-crop"]){self.avatarPage=DriftAvatarFixture();[self.shell registerDestination:self.avatarPage atIndex:0];}else if(self.showAccounts){self.accounts=DriftAccountsFixture();[self.shell registerDestination:self.accounts atIndex:0];}else if(self.showLaunch){self.launchPage=[[DriftLaunchProgressViewController alloc]initWithDark:YES];[self.launchPage applyProfile:@"Vanilla" version:@"26.4" phase:@"Checking local files" progress:.72 verified:NO jitReady:YES cancellable:YES];[self.shell registerDestination:self.launchPage atIndex:0];}else [self.shell registerDestination:vc atIndex:0];
+    UIViewController *vc=[UIViewController new];vc.view=self.home;if([mode isEqual:@"controls-editor"]){self.controlPage=DriftControlFixture();[self.shell registerDestination:self.controlPage atIndex:0];}else if([mode hasPrefix:@"controls-library"]){
+        self.libraryPage=[[DriftControlsLibraryViewController alloc]initWithDark:YES];NSMutableArray*items=[NSMutableArray array];NSArray*names=@[@"minimal",@"classic",@"combat",@"builder",@"controller"];NSArray*titles=@[@"Minimal",@"Classic D-pad",@"Combat",@"Builder",@"Controller only"];
+        for(NSUInteger i=0;i<names.count;i++){NSString*n=[NSString stringWithFormat:@"air-%@.json",names[i]];NSString*path=[NSBundle.mainBundle pathForResource:n.stringByDeletingPathExtension ofType:@"json" inDirectory:@"controlmap"];NSData*d=[NSData dataWithContentsOfFile:path];NSDictionary*m=d?[NSJSONSerialization JSONObjectWithData:d options:0 error:nil]:nil;if(m)[items addObject:@{@"name":n,@"preset":@YES,@"map":m,@"title":titles[i],@"subtitle":@"Touch layout"}];}
+        [self.libraryPage applyItems:items active:@"air-minimal.json" leftHanded:NO autoHide:YES];[self.libraryPage applyControllerDeadzone:8 sensitivity:100];[self.shell registerDestination:self.libraryPage atIndex:0];
+    }else if([mode isEqual:@"gameplay-menu"]){
+        UIViewController *page=[UIViewController new];UIImageView*background=[[UIImageView alloc]initWithImage:[UIImage imageNamed:@"DriftLandscape.jpg"]];background.contentMode=UIViewContentModeScaleAspectFill;background.clipsToBounds=YES;background.frame=page.view.bounds;background.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;[page.view addSubview:background];self.gameMenu=[DriftGameQuickMenuView new];self.gameMenu.frame=CGRectInset(page.view.bounds,10,10);self.gameMenu.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;[page.view addSubview:self.gameMenu];[self.gameMenu updateValues:@{@5:@"On",@4:@"Off",@10:@"Adaptive",@8:@"100%"}];[self.shell registerDestination:page atIndex:0];
+    }else if([mode isEqual:@"news"]){self.feedPage=DriftFeedFixture();[self.shell registerDestination:self.feedPage atIndex:0];}else if([mode isEqual:@"avatar-crop"]){self.avatarPage=DriftAvatarFixture();[self.shell registerDestination:self.avatarPage atIndex:0];}else if(self.showAccounts){self.accounts=DriftAccountsFixture();[self.shell registerDestination:self.accounts atIndex:0];}else if(self.showLaunch){self.launchPage=[[DriftLaunchProgressViewController alloc]initWithDark:YES];[self.launchPage applyProfile:@"Vanilla" version:@"26.4" phase:@"Checking local files" progress:.72 verified:NO jitReady:YES cancellable:YES];[self.shell registerDestination:self.launchPage atIndex:0];}else [self.shell registerDestination:vc atIndex:0];
     self.downloads=[[DriftDownloadCenterViewController alloc]initWithDark:YES];
     DriftDownloadRecord *transfer=[DriftDownloadRecord new];transfer.identifier=@"fixture-transfer";transfer.name=@"Minecraft 26.4";transfer.status=@"Downloading";transfer.detail=@"65 MB / 100 MB";transfer.progress=.65;transfer.active=YES;transfer.canPause=YES;transfer.canCancel=YES;
     NSMutableArray *history=[NSMutableArray array];for(NSString *name in @[@"Java 21",@"Fabric Loader",@"Resource pack"]){DriftDownloadRecord *r=[DriftDownloadRecord new];r.identifier=name;r.name=name;r.status=@"Completed";r.successful=YES;[history addObject:r];}
@@ -192,6 +202,8 @@ static void WriteTestFile(NSString *name, NSString *value) {
         if(self.showDownloads){if(self.shell.selectedIndex!=1)@throw [NSException exceptionWithName:@"DownloadRoute" reason:@"Destination not selected" userInfo:nil];DriftCheckDownloads(self.downloads);}
         else if(self.avatarPage){DriftCheckAvatar(self.avatarPage);}
         else if(self.controlPage){DriftCheckControlCanvas(self.controlPage);}
+        else if(self.libraryPage){if(self.libraryPage.view.subviews.count<4)@throw [NSException exceptionWithName:@"ControlLibrary" reason:@"Missing library UI" userInfo:nil];}
+        else if(self.gameMenu){if(self.gameMenu.bounds.size.width<=0||self.gameMenu.subviews.count<4)@throw [NSException exceptionWithName:@"QuickMenu" reason:@"Missing game menu UI" userInfo:nil];}
         else if(self.feedPage){DriftCheckFeed(self.feedPage);}
         else if(self.showLaunch){if(self.shell.visibleDestination!=self.launchPage)@throw [NSException exceptionWithName:@"LaunchRoute" reason:@"Native launch progress not visible" userInfo:nil];}
         else if(self.aiScreen){DriftCheckAI(self.ai,self.aiScreen);[self.ai.view layoutIfNeeded];}

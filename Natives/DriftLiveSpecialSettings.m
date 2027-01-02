@@ -11,6 +11,9 @@
 #import "AMEGlassStyle.h"
 #import "Drift/DriftAvatarCropViewController.h"
 #import "Drift/DriftTouchCanvasViewController.h"
+#import "Drift/DriftControlsLibraryViewController.h"
+#import "Drift/DriftControlExpression.h"
+#import "PLProfiles.h"
 #import <PhotosUI/PhotosUI.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #include <math.h>
@@ -24,6 +27,7 @@ static NSDictionary *SSField(NSString*key,NSString*title,NSString*kind,NSString*
 static NSString *SSHome(void){const char*p=getenv("POJAV_HOME");return p?[@(p) stringByResolvingSymlinksInPath]:nil;}
 @interface DriftLiveSpecialSettings ()<UIDocumentPickerDelegate,PHPickerViewControllerDelegate>
 @property(nonatomic,weak) DriftProfileConfigViewController*page;
+@property(nonatomic,weak) DriftControlsLibraryViewController *controlLibrary;
 @property(nonatomic,copy) NSString*mode;
 @property(nonatomic,strong) NSURLSession*testSession;
 @property(nonatomic,strong) UITextView*promptView;
@@ -58,7 +62,7 @@ static NSString *SSHome(void){const char*p=getenv("POJAV_HOME");return p?[@(p) s
     if([route isEqual:@"ai-system-prompt"]){[self promptPage];return YES;}
     if([route isEqual:@"background"]){[self backgroundPage];return YES;}
     if([route isEqual:@"mouse-pointer"]){[self pickMedia:@"pointer" photos:YES];return YES;}
-    if([route isEqual:@"controls-editor"]){[self controlsPage];return YES;}
+    if([route isEqual:@"controls-editor"]){[self controlLibraryPage];return YES;}
     if([route isEqual:@"gamepad"]){[self gamepadPage];return YES;}
     if([route isEqual:@"runtimes"]){[self runtimePage];return YES;}
     if([route isEqual:@"touch-controller"]){[self touchControllerPage];return YES;}
@@ -147,7 +151,7 @@ static NSString *SSHome(void){const char*p=getenv("POJAV_HOME");return p?[@(p) s
 - (void)pickMedia:(NSString*)purpose photos:(BOOL)photos{
     if(![self allowed]||self.filePicker||self.photoPicker)return;self.mediaPurpose=purpose;self.mediaToken=NSUUID.UUID.UUIDString;
     if(photos){PHPickerConfiguration*c=[PHPickerConfiguration new];c.filter=PHPickerFilter.imagesFilter;c.selectionLimit=1;self.photoPicker=[[PHPickerViewController alloc]initWithConfiguration:c];self.photoPicker.delegate=self;[[self presenter] presentViewController:self.photoPicker animated:YES completion:nil];}
-    else{UTType*type=[purpose isEqual:@"background-video"]?UTTypeMovie:[purpose isEqual:@"runtime"]?([UTType typeWithFilenameExtension:@"xz"]?:UTTypeData):UTTypeImage;self.filePicker=[[UIDocumentPickerViewController alloc]initForOpeningContentTypes:@[type] asCopy:YES];self.filePicker.delegate=self;[[self presenter] presentViewController:self.filePicker animated:YES completion:nil];}
+    else{UTType*type=[purpose isEqual:@"control-import"]?UTTypeJSON:[purpose isEqual:@"background-video"]?UTTypeMovie:[purpose isEqual:@"runtime"]?([UTType typeWithFilenameExtension:@"xz"]?:UTTypeData):UTTypeImage;self.filePicker=[[UIDocumentPickerViewController alloc]initForOpeningContentTypes:@[type] asCopy:YES];self.filePicker.delegate=self;[[self presenter] presentViewController:self.filePicker animated:YES completion:nil];}
 }
 - (void)picker:(PHPickerViewController*)picker didFinishPicking:(NSArray<PHPickerResult*>*)results{
     if(picker!=self.photoPicker)return;self.photoPicker=nil;NSString*purpose=self.mediaPurpose,*token=self.mediaToken;NSItemProvider*provider=results.firstObject.itemProvider;
@@ -157,6 +161,7 @@ static NSString *SSHome(void){const char*p=getenv("POJAV_HOME");return p?[@(p) s
 - (void)documentPicker:(UIDocumentPickerViewController*)controller didPickDocumentsAtURLs:(NSArray<NSURL*>*)urls{
     if(controller!=self.filePicker)return;self.filePicker=nil;NSString*purpose=self.mediaPurpose,*token=self.mediaToken;NSURL*url=urls.firstObject;if(!url||![self allowed])return;
     dispatch_async(dispatch_get_main_queue(),^{if(![self.mediaToken isEqual:token]||![self allowed])return;
+        if([purpose isEqual:@"control-import"]){self.mediaPurpose=nil;self.mediaToken=nil;[self importControlLayout:url];return;}
         if([purpose isEqual:@"runtime"]){self.mediaPurpose=nil;self.mediaToken=nil;[self startRuntimeImport:url];return;}
         if([purpose isEqual:@"background-video"]){BOOL scoped=[url startAccessingSecurityScopedResource];AVURLAsset*asset=[AVURLAsset URLAssetWithURL:url options:nil];[asset loadValuesAsynchronouslyForKeys:@[@"playable"] completionHandler:^{NSError*error=nil;BOOL playable=[asset statusOfValueForKey:@"playable" error:&error]==AVKeyValueStatusLoaded&&asset.playable;dispatch_async(dispatch_get_main_queue(),^{if(![self.mediaToken isEqual:token]||![self allowed]){if(scoped)[url stopAccessingSecurityScopedResource];return;}self.mediaPurpose=nil;self.mediaToken=nil;if(!playable){if(scoped)[url stopAccessingSecurityScopedResource];[self alert:@"Video unavailable" message:@"Choose a playable local video."];return;}[BackgroundManager.sharedManager setVideoBackgroundWithURL:url completion:^(BOOL ok,NSError*e){if(scoped)[url stopAccessingSecurityScopedResource];if(ok)[self refreshBackground];else [self alert:@"Background import failed" message:e.localizedDescription?:@"Unable to import video."];}];});}];}
         else{BOOL scoped=[url startAccessingSecurityScopedResource];UIImage*image=[UIImage imageWithContentsOfFile:url.path];if(scoped)[url stopAccessingSecurityScopedResource];[self acceptImage:image purpose:purpose];}
@@ -187,6 +192,140 @@ static NSString *SSHome(void){const char*p=getenv("POJAV_HOME");return p?[@(p) s
 - (NSArray*)touchFiles{
     NSString*home=SSHome();if(!home.length)return @[];NSString*dir=[home stringByAppendingPathComponent:@"controlmap"];if(![dir.stringByResolvingSymlinksInPath isEqual:dir])return @[];NSMutableArray*a=[NSMutableArray array];for(NSString*n in [NSFileManager.defaultManager contentsOfDirectoryAtPath:dir error:nil]){NSString*p=[dir stringByAppendingPathComponent:n];if([n.pathExtension.lowercaseString isEqual:@"json"]&&[p.stringByResolvingSymlinksInPath isEqual:p]&&[[NSFileManager.defaultManager attributesOfItemAtPath:p error:nil][NSFileType] isEqual:NSFileTypeRegular])[a addObject:n];}return [a sortedArrayUsingSelector:@selector(localizedStandardCompare:)];
 }
+
+// Layout library: only regular local files, never replace the bundled templates.
+- (NSArray *)airPresetNames{return @[@"air-minimal.json",@"air-classic.json",@"air-combat.json",@"air-builder.json",@"air-controller.json"];}
+- (NSString *)airControlPath:(NSString *)name{
+    if(![name isKindOfClass:NSString.class]||![[self touchFiles] containsObject:name])return nil;
+    return [[SSHome() stringByAppendingPathComponent:@"controlmap"] stringByAppendingPathComponent:name];
+}
+- (NSData *)airControlData:(NSString *)name{
+    NSString *path=[self airControlPath:name];if(!path)return nil;
+    NSDictionary *attrs=[NSFileManager.defaultManager attributesOfItemAtPath:path error:nil];
+    return [attrs fileSize]<=8*1024*1024?[NSData dataWithContentsOfFile:path]:nil;
+}
+- (NSDictionary *)airMapFromData:(NSData *)data{
+    if(!data.length||data.length>8*1024*1024)return nil;
+    id map=[NSJSONSerialization JSONObjectWithData:data options:NSJSONReadingMutableContainers error:nil];
+    return [map isKindOfClass:NSDictionary.class]&&[map[@"mControlDataList"] isKindOfClass:NSArray.class]?map:nil;
+}
+static BOOL AirLayoutNumber(id value,double min,double max){
+    return [value isKindOfClass:NSNumber.class]&&isfinite([value doubleValue])&&[value doubleValue]>=min&&[value doubleValue]<=max;
+}
+static BOOL AirLayoutNode(id n,BOOL needsKeys){
+    if(![n isKindOfClass:NSDictionary.class]||!AirLayoutNumber(n[@"width"],4,1024)||!AirLayoutNumber(n[@"height"],4,1024)||!AirLayoutNumber(n[@"opacity"],0,1))return NO;
+    if(n[@"name"]&&![n[@"name"] isKindOfClass:NSString.class])return NO;
+    if(n[@"airGlyph"]&&![n[@"airGlyph"] isKindOfClass:NSString.class])return NO;
+    for(NSString *k in @[@"cornerRadius",@"strokeWidth",@"strokeColor",@"bgColor",@"displayInGame",@"displayInMenu",@"isToggle",@"isHideable",@"isSwipeable",@"passThruEnabled",@"airStyle",@"forwardLock"])
+        if(n[k]&&![n[k] isKindOfClass:NSNumber.class])return NO;
+    DriftControlMetrics m={812,389,[n[@"width"] doubleValue],[n[@"height"] doubleValue],2,100,1};double val;
+    for(NSString*k in @[@"dynamicX",@"dynamicY"])if(![n[k] isKindOfClass:NSString.class]||!DriftControlEvaluate([n[k] UTF8String],m,&val))return NO;
+    if(needsKeys||n[@"keycodes"]){NSArray *keys=n[@"keycodes"];if(![keys isKindOfClass:NSArray.class]||keys.count!=4)return NO;for(id key in keys)if(!AirLayoutNumber(key,-40,350)||floor([key doubleValue])!=[key doubleValue])return NO;}
+    return YES;
+}
+- (BOOL)airValidImportedMap:(NSDictionary *)map{
+    if(!map||!AirLayoutNumber(map[@"version"],7,7)||!AirLayoutNumber(map[@"scaledAt"],1,1000))return NO;
+    if(map[@"airLayout"]&&![map[@"airLayout"] isKindOfClass:NSNumber.class])return NO;
+    NSUInteger total=0;
+    for(NSString*k in @[@"mControlDataList",@"mJoystickDataList",@"mDrawerDataList"]){
+        id rows=map[k];if(!rows)continue;if(![rows isKindOfClass:NSArray.class])return NO;total+=[rows count];if(total>512)return NO;
+        for(id row in rows){if([k isEqual:@"mDrawerDataList"]){
+            if(![row isKindOfClass:NSDictionary.class]||!AirLayoutNode(row[@"properties"],YES)||![@[@"LEFT",@"RIGHT",@"UP",@"DOWN",@"FREE"] containsObject:row[@"orientation"]?:@""])return NO;
+            NSArray *children=row[@"buttonProperties"];if(![children isKindOfClass:NSArray.class])return NO;total+=children.count;if(total>512)return NO;for(id child in children)if(!AirLayoutNode(child,YES))return NO;
+        }else if(!AirLayoutNode(row,YES))return NO;}
+    }return YES;
+}
+- (void)refreshControlLibrary{
+    NSArray *presets=[self airPresetNames],*titles=@[@"Minimal",@"Classic D-pad",@"Combat",@"Builder",@"Controller only"],*details=@[@"Clean thumb controls",@"Familiar directional buttons",@"Larger action cluster",@"Quick build tools",@"No touch overlay"];
+    NSMutableArray *names=[presets mutableCopy];for(NSString*n in [self touchFiles])if(![presets containsObject:n])[names addObject:n];
+    NSMutableArray *entries=[NSMutableArray array];
+    for(NSString*name in names){NSDictionary*map=[self airMapFromData:[self airControlData:name]];if(!map)continue;NSUInteger index=[presets indexOfObject:name];BOOL preset=index!=NSNotFound;
+        NSString *title=preset?titles[index]:[map[@"airName"] isKindOfClass:NSString.class]?map[@"airName"]:name.stringByDeletingPathExtension;
+        [entries addObject:@{@"name":name,@"title":title,@"subtitle":preset?details[index]:@"Saved layout",@"preset":@(preset),@"map":map}];
+    }
+    [self.controlLibrary applyItems:entries active:[PLProfiles resolveKeyForCurrentProfile:@"defaultTouchCtrl"]?:getPrefObject(@"control.default_ctrl") leftHanded:getPrefBool(@"control.air_left_handed") autoHide:getPrefBool(@"control.hardware_hide")];
+    [self.controlLibrary applyControllerDeadzone:getPrefFloat(@"control.air_controller_deadzone") sensitivity:getPrefFloat(@"control.air_controller_sensitivity")];
+}
+- (NSString *)createControlCopy:(NSDictionary *)map title:(NSString *)title{
+    if(![self allowed]||!map)return nil;NSString*home=SSHome(),*dir=[home stringByAppendingPathComponent:@"controlmap"];
+    if(!home.length||![dir.stringByResolvingSymlinksInPath isEqual:dir])return nil;
+    NSMutableDictionary *copy=[map mutableCopy];copy[@"airName"]=title.length?title:@"My layout";[copy removeObjectForKey:@"airPreset"];
+    NSString*name=[NSString stringWithFormat:@"air-custom-%@.json",NSUUID.UUID.UUIDString];
+    NSData*d=[NSJSONSerialization dataWithJSONObject:copy options:NSJSONWritingPrettyPrinted error:nil];
+    return d&&[d writeToFile:[dir stringByAppendingPathComponent:name] options:NSDataWritingWithoutOverwriting error:nil]?name:nil;
+}
+- (void)importControlLayout:(NSURL *)url{
+    BOOL scoped=[url startAccessingSecurityScopedResource];NSNumber*size=nil;[url getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
+    NSData *data=size&&size.unsignedLongLongValue<=8*1024*1024?[NSData dataWithContentsOfURL:url]:nil;if(scoped)[url stopAccessingSecurityScopedResource];
+    NSDictionary *map=[self airMapFromData:data];if(![self airValidImportedMap:map]){[self alert:@"Invalid layout" message:@"Choose a supported version 7 control JSON file with valid button properties and positions."];return;}
+    NSString *name=[self createControlCopy:map title:url.lastPathComponent.stringByDeletingPathExtension];if(!name){[self alert:@"Import failed" message:@"Your existing layouts were not changed."];return;}
+    [self refreshControlLibrary];[self.controlLibrary selectPersonalLayout:name];[self alert:@"Layout imported" message:@"The copy is in My layouts. Existing layouts are unchanged."];
+}
+- (void)editControlLibraryLayout:(NSString *)name duplicate:(BOOL)duplicate{
+    if(![self allowed])return;NSData *data=[self airControlData:name];NSDictionary*map=[self airMapFromData:data];if(!map){[self alert:@"Layout unavailable" message:@"Choose a saved layout."];return;}
+    if(duplicate||[[self airPresetNames] containsObject:name]){
+        NSString*title=[map[@"airName"] isKindOfClass:NSString.class]?map[@"airName"]:name.stringByDeletingPathExtension;
+        name=[self createControlCopy:map title:[title stringByAppendingString:@" copy"]];data=[self airControlData:name];if(!data){[self alert:@"Cannot make a copy" message:@"The original layout is unchanged."];return;}
+    }
+    NSString *path=[self airControlPath:name],*home=SSHome();__block NSData *expected=data;
+    DriftTouchCanvasViewController *vc=[[DriftTouchCanvasViewController alloc]initWithMap:data preferredScale:getPrefFloat(@"control.button_scale") dark:self.dark];
+    CGSize screen=self.host.view.window.windowScene.screen.bounds.size;if(screen.width<=0||screen.height<=0)screen=UIScreen.mainScreen.bounds.size;
+    vc.gameAreaSize=getSafeArea(CGRectMake(0,0,MAX(screen.width,screen.height),MIN(screen.width,screen.height))).size;
+    __weak typeof(self)w=self;
+    vc.saveMap=^NSString*(NSData *d){
+        if(![w allowed]||![home isEqual:SSHome()]||![path isEqual:[w airControlPath:name]]||![[w airControlData:name] isEqual:expected])return @"Layout changed. Reopen before saving.";
+        if(![w airMapFromData:d])return @"Invalid layout.";
+        NSError*e=nil;if(![d writeToFile:path options:NSDataWritingAtomic error:&e])return e.localizedDescription?:@"Unable to save.";
+        expected=d;[w refreshControlLibrary];[w change];return nil;
+    };
+    vc.didReturn=^{[w refreshControlLibrary];[w.controlLibrary selectPersonalLayout:name];if(w.didReturnPage)w.didReturnPage();};[self refreshControlLibrary];[self.controlLibrary selectPersonalLayout:name];if(self.didOpenPage)self.didOpenPage(vc);
+}
+
+- (BOOL)airLayoutInUse:(NSString*)name{
+    if([getPrefObject(@"control.default_ctrl") isEqual:name])return YES;
+    for(id p in PLProfiles.current.profiles.allValues)if([p isKindOfClass:NSDictionary.class]&&[p[@"defaultTouchCtrl"] isEqual:name])return YES;
+    return NO;
+}
+- (void)managePersonalLayout:(NSString*)name{
+    if(![self allowed]||[[self airPresetNames] containsObject:name]||![self airControlPath:name])return;
+    UIAlertController*a=[UIAlertController alertControllerWithTitle:@"Manage layout" message:@"Keep your original layout or save a separate copy." preferredStyle:UIAlertControllerStyleActionSheet];__weak typeof(self)w=self;
+    [a addAction:[UIAlertAction actionWithTitle:@"Rename" style:UIAlertActionStyleDefault handler:^(UIAlertAction*x){
+        NSData*expected=[w airControlData:name];NSDictionary*m=[w airMapFromData:expected];NSString*path=[w airControlPath:name];if(!m||!path)return;
+        UIAlertController*rename=[UIAlertController alertControllerWithTitle:@"Rename layout" message:nil preferredStyle:UIAlertControllerStyleAlert];[rename addTextFieldWithConfigurationHandler:^(UITextField*f){f.text=[m[@"airName"] isKindOfClass:NSString.class]?m[@"airName"]:name.stringByDeletingPathExtension;}];__weak UIAlertController*wr=rename;
+        [rename addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+        [rename addAction:[UIAlertAction actionWithTitle:@"Save" style:UIAlertActionStyleDefault handler:^(UIAlertAction*y){NSString*t=[wr.textFields.firstObject.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];if(!t.length||![w allowed]||![path isEqual:[w airControlPath:name]]||![[w airControlData:name] isEqual:expected])return;NSMutableDictionary*copy=[m mutableCopy];copy[@"airName"]=[t substringToIndex:MIN(t.length,80)];NSData*d=[NSJSONSerialization dataWithJSONObject:copy options:NSJSONWritingPrettyPrinted error:nil];if(![d writeToFile:path options:NSDataWritingAtomic error:nil]){[w alert:@"Rename failed" message:@"Original layout unchanged."];return;}[w refreshControlLibrary];}]];[[w presenter] presentViewController:rename animated:YES completion:nil];
+    }]];
+    [a addAction:[UIAlertAction actionWithTitle:@"Duplicate" style:UIAlertActionStyleDefault handler:^(UIAlertAction*x){[w editControlLibraryLayout:name duplicate:YES];}]];
+    [a addAction:[UIAlertAction actionWithTitle:@"Export JSON" style:UIAlertActionStyleDefault handler:^(UIAlertAction*x){if(w.controlLibrary.didExport)w.controlLibrary.didExport(name);}]];
+    if(![self airLayoutInUse:name])[a addAction:[UIAlertAction actionWithTitle:@"Delete layout" style:UIAlertActionStyleDestructive handler:^(UIAlertAction*x){
+        UIAlertController*c=[UIAlertController alertControllerWithTitle:@"Delete saved layout?" message:@"This cannot be undone. Active and preset layouts cannot be deleted." preferredStyle:UIAlertControllerStyleAlert];[c addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+        [c addAction:[UIAlertAction actionWithTitle:@"Delete" style:UIAlertActionStyleDestructive handler:^(UIAlertAction*y){NSString*path=[w airControlPath:name];if(![w allowed]||!path||[w airLayoutInUse:name])return;if(![NSFileManager.defaultManager removeItemAtPath:path error:nil]){[w alert:@"Delete failed" message:@"Layout was not removed."];return;}[w refreshControlLibrary];}]];[[w presenter] presentViewController:c animated:YES completion:nil];
+    }]];
+    [a addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];UIViewController*p=[self presenter];a.popoverPresentationController.sourceView=p.view;a.popoverPresentationController.sourceRect=CGRectMake(CGRectGetMidX(p.view.bounds),CGRectGetMidY(p.view.bounds),1,1);[p presentViewController:a animated:YES completion:nil];
+}
+
+- (void)controlLibraryPage{
+    DriftControlsLibraryViewController *vc=[[DriftControlsLibraryViewController alloc]initWithDark:self.dark];self.controlLibrary=vc;__weak typeof(self)w=self;
+    vc.didReturn=^{if(w.didReturnPage)w.didReturnPage();};
+    vc.didImport=^{[w pickMedia:@"control-import" photos:NO];};
+    vc.didNew=^{NSString*name=[w createControlCopy:@{@"version":@7,@"scaledAt":@100,@"airLayout":@YES,@"mControlDataList":@[],@"mDrawerDataList":@[],@"mJoystickDataList":@[]} title:@"New layout"];if(name)[w editControlLibraryLayout:name duplicate:NO];else [w alert:@"Could not create layout" message:@"Check available storage."];};
+    vc.didEdit=^(NSString*name,BOOL duplicate){[w editControlLibraryLayout:name duplicate:duplicate];};
+    vc.didManage=^(NSString*name){[w managePersonalLayout:name];};
+    vc.didExport=^(NSString*name){NSString *path=[w airControlPath:name];if(!path)return;UIActivityViewController*a=[[UIActivityViewController alloc]initWithActivityItems:@[[NSURL fileURLWithPath:path]] applicationActivities:nil];UIViewController*p=[w presenter];a.popoverPresentationController.sourceView=p.view;a.popoverPresentationController.sourceRect=CGRectMake(CGRectGetMidX(p.view.bounds),CGRectGetMidY(p.view.bounds),1,1);[p presentViewController:a animated:YES completion:nil];};
+    vc.didApply=^(NSString*name,BOOL instanceOnly){
+        if(![w allowed]||![w airControlPath:name])return;
+        PLProfiles *profiles=PLProfiles.current;NSString*profileName=[profiles selectedProfileName];NSDictionary*original=[[profiles selectedProfile] copy];
+        if(instanceOnly){NSMutableDictionary*replacement=[original mutableCopy];replacement[@"defaultTouchCtrl"]=name;NSError*error=nil;if(!profileName.length||!replacement||![profiles replaceProfileNamed:profileName expected:original replacement:replacement newName:profileName error:&error]){[w alert:@"Cannot apply layout" message:error.localizedDescription?:@"Select an instance first."];return;}}
+        else setPrefObject(@"control.default_ctrl",name);
+        [w refreshControlLibrary];[w change];
+        if(!instanceOnly&&original[@"defaultTouchCtrl"])[w alert:@"Default saved" message:@"The selected instance has its own layout override. Use Selected instance to change it."];
+    };
+    vc.didSetLeftHanded=^(BOOL on){if([w allowed]){setPrefObject(@"control.air_left_handed",@(on));[w change];}};
+    vc.didSetAutoHide=^(BOOL on){if([w allowed]){setPrefObject(@"control.hardware_hide",@(on));[w change];}};
+    vc.didSetControllerInput=^(CGFloat deadzone,CGFloat sensitivity){if([w allowed]){setPrefObject(@"control.air_controller_deadzone",@(MAX(0,MIN(35,deadzone))));setPrefObject(@"control.air_controller_sensitivity",@(MAX(25,MIN(200,sensitivity))));}};
+    vc.didController=^{[w gamepadPage];};[self refreshControlLibrary];if(self.didOpenPage)self.didOpenPage(vc);
+}
+
 - (BOOL)loadTouchMap:(NSString*)name{
     if(![name isKindOfClass:NSString.class]||!name.length||![[self touchFiles] containsObject:name])return NO;NSString*home=SSHome(),*path=[home stringByAppendingPathComponent:[@"controlmap" stringByAppendingPathComponent:name]];NSData*d=[NSData dataWithContentsOfFile:path];id m=d?[NSJSONSerialization JSONObjectWithData:d options:NSJSONReadingMutableContainers error:nil]:nil;if(![m isKindOfClass:NSDictionary.class]||![m[@"mControlDataList"] isKindOfClass:NSArray.class]||d.length>8*1024*1024)return NO;self.touchMapHome=home;self.touchMapPath=path;self.touchOriginal=d;self.touchMap=m;self.touchEntry=nil;return YES;
 }

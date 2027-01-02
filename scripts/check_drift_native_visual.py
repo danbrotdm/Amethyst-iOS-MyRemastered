@@ -17,6 +17,8 @@ if not runtime or not dtype: raise SystemExit('iOS 26+ iPhone 16 Pro simulator u
 bundle='com.air-devs.drift-visual-test'
 final=os.environ.get('DRIFT_FINAL_VISUAL')=='1'
 all_screens=['home','downloads','instances','instance-detail','catalog','asset-review','settings','accounts','ai','ai-chat','create-review','modpack-review','settings-panel','accounts-add','ai-provider','launch-progress','resources','resource-detail','loader-picker','loader-version','avatar-crop','news','controls-editor']
+if os.environ.get('DRIFT_GAMEPLAY_VISUAL')=='1':
+    all_screens=['controls-editor','controls-library','gameplay-menu']
 full_cases=[(screen,o) for screen in all_screens for o in ['portrait','landscape-left','landscape-right']]
 suites=[(dtype,'',full_cases)]
 if final:
@@ -38,7 +40,7 @@ with tempfile.TemporaryDirectory(prefix='drift-visual-') as tmp:
             syntax_failures.append(adapter)
     if syntax_failures:
         raise SystemExit('Native adapter syntax failed: '+', '.join(syntax_failures))
-    subprocess.run(base+['-framework','UIKit','-framework','CoreGraphics','-framework','QuartzCore','-framework','Foundation','-framework','UniformTypeIdentifiers','-framework','AVFoundation',*map(str,sources),'-o',str(app/'DriftVisual')],check=True)
+    subprocess.run(base+['-framework','UIKit','-framework','CoreGraphics','-framework','QuartzCore','-framework','Foundation','-framework','UniformTypeIdentifiers','-framework','AVFoundation','-framework','GameController',*map(str,sources),'-o',str(app/'DriftVisual')],check=True)
     plist={'CFBundleIdentifier':bundle,'CFBundleName':'DriftVisual','CFBundleExecutable':'DriftVisual','CFBundlePackageType':'APPL','CFBundleVersion':'1','CFBundleShortVersionString':'1.0','UIDeviceFamily':[1],'CFBundleSupportedPlatforms':['iPhoneSimulator'],'MinimumOSVersion':'14.0',
            'UISupportedInterfaceOrientations':['UIInterfaceOrientationPortrait','UIInterfaceOrientationLandscapeLeft','UIInterfaceOrientationLandscapeRight'],
            'UILaunchScreen':{},'UIApplicationSceneManifest':{'UIApplicationSupportsMultipleScenes':False,'UISceneConfigurations':{'UIWindowSceneSessionRoleApplication':[{'UISceneConfigurationName':'Default Configuration','UISceneDelegateClassName':'DriftTestScene'}]}}}
@@ -59,6 +61,8 @@ with tempfile.TemporaryDirectory(prefix='drift-visual-') as tmp:
                 if attempt==2: raise
                 time.sleep(2)
     shutil.copy2(root/'Natives/resources/DriftLandscape.jpg',app)
+    if os.environ.get('DRIFT_GAMEPLAY_VISUAL')=='1':
+        shutil.copytree(root/'Natives/resources/controlmap',app/'controlmap')
     subprocess.run(['codesign','--force','--sign','-',str(app)],check=True)
     results={}
     for device_type,prefix,cases in suites:

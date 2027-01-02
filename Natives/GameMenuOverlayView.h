@@ -10,6 +10,7 @@
 //
 
 #import <UIKit/UIKit.h>
+#import "Drift/DriftGameplayGeometry.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -19,6 +20,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// 设置按钮点击回调（打开菜单）
 @property (nonatomic, copy, nullable) void (^onMenuButtonTapped)(void);
+@property(nonatomic,copy,nullable) void (^onUtilityAction)(NSInteger action); // chat, inventory, pause
+- (void)applyGameGeometry:(DriftGameGeometry)geometry showUtilities:(BOOL)showUtilities;
 
 /// 显示/隐藏整个覆盖层（FCL 的 hideMenuView 概念）
 @property (nonatomic, assign) BOOL overlayHidden;

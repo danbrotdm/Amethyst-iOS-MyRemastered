@@ -8,6 +8,7 @@
 
 #import "GameMenuOverlayView.h"
 #import "LauncherPreferences.h"
+#import "Drift/DriftAppearance.h"
 
 // 位置持久化的 pref key
 static NSString *const kPrefMenuButtonX = @"game.menu_button_x";
@@ -50,6 +51,12 @@ static const CGFloat kDragThreshold = 10.0;
 @property (nonatomic, strong) UIButton *menuButton;
 // FPS/内存显示标签
 @property (nonatomic, strong) UILabel *statsLabel;
+@property(nonatomic) NSArray<UIButton *> *utilityButtons;
+@property(nonatomic) UIView *upperCapsule,*lowerCapsule;
+@property(nonatomic) UIPanGestureRecognizer *menuPan;
+@property(nonatomic) CGRect gameViewport;
+@property(nonatomic) DriftCutout railSide;
+@property(nonatomic) BOOL showUtilities;
 // 拖拽相关状态
 @property (nonatomic, assign) BOOL isDragging;
 @property (nonatomic, assign) CGPoint dragStartPoint;
@@ -86,6 +93,7 @@ static const CGFloat kDragThreshold = 10.0;
 
         [self setupMenuButton];
         [self setupStatsLabel];
+        [self setupUtilityButtons];
         [parentView addSubview:self];
 
         [self restorePositions];
@@ -111,8 +119,8 @@ static const CGFloat kDragThreshold = 10.0;
     self.menuButton.layer.borderWidth = 1.5;
     self.menuButton.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.4].CGColor;
     // 参照 FCL：使用设置图标（gearshape）
-    UIImage *icon = [UIImage systemImageNamed:@"gearshape.fill"]
-                    ?: [UIImage systemImageNamed:@"gear"];
+    UIImage *icon = DriftGlyph(@"logo",20) ?: [UIImage systemImageNamed:@"line.3.horizontal"];
+    self.menuButton.accessibilityLabel=@"Air quick actions";
     [self.menuButton setImage:icon forState:UIControlStateNormal];
     self.menuButton.tintColor = [UIColor whiteColor];
     // 使用纯 frame 布局（不用 auto layout），因为按钮位置通过 center 手动设置并持久化
@@ -124,6 +132,7 @@ static const CGFloat kDragThreshold = 10.0;
     UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handleMenuButtonPan:)];
     pan.minimumNumberOfTouches = 1;
     [self.menuButton addGestureRecognizer:pan];
+    self.menuPan=pan;
 
     // 点击事件
     [self.menuButton addTarget:self action:@selector(menuButtonTouchedDown:) forControlEvents:UIControlEventTouchDown];
@@ -154,6 +163,56 @@ static const CGFloat kDragThreshold = 10.0;
     [self addSubview:self.statsLabel];
 }
 
+- (UIView *)utilityCapsule{
+    UIView *v=[UIView new];v.backgroundColor=[UIColor colorWithRed:.10 green:.17 blue:.22 alpha:.48];
+    v.layer.cornerRadius=22;v.layer.borderWidth=.7;v.layer.borderColor=[UIColor colorWithWhite:1 alpha:.15].CGColor;v.userInteractionEnabled=NO;v.hidden=YES;[self insertSubview:v atIndex:0];return v;
+}
+- (void)setupUtilityButtons{
+    self.upperCapsule=[self utilityCapsule];self.lowerCapsule=[self utilityCapsule];
+    NSMutableArray *buttons=[NSMutableArray array];
+    NSArray *symbols=@[@"bubble.left",@"bag",@"pause"],*names=@[@"Chat",@"Inventory",@"Pause"];
+    for(NSInteger i=0;i<3;i++){
+        UIButton *b=[AmeFocuslessButton buttonWithType:UIButtonTypeSystem];b.tag=i;b.hidden=YES;
+        [b setImage:[UIImage systemImageNamed:symbols[i] withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:17 weight:UIImageSymbolWeightMedium]] forState:UIControlStateNormal];
+        b.tintColor=[UIColor colorWithRed:.80 green:.89 blue:.94 alpha:1];b.accessibilityLabel=names[i];b.accessibilityIdentifier=[@"air.rail." stringByAppendingString:names[i]];
+        [b addTarget:self action:@selector(utilityTapped:) forControlEvents:UIControlEventTouchUpInside];[self addSubview:b];[buttons addObject:b];
+    }
+    self.utilityButtons=buttons;
+}
+- (void)utilityTapped:(UIButton *)button{if(self.onUtilityAction)self.onUtilityAction(button.tag);}
+- (void)applyGameGeometry:(DriftGameGeometry)geometry showUtilities:(BOOL)showUtilities{
+    CGRect rect=CGRectMake(geometry.viewport.x,geometry.viewport.y,geometry.viewport.w,geometry.viewport.h);
+    BOOL changed=self.railSide!=geometry.railSide;
+    if(!changed&&CGRectEqualToRect(self.gameViewport,rect)&&self.showUtilities==showUtilities)return;
+    self.gameViewport=rect;self.railSide=geometry.railSide;self.showUtilities=showUtilities;
+    self.menuPan.enabled=self.railSide==DriftCutoutUnknown;
+    if(changed && self.railSide==DriftCutoutUnknown)[self restorePositions];
+    [self setNeedsLayout];[self layoutIfNeeded];
+}
+- (void)layoutUtilityRail{
+    CGRect game=CGRectIsEmpty(self.gameViewport)?self.bounds:self.gameViewport;
+    CGFloat w=self.bounds.size.width,h=self.bounds.size.height;
+    BOOL rail=self.railSide!=DriftCutoutUnknown;
+    BOOL show=self.showUtilities&&!self.overlayHidden;
+    self.upperCapsule.hidden=YES;self.lowerCapsule.hidden=YES;
+    for(UIButton *b in self.utilityButtons)b.hidden=!show;
+    if(rail){
+        CGFloat x=self.railSide==DriftCutoutLeft?CGRectGetMinX(game)/2:(CGRectGetMaxX(game)+w)/2;
+        self.menuButton.center=CGPointMake(x,44);
+        if(show&&h>=360){
+            self.upperCapsule.frame=CGRectMake(x-22,22,44,100);self.lowerCapsule.frame=CGRectMake(x-22,h-120,44,94);
+            self.upperCapsule.hidden=self.menuButton.hidden;self.lowerCapsule.hidden=NO;
+            NSArray *centers=@[@96,@(h-96),@(h-51)];
+            for(NSUInteger i=0;i<3;i++)self.utilityButtons[i].frame=CGRectMake(x-22,[centers[i] doubleValue]-22,44,44);
+        }else if(show){
+            self.upperCapsule.frame=CGRectMake(CGRectGetMaxX(game)-142,CGRectGetMinY(game)+12,132,44);self.upperCapsule.hidden=NO;
+            for(NSUInteger i=0;i<3;i++)self.utilityButtons[i].frame=CGRectMake(CGRectGetMinX(self.upperCapsule.frame)+44*i,CGRectGetMinY(self.upperCapsule.frame),44,44);
+        }
+    }else if(show){
+        self.upperCapsule.frame=CGRectMake(CGRectGetMaxX(game)-148,CGRectGetMinY(game)+12,132,44);self.upperCapsule.hidden=NO;
+        for(NSUInteger i=0;i<3;i++)self.utilityButtons[i].frame=CGRectMake(CGRectGetMinX(self.upperCapsule.frame)+44*i,CGRectGetMinY(self.upperCapsule.frame),44,44);
+    }
+}
 #pragma mark - ★ [KB-SPACE] 键盘焦点护栏（浮层级）
 
 // ★ [KB-SPACE] 浮层根视图本身也不参与键盘焦点(双保险;UIView 默认即 NO,显式写死)。
@@ -184,6 +243,12 @@ static const CGFloat kDragThreshold = 10.0;
         CGPoint btnPoint = [self convertPoint:point toView:self.menuButton];
         if (CGRectContainsPoint(self.menuButton.bounds, btnPoint)) {
             return [self.menuButton hitTest:btnPoint withEvent:event];
+        }
+    }
+    for(UIButton *button in self.utilityButtons){
+        if(!button.hidden && button.userInteractionEnabled){
+            CGPoint p=[self convertPoint:point toView:button];
+            if(CGRectContainsPoint(button.bounds,p))return [button hitTest:p withEvent:event];
         }
     }
     // 检查 statsLabel 是否包含触摸点（且可见）
@@ -243,8 +308,7 @@ static const CGFloat kDragThreshold = 10.0;
     // 保存为屏幕宽高的百分比（参照 FCL menuPositionX/Y），旋转后仍正确
     CGFloat btnXPercent = self.menuButton.center.x / bw;
     CGFloat btnYPercent = self.menuButton.center.y / bh;
-    setPrefObject(kPrefMenuButtonX, @(btnXPercent));
-    setPrefObject(kPrefMenuButtonY, @(btnYPercent));
+    if(self.railSide==DriftCutoutUnknown){setPrefObject(kPrefMenuButtonX, @(btnXPercent));setPrefObject(kPrefMenuButtonY, @(btnYPercent));}
 
     CGFloat labelXPercent = self.statsLabel.center.x / bw;
     CGFloat labelYPercent = self.statsLabel.center.y / bh;
@@ -261,13 +325,14 @@ static const CGFloat kDragThreshold = 10.0;
     CGFloat btnHalf = kMenuButtonSize / 2;
     CGFloat btnX = MAX(btnHalf, MIN(bw - btnHalf, self.menuButton.center.x));
     CGFloat btnY = MAX(btnHalf, MIN(bh - btnHalf, self.menuButton.center.y));
-    self.menuButton.center = CGPointMake(btnX, btnY);
+    if(self.railSide==DriftCutoutUnknown)self.menuButton.center = CGPointMake(btnX, btnY);
 
     // 统计标签限制在屏幕内
     CGFloat labelHalfW = self.statsLabel.frame.size.width / 2;
     CGFloat labelHalfH = self.statsLabel.frame.size.height / 2;
-    CGFloat labelX = MAX(labelHalfW, MIN(bw - labelHalfW, self.statsLabel.center.x));
-    CGFloat labelY = MAX(labelHalfH, MIN(bh - labelHalfH, self.statsLabel.center.y));
+    CGRect game=CGRectIsEmpty(self.gameViewport)?self.bounds:self.gameViewport;
+    CGFloat labelX = MAX(CGRectGetMinX(game)+labelHalfW, MIN(CGRectGetMaxX(game)-labelHalfW, self.statsLabel.center.x));
+    CGFloat labelY = MAX(CGRectGetMinY(game)+labelHalfH, MIN(CGRectGetMaxY(game)-labelHalfH, self.statsLabel.center.y));
     self.statsLabel.center = CGPointMake(labelX, labelY);
 }
 
@@ -360,6 +425,7 @@ static const CGFloat kDragThreshold = 10.0;
     // ★ [ISSUE-152] 悬浮球显隐 = overlay 隐藏 ∥ 用户关掉了开关（两条件都要满足才显示）。
     [self applyMenuButtonVisibility];
     self.statsLabel.hidden = overlayHidden || !_statsLabelVisible;
+    [self setNeedsLayout];
 }
 
 #pragma mark - ★ [ISSUE-152] 设置悬浮球（小齿轮）显示开关
@@ -369,6 +435,7 @@ static const CGFloat kDragThreshold = 10.0;
 /// 「没有这个按钮」一致，不会留下一个隐形触摸热点。
 - (void)applyMenuButtonVisibility {
     self.menuButton.hidden = self.overlayHidden || !_menuButtonVisible;
+    [self setNeedsLayout];
 }
 
 - (void)setMenuButtonVisible:(BOOL)menuButtonVisible {
@@ -423,6 +490,7 @@ static const CGFloat kDragThreshold = 10.0;
     [super layoutSubviews];
     // 屏幕旋转后重新约束位置
     [self clampViewsToScreen];
+    [self layoutUtilityRail];
 }
 
 @end

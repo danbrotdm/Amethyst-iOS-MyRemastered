@@ -4,6 +4,10 @@
 #import "PLProfiles.h"
 #import "SurfaceViewController.h"
 #import "GameMenuOverlayView.h"
+#import "Drift/DriftGameQuickMenuView.h"
+#import "DriftLiveSpecialSettings.h"
+#import "Drift/DriftAppearance.h"
+#import "glfw_keycodes.h"
 #import "TrackedTextField.h"
 #import "utils.h"
 #import "ScreenUtils.h"
@@ -21,6 +25,7 @@
 @end
 
 // category 不能存储 ivar，用 associated object 实现 menuDimView
+static const void *kAirControlsSessionKey = &kAirControlsSessionKey;
 static const void *kMenuDimViewKey = &kMenuDimViewKey;
 
 @interface SurfaceViewController(Navigation)
@@ -52,45 +57,19 @@ static const void *kMenuDimViewKey = &kMenuDimViewKey;
         @"game.menu.toggle_virtual_mouse",  // 虚拟鼠标开关
         @"game.menu.toggle_keyboard",       // 游戏内键盘
         @"game.menu.resolution",            // 分辨率调整
-        @"Settings"                         // 设置
+        @"Settings",                        // 设置
+        @"Game window"                      // adaptive / immersive
     ];
 
-    // FCL 风格：菜单从底部弹出，宽度为屏幕宽度的 70%（居中），最大高度为屏幕高度的 60%
-    CGFloat screenWidth = [ScreenUtils screenSize].width;
-    CGFloat screenHeight = [ScreenUtils screenSize].height;
-    CGFloat menuWidth = MIN(screenWidth * 0.7, 400);
-    CGFloat menuMaxHeight = screenHeight * 0.6;
-    CGFloat menuEstimatedHeight = self.menuArray.count * 48 + 16;
-    CGFloat menuHeight = MIN(menuEstimatedHeight, menuMaxHeight);
-
-    self.menuView = [[UITableView alloc] initWithFrame:CGRectMake(
-        (screenWidth - menuWidth) / 2.0,
-        screenHeight,  // 初始放在屏幕底部外（动画时上滑）
-        menuWidth,
-        menuHeight
-    ) style:UITableViewStylePlain];
-
-    self.menuView.dataSource = self;
-    self.menuView.delegate = self;
-    self.menuView.hidden = YES;
-    self.menuView.layer.cornerRadius = 16;
-    self.menuView.clipsToBounds = YES;
-    self.menuView.scrollEnabled = YES;
-    self.menuView.separatorInset = UIEdgeInsetsMake(0, 16, 0, 16);
-    // FCL 风格：半透明深色背景
-    self.menuView.backgroundColor = [UIColor colorWithDynamicProvider:^UIColor * _Nonnull(UITraitCollection * _Nonnull traitCollection) {
-        return [UIColor colorWithRed:28.0/255.0 green:28.0/255.0 blue:30.0/255.0 alpha:0.95];
-    }];
-    // 添加阴影
-    self.menuView.layer.shadowColor = [UIColor blackColor].CGColor;
-    self.menuView.layer.shadowOffset = CGSizeMake(0, -2);
-    self.menuView.layer.shadowRadius = 12;
-    self.menuView.layer.shadowOpacity = 0.4;
-    [self.view addSubview:self.menuView];
-
+    DriftGameQuickMenuView *menu=[[DriftGameQuickMenuView alloc]initWithFrame:CGRectZero];
+    menu.hidden=YES;self.menuView=menu;
+    __weak typeof(self) weakMenuHost=self;
+    menu.actionHandler=^(NSInteger action){[weakMenuHost didSelectMenuItem:(int)action];[weakMenuHost airUpdateQuickValues];};
+    menu.closeHandler=^{[weakMenuHost dismissMenu];};
+    [self.view addSubview:menu];
     // FCL 风格：半透明背景遮罩（点击关闭菜单）
     self.menuDimView = [[UIView alloc] initWithFrame:self.view.bounds];
-    self.menuDimView.backgroundColor = [UIColor colorWithRed:0 green:0 blue:0 alpha:0.4];
+    self.menuDimView.backgroundColor = [UIColor colorWithRed:0 green:0 blue:0 alpha:0.16];
     self.menuDimView.alpha = 0;
     self.menuDimView.hidden = YES;
     UITapGestureRecognizer *dimTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(dismissMenu)];
@@ -106,6 +85,10 @@ static const void *kMenuDimViewKey = &kMenuDimViewKey;
     overlay.onMenuButtonTapped = ^{
         [weakSelf toggleMenu];
     };
+    overlay.onUtilityAction=^(NSInteger action){
+        int key=action==0?GLFW_KEY_T:action==1?GLFW_KEY_E:GLFW_KEY_ESCAPE;
+        CallbackBridge_nativeSendKey(key,0,1,0);CallbackBridge_nativeSendKey(key,0,0,0);
+    };
     self.gameMenuOverlay = overlay;
 }
 
@@ -118,72 +101,47 @@ static const void *kMenuDimViewKey = &kMenuDimViewKey;
     }
 }
 
-/// FCL 风格：从底部弹出菜单（游戏画面不缩小）
+- (CGRect)airQuickMenuFrame {
+    DriftGameGeometry g=[self airGameGeometry];CGRect viewport=CGRectMake(g.viewport.x,g.viewport.y,g.viewport.w,g.viewport.h);
+    CGFloat w=MIN(426,MAX(160,viewport.size.width-16)),h=MIN(355,MAX(100,viewport.size.height-16));
+    CGFloat x=g.railSide==DriftCutoutLeft?CGRectGetMinX(viewport)+8:g.railSide==DriftCutoutRight?CGRectGetMaxX(viewport)-w-8:CGRectGetMidX(viewport)-w/2;
+    return CGRectMake(x,CGRectGetMidY(viewport)-h/2,w,h);
+}
+- (void)airUpdateQuickValues {
+    if(![self.menuView isKindOfClass:DriftGameQuickMenuView.class])return;
+    GameMenuOverlayView *overlay=(GameMenuOverlayView *)self.gameMenuOverlay;
+    NSString *mode=self.airAdaptiveWindow?@"Adaptive":@"Immersive";
+    if(self.airAdaptiveWindow!=getPrefBool(@"video.game_window_adaptive"))mode=@"Next launch";
+    NSDictionary *values=@{@5:(self.toggleHidden||self.ctrlView.hidden)?@"Off":@"On",@4:overlay.statsLabelVisible?@"On":@"Off",@6:virtualMouseEnabled?@"On":@"Off",@10:mode,@8:[NSString stringWithFormat:@"%.0f%%",getPrefFloat(@"video.resolution")],@0:@"›"};
+    [(DriftGameQuickMenuView *)self.menuView updateValues:values];
+}
 - (void)showMenu {
-    self.menuView.hidden = NO;
-    self.menuDimView.hidden = NO;
-
-    // 准备动画初始状态：菜单在屏幕底部外
-    CGFloat screenHeight = [ScreenUtils screenSize].height;
-    CGFloat menuHeight = self.menuView.frame.size.height;
-    self.menuView.transform = CGAffineTransformIdentity;
-    self.menuView.frame = CGRectMake(
-        self.menuView.frame.origin.x,
-        screenHeight,  // 屏幕底部外
-        self.menuView.frame.size.width,
-        menuHeight
-    );
-
-    // 计算目标位置：底部弹出，留出安全区域
-    CGFloat safeBottom = [ScreenUtils safeAreaBottom];
-    CGFloat targetY = screenHeight - menuHeight - safeBottom - 16;
-
-    [UIView animateWithDuration:0.3
-                          delay:0
-         usingSpringWithDamping:0.85
-          initialSpringVelocity:0.5
-                        options:UIViewAnimationOptionCurveEaseOut
-                     animations:^{
-        // 菜单上滑到目标位置
-        self.menuView.frame = CGRectMake(
-            self.menuView.frame.origin.x,
-            targetY,
-            self.menuView.frame.size.width,
-            menuHeight
-        );
-        // 背景遮罩淡入
-        self.menuDimView.alpha = 1.0;
-    } completion:^(BOOL finished) {
-        [self setNeedsUpdateOfHomeIndicatorAutoHidden];
-        [self setNeedsUpdateOfScreenEdgesDeferringSystemGestures];
-        [self setNeedsStatusBarAppearanceUpdate];
+    self.menuView.frame=[self airQuickMenuFrame];[self airUpdateQuickValues];
+    self.menuDimView.frame=self.view.bounds;self.menuDimView.hidden=NO;self.menuView.hidden=NO;
+    [self.view bringSubviewToFront:self.menuDimView];[self.view bringSubviewToFront:self.menuView];
+    self.menuView.alpha=0;self.menuView.transform=CGAffineTransformMakeScale(.98,.98);
+    [UIView animateWithDuration:.18 animations:^{self.menuDimView.alpha=1;self.menuView.alpha=1;self.menuView.transform=CGAffineTransformIdentity;} completion:^(BOOL finished){
+        [self setNeedsUpdateOfHomeIndicatorAutoHidden];[self setNeedsUpdateOfScreenEdgesDeferringSystemGestures];[self setNeedsStatusBarAppearanceUpdate];
     }];
 }
-
-/// FCL 风格：菜单下滑消失（游戏画面不缩小）
 - (void)dismissMenu {
-    CGFloat screenHeight = [ScreenUtils screenSize].height;
-
-    [UIView animateWithDuration:0.25
-                          delay:0
-                        options:UIViewAnimationOptionCurveEaseIn
-                     animations:^{
-        // 菜单下滑到屏幕底部外
-        self.menuView.frame = CGRectMake(
-            self.menuView.frame.origin.x,
-            screenHeight,
-            self.menuView.frame.size.width,
-            self.menuView.frame.size.height
-        );
-        // 背景遮罩淡出
-        self.menuDimView.alpha = 0.0;
-    } completion:^(BOOL finished) {
-        self.menuView.hidden = YES;
-        self.menuDimView.hidden = YES;
-        [self setNeedsUpdateOfHomeIndicatorAutoHidden];
-        [self setNeedsUpdateOfScreenEdgesDeferringSystemGestures];
-        [self setNeedsStatusBarAppearanceUpdate];
+    [UIView animateWithDuration:.16 animations:^{self.menuDimView.alpha=0;self.menuView.alpha=0;} completion:^(BOOL finished){
+        self.menuView.hidden=YES;self.menuDimView.hidden=YES;
+        [self setNeedsUpdateOfHomeIndicatorAutoHidden];[self setNeedsUpdateOfScreenEdgesDeferringSystemGestures];[self setNeedsStatusBarAppearanceUpdate];
     }];
+}
+- (void)actionWindowMode{
+    [self dismissMenu];
+    UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"Game window" message:@"Adaptive fits the game around the display cutout. Immersive uses the entire screen. Changes apply the next time Minecraft starts." preferredStyle:UIAlertControllerStyleActionSheet];
+    for(NSNumber *adaptive in @[@YES,@NO]){
+        NSString *title=adaptive.boolValue?@"Adaptive":@"Immersive";
+        if(adaptive.boolValue==getPrefBool(@"video.game_window_adaptive"))title=[@"✓ " stringByAppendingString:title];
+        [alert addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){setPrefBool(@"video.game_window_adaptive",adaptive.boolValue);}]];
+    }
+    [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    alert.popoverPresentationController.sourceView=self.view;
+    alert.popoverPresentationController.sourceRect=CGRectMake(CGRectGetMidX(self.view.bounds),CGRectGetMidY(self.view.bounds),1,1);
+    [self presentViewController:alert animated:YES completion:nil];
 }
 
 - (void)setupCategory_Navigation {
@@ -224,22 +182,24 @@ static const void *kMenuDimViewKey = &kMenuDimViewKey;
 
 - (void)actionOpenCustomControls {
     [self dismissMenu];
-    [self.ctrlView removeAllButtons];
-    CustomControlsViewController *vc = [[CustomControlsViewController alloc] init];
-    vc.modalPresentationStyle = UIModalPresentationOverFullScreen;
-    vc.setDefaultCtrl = ^(NSString *name){
-        if (PLProfiles.current.selectedProfile[@"defaultTouchCtrl"]) {
-            // Save default to current profile
-            PLProfiles.current.selectedProfile[@"defaultTouchCtrl"] = name;
-        } else {
-            // Save default to preferences
-            setPrefObject(@"control.default_ctrl", name);
-        }
+    // Keep the active control views intact while editing. Loading files or
+    // switching profiles cannot drop a held in-game button mid-session.
+    DriftLiveSpecialSettings *settings=[DriftLiveSpecialSettings new];
+    UINavigationController *nav=[UINavigationController new];
+    nav.navigationBarHidden=YES;nav.modalPresentationStyle=UIModalPresentationFullScreen;nav.modalInPresentation=YES;
+    settings.host=nav;settings.dark=YES;
+    objc_setAssociatedObject(self,kAirControlsSessionKey,settings,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    __weak typeof(self)weakSelf=self;__weak UINavigationController *weakNav=nav;
+    settings.didOpenPage=^(UIViewController *page){
+        UIViewController *container=[UIViewController new];container.view.backgroundColor=DriftColor(DriftBackground,YES,NO);
+        [container addChildViewController:page];page.view.translatesAutoresizingMaskIntoConstraints=NO;[container.view addSubview:page.view];UILayoutGuide*g=container.view.safeAreaLayoutGuide;
+        [NSLayoutConstraint activateConstraints:@[[page.view.leadingAnchor constraintEqualToAnchor:g.leadingAnchor constant:10],[page.view.trailingAnchor constraintEqualToAnchor:g.trailingAnchor constant:-10],[page.view.topAnchor constraintEqualToAnchor:g.topAnchor constant:6],[page.view.bottomAnchor constraintEqualToAnchor:g.bottomAnchor constant:-6]]];
+        [page didMoveToParentViewController:container];if(weakNav.viewControllers.count)[weakNav pushViewController:container animated:YES];else [weakNav setViewControllers:@[container] animated:NO];
     };
-    vc.getDefaultCtrl = ^{
-        return [PLProfiles resolveKeyForCurrentProfile:@"defaultTouchCtrl"];
-    };
-    [self presentViewController:vc animated:NO completion:nil];
+    __block BOOL changed=NO;
+    settings.didChange=^{changed=YES;};
+    settings.didReturnPage=^{if(weakNav.viewControllers.count>1){[weakNav popViewControllerAnimated:YES];return;}[weakNav dismissViewControllerAnimated:YES completion:^{if(weakSelf){objc_setAssociatedObject(weakSelf,kAirControlsSessionKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);if(changed){UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"Controls saved" message:@"The new layout loads when you next start Minecraft. Your current session stays intact." preferredStyle:UIAlertControllerStyleAlert];[alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];[weakSelf presentViewController:alert animated:YES completion:nil];}}}];};
+    [settings openRoute:@"controls-editor" field:@{}];[self presentViewController:nav animated:YES completion:nil];
 }
 
 - (void)actionOpenPreferences {
@@ -339,45 +299,6 @@ static const void *kMenuDimViewKey = &kMenuDimViewKey;
     return self.menuView.hidden;
 }
 
-- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    return self.menuArray.count;
-}
-
-- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
-    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"FCLMenuCell"];
-
-    if (cell == nil) {
-        cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"FCLMenuCell"];
-        cell.backgroundColor = [UIColor clearColor];
-        cell.textLabel.textColor = [UIColor whiteColor];
-        // 修复：游戏内菜单字体不应使用 sp 缩放，使用固定 16pt 保证所有设备一致
-        // 原 [ScreenUtils sp:16] 在 iPad 上会放大到 32pt 导致菜单字体过大
-        cell.textLabel.font = [UIFont systemFontOfSize:16];
-        cell.textLabel.textAlignment = NSTextAlignmentLeft;
-        // FCL 风格：左侧留出图标空间，cell 高度 48
-        cell.separatorInset = UIEdgeInsetsMake(0, 16, 0, 16);
-        cell.selectionStyle = UITableViewCellSelectionStyleDefault;
-        // 选中状态背景
-        UIView *selectedBg = [[UIView alloc] init];
-        selectedBg.backgroundColor = [UIColor colorWithRed:80.0/255.0 green:80.0/255.0 blue:90.0/255.0 alpha:0.6];
-        cell.selectedBackgroundView = selectedBg;
-    }
-
-    cell.textLabel.text = localize(self.menuArray[indexPath.row], nil);
-    return cell;
-}
-
-- (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
-    // 修复：行高使用固定值 48pt，不随屏幕缩放
-    // 原 [ScreenUtils sp:48] 在 iPad 上会放大到 96pt 导致菜单项过高
-    return 48;
-}
-
-- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
-    [tableView deselectRowAtIndexPath:indexPath animated:NO];
-    [self didSelectMenuItem:indexPath.row];
-}
-
 - (void)didSelectMenuItem:(int)item {
     // ★ [MP-RESTORE] case 下标与 menuArray 一一对应（已恢复原 index 3 = 联机/多人游戏）。
     switch (item) {
@@ -413,39 +334,15 @@ static const void *kMenuDimViewKey = &kMenuDimViewKey;
         case 9: // 设置
             [self actionOpenPreferences];
             break;
+        case 10:
+            [self actionWindowMode];
+            break;
     }
 }
 
 - (void)viewWillTransitionToSize_Navigation:(CGRect)frame {
-    // FCL 风格：菜单从底部弹出，旋转时重新计算 frame
-    CGFloat screenWidth = frame.size.width;
-    CGFloat screenHeight = frame.size.height;
-    CGFloat menuWidth = MIN(screenWidth * 0.7, 400);
-    CGFloat menuMaxHeight = screenHeight * 0.6;
-    CGFloat menuEstimatedHeight = self.menuArray.count * 48 + 16;
-    CGFloat menuHeight = MIN(menuEstimatedHeight, menuMaxHeight);
-
-    if (!self.menuView.hidden) {
-        // 菜单可见时，更新到新的目标位置
-        CGFloat safeBottom = [ScreenUtils safeAreaBottom];
-        CGFloat targetY = screenHeight - menuHeight - safeBottom - 16;
-        self.menuView.frame = CGRectMake(
-            (screenWidth - menuWidth) / 2.0,
-            targetY,
-            menuWidth,
-            menuHeight
-        );
-    } else {
-        // 菜单不可见时，保持在屏幕底部外
-        self.menuView.frame = CGRectMake(
-            (screenWidth - menuWidth) / 2.0,
-            screenHeight,
-            menuWidth,
-            menuHeight
-        );
-    }
-    // 更新遮罩 frame
-    self.menuDimView.frame = CGRectMake(0, 0, screenWidth, screenHeight);
+    self.menuView.frame=[self airQuickMenuFrame];
+    self.menuDimView.frame=CGRectMake(0,0,frame.size.width,frame.size.height);
 }
 
 @end

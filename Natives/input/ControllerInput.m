@@ -21,6 +21,11 @@ CFAbsoluteTime lastFrameTime;
 CGFloat lastXValue; // lastHorizontalValue
 CGFloat lastYValue; // lastVerticalValue
 
+static void AirControllerAxes(float *x,float *y,BOOL sensitivity){
+    float dead=MAX(0,MIN(.35,getPrefFloat(@"control.air_controller_deadzone")/100));
+    if(hypotf(*x,*y)<=dead){*x=0;*y=0;return;}
+    if(sensitivity){float factor=MAX(.25,MIN(2,getPrefFloat(@"control.air_controller_sensitivity")/100));*x*=factor;*y*=factor;}
+}
 @implementation ControllerInput
 
 NSMutableDictionary *gameMap, *menuMap;
@@ -40,7 +45,7 @@ BOOL leftShiftHeld;
 }
 
 + (void)sendKeyEvent:(int)controllerKeycode pressed:(BOOL)pressed {
-    int keycode;
+    int keycode = GLFW_KEY_UNKNOWN;
     __block NSMutableDictionary *mapping;
     if (isGrabbing) {
         mapping = gameMap;
@@ -141,6 +146,7 @@ BOOL leftShiftHeld;
     };
 
     gamepad.leftThumbstick.valueChangedHandler = ^(GCControllerDirectionPad * _Nonnull dpad, float xValue, float yValue) {
+        AirControllerAxes(&xValue,&yValue,!isGrabbing);
         if (!isGrabbing) {
             // Update virtual mouse position
             lastXValue = xValue;
@@ -181,6 +187,7 @@ BOOL leftShiftHeld;
         lastLThumbDirection = direction;
     };
     gamepad.rightThumbstick.valueChangedHandler = ^(GCControllerDirectionPad * _Nonnull dpad, float xValue, float yValue) {
+        AirControllerAxes(&xValue,&yValue,YES);
         if (isGrabbing) {
             lastXValue = xValue;
             lastYValue = yValue;

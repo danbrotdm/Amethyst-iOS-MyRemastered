@@ -13,6 +13,20 @@
 
 - (void)loadControlLayout:(NSMutableDictionary *)layoutDictionary {
     self.layoutDictionary = layoutDictionary;
+    if(!isControlModifiable && [layoutDictionary[@"airLayout"] boolValue] && getPrefBool(@"control.air_left_handed")){
+        // Work only on the deserialized runtime map, never rewrite the saved layout.
+        void (^mirror)(NSMutableDictionary *)=^(NSMutableDictionary *node){
+            if([node isKindOfClass:NSMutableDictionary.class]&&[node[@"dynamicX"] isKindOfClass:NSString.class])node[@"dynamicX"]=[NSString stringWithFormat:@"${screen_width} - ${width} - (%@)",node[@"dynamicX"]];
+        };
+        for(NSMutableDictionary *node in layoutDictionary[@"mControlDataList"])mirror(node);
+        for(NSMutableDictionary *node in layoutDictionary[@"mJoystickDataList"])mirror(node);
+        for(NSMutableDictionary *drawer in layoutDictionary[@"mDrawerDataList"]){
+            if(![drawer isKindOfClass:NSMutableDictionary.class])continue;
+            mirror(drawer[@"properties"]);for(NSMutableDictionary *node in drawer[@"buttonProperties"])mirror(node);
+            if([drawer[@"orientation"] isEqual:@"LEFT"])drawer[@"orientation"]=@"RIGHT";
+            else if([drawer[@"orientation"] isEqual:@"RIGHT"])drawer[@"orientation"]=@"LEFT";
+        }
+    }
 
     CGFloat currentScale = [self.layoutDictionary[@"scaledAt"] floatValue];
     CGFloat savedScale = getPrefFloat(@"control.button_scale");

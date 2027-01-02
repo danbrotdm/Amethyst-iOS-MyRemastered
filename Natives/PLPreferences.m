@@ -78,6 +78,7 @@ NSString *const PREF_MOD_MIRROR = @"general.mod_mirror";
             @"sourceMigrated": @NO,
         }.mutableCopy,
         @"video": @{ // Video & Audio
+            @"game_window_adaptive": @YES, // Changes are applied when the game next starts.
             @"renderer": @"auto",
             @"resolution": @(100),
             // max_framerate 选项已移除：CADisplayLink 始终采用 30-120Hz 自适应范围，
@@ -110,6 +111,9 @@ NSString *const PREF_MOD_MIRROR = @"general.mod_mirror";
         }.mutableCopy,
         @"control": @{
             @"default_ctrl": @"default.json",
+            @"air_left_handed": @NO,
+            @"air_controller_deadzone": @0,
+            @"air_controller_sensitivity": @100,
             @"control_safe_area": UIApplication.sharedApplication ? NSStringFromUIEdgeInsets(getDefaultSafeArea()) : @"",
             @"default_gamepad_ctrl": @"default.json",
             @"controller_type": @"xbox",

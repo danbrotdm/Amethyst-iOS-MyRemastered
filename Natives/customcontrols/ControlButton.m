@@ -18,6 +18,13 @@
 //   一律不参与 UIKit 键盘焦点:游戏内按空格/回车/方向键/Tab 不会激活它们。
 //   这些控件本就只走触摸/手势(null/长按/滑动),禁用焦点不影响任何既有行为。
 - (BOOL)canBecomeFocused { return NO; }
+- (void)setHighlighted:(BOOL)highlighted{
+    [super setHighlighted:highlighted];
+    if([self.properties[@"airGlyph"] isKindOfClass:NSString.class]&&[self.properties[@"airGlyph"] length]&&![self.properties[@"isToggle"] boolValue]){
+        UIColor *base=convertARGB2UIColor([self.properties[@"bgColor"] intValue]);
+        self.backgroundColor=highlighted?[UIColor colorWithRed:.50 green:.70 blue:.81 alpha:.54]:base;
+    }
+}
 
 + (void)load {
     // ★ [DEMINE] objc_getMetaClass("_NSPredicateUtilities") 是 Apple 私有类：某些 iOS 版本
@@ -227,7 +234,15 @@
     self.layer.borderWidth = propStrokeWidth;
 
     [UIView performWithoutAnimation:^{
-        [self setTitle:self.properties[@"name"] forState:UIControlStateNormal];
+        NSString *symbol=[self.properties[@"airGlyph"] isKindOfClass:NSString.class]?self.properties[@"airGlyph"]:nil;
+        UIImage *image=nil;
+        if([symbol isEqual:@"sword"]){
+            NSString *path=[NSBundle.mainBundle pathForResource:@"sword" ofType:@"png" inDirectory:@"DriftGameIcons"];
+            image=[[UIImage imageWithContentsOfFile:path] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+        }else if(symbol.length)image=[UIImage systemImageNamed:symbol withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:17 weight:UIImageSymbolWeightMedium]];
+        [self setImage:image forState:UIControlStateNormal];
+        [self setTitle:image?nil:self.properties[@"name"] forState:UIControlStateNormal];
+        self.accessibilityLabel=self.properties[@"name"];
         [self layoutIfNeeded];
     }];
 }

@@ -1,7 +1,7 @@
 name: Drift native visual verification
 on:
   push:
-    branches: [feature/drift-native-rebuild]
+    branches: [feature/drift-native-rebuild, feature/drift-gameplay-v4]
     paths-ignore: [docs/drift/build-verification.json]
   workflow_dispatch:
 jobs:
@@ -133,6 +133,7 @@ jobs:
             scripts/test_air_drift_icon_refinement.py
             scripts/test_air_drift_final_visual_audit.py
             Natives/resources/DriftLandscape.jpg
+            Natives/resources/controlmap
             tests/drift-native
             scripts/check_drift_native_visual.py
           sparse-checkout-cone-mode: false
@@ -148,6 +149,7 @@ jobs:
           python3 scripts/test_air_drift_final_visual_audit.py
       - name: Render actual native Drift components
         env:
+          DRIFT_GAMEPLAY_VISUAL: ${{ github.ref_name == 'feature/drift-gameplay-v4' && '1' || '0' }}
           DRIFT_FINAL_VISUAL: ${{ contains(github.event.head_commit.message, '[final-native]') && '1' || '0' }}
         run: python3 scripts/check_drift_native_visual.py drift-native-screenshots
       - uses: actions/upload-artifact@v4

@@ -399,8 +399,20 @@ void init_setupAccounts() {
 void init_setupCustomControls() {
     NSString *controlPath = [@(getenv("POJAV_HOME")) stringByAppendingPathComponent:@"controlmap"];
     [fm createDirectoryAtPath:controlPath withIntermediateDirectories:NO attributes:nil error:nil];
+    BOOL freshControls=![fm fileExistsAtPath:[controlPath stringByAppendingPathComponent:@"default.json"]];
     generateAndSaveDefaultControl();
     generateAndSaveCustomControl();
+    for(NSString *preset in @[@"minimal",@"classic",@"combat",@"builder",@"controller"]){
+        NSString *name=[@"air-" stringByAppendingString:preset];
+        NSString *source=[NSBundle.mainBundle pathForResource:name ofType:@"json" inDirectory:@"controlmap"];
+        NSString *target=[controlPath stringByAppendingPathComponent:[name stringByAppendingPathExtension:@"json"]];
+        if(source && ![fm fileExistsAtPath:target]){
+            NSError *error=nil;
+            if(![fm copyItemAtPath:source toPath:target error:&error])NSLog(@"Air preset %@ unavailable: %@",name,error.localizedDescription);
+        }
+    }
+    if(freshControls && [fm fileExistsAtPath:[controlPath stringByAppendingPathComponent:@"air-minimal.json"]] &&
+       [getPrefObject(@"control.default_ctrl") isEqual:@"default.json"])setPrefObject(@"control.default_ctrl",@"air-minimal.json");
     NSString *gamepadControlPath = [controlPath stringByAppendingPathComponent:@"gamepads"];
     [fm createDirectoryAtPath:gamepadControlPath withIntermediateDirectories:NO attributes:nil error:nil];
     generateAndSaveDefaultControlForGamepad();

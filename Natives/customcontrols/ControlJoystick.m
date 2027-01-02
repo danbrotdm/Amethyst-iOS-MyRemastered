@@ -36,7 +36,8 @@ NSMutableDictionary* createButton(NSString* name, int* keycodes, NSString* dynam
     instance.clipsToBounds = NO;
     instance.background = [UIView new];
     instance.thumb = [UIView new];
-    instance.thumb.backgroundColor = UIColor.blackColor;
+    instance.thumb.backgroundColor = [propArray[@"airStyle"] boolValue]?[UIColor colorWithRed:.70 green:.84 blue:.92 alpha:.30]:UIColor.blackColor;
+    instance.thumb.userInteractionEnabled=NO;instance.background.userInteractionEnabled=NO;
     [instance addSubview:instance.background];
     [instance addSubview:instance.thumb];
 
@@ -56,6 +57,7 @@ NSMutableDictionary* createButton(NSString* name, int* keycodes, NSString* dynam
     if (isControlModifiable || touches.count != 1) return;
     if (touches.anyObject.view == self) {
         self.thumb.center = [touches.anyObject locationInView:self];
+        if([self.properties[@"airStyle"] boolValue])self.thumb.backgroundColor=[UIColor colorWithRed:.70 green:.84 blue:.92 alpha:.58];
     }
     if (isGrabbing && self.fwdLockView) {
         self.fwdLockView.center = CGPointMake(self.mCenter.x, -self.mCenter.y);
@@ -103,6 +105,7 @@ NSMutableDictionary* createButton(NSString* name, int* keycodes, NSString* dynam
     if (isControlModifiable) return;
 
     lastXValue = lastYValue = 0;
+    if([self.properties[@"airStyle"] boolValue])self.thumb.backgroundColor=[UIColor colorWithRed:.70 green:.84 blue:.92 alpha:.30];
     if (isGrabbing && self.fwdLockView && CGRectContainsPoint(self.fwdLockView.frame, [touches.anyObject locationInView:self])) {
         self.fwdLockView.center = self.thumb.center;
     } else {
@@ -111,6 +114,12 @@ NSMutableDictionary* createButton(NSString* name, int* keycodes, NSString* dynam
     }
 }
 
+- (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    if(isControlModifiable)return;
+    lastXValue=lastYValue=0;self.thumb.center=self.mCenter;
+    if([self.properties[@"airStyle"] boolValue])self.thumb.backgroundColor=[UIColor colorWithRed:.70 green:.84 blue:.92 alpha:.30];
+    [self callbackMoveX:0 Y:0];
+}
 - (void)callbackMoveX:(CGFloat)xValue Y:(CGFloat)yValue {
 #ifdef DEBUG_JOYSTICK
     static UILabel *debugLabel;

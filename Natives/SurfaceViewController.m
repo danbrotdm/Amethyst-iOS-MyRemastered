@@ -241,6 +241,10 @@ static GameSurfaceView* pojavWindow;
 }
 
 // FPS/内存监控相关（FPS 在 native pojavSwapBuffers 中计数，参照 FCL/ZL2）
+@property(nonatomic, readwrite) BOOL airAdaptiveWindow;
+- (UIView *)gameInputView;
+- (BOOL)airApplyViewportForSize:(CGSize)size;
+- (void)airRefreshGameOverlay;
 @property(nonatomic) NSTimer *statsTimer;                 // 低频定时器，1s 一次
 @property(nonatomic) CADisplayLink *statsDisplayLink;     // 渲染循环引用（用于 Gyro/Controller tick 和失效）
 @property(nonatomic, strong) id statsDisplayLinkTarget;   // CADisplayLink 的 target（强引用防释放）
@@ -885,7 +889,7 @@ static UIView *findSDL_uikitview(UIView *root);
 // touchesBegan 会提前 return）都会被调用、且能拿到按下点的时机。
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceiveTouch:(UITouch *)touch {
     if (gestureRecognizer == self.tapGesture) {
-        self.tapClickDownPoint = [touch locationInView:self.rootView];
+        self.tapClickDownPoint = [touch locationInView:[self gameInputView]];
         self.tapClickDownTime = CACurrentMediaTime();
         self.tapClickDownValid = YES;
     }
@@ -999,6 +1003,7 @@ static UIView *findSDL_uikitview(UIView *root);
 - (void)viewDidLoad
 {
     [super viewDidLoad];
+    self.airAdaptiveWindow = getPrefBool(@"video.game_window_adaptive");
     isControlModifiable = NO;
     self.isMacCatalystApp = NSProcessInfo.processInfo.isMacCatalystApp;
     // Load MetalHUD library
@@ -1225,15 +1230,19 @@ static UIView *findSDL_uikitview(UIView *root);
         self.mousePointerView.hidden = isGrabbing;
         virtualMouseEnabled = YES;
         if (getPrefBool(@"control.hardware_hide")) { self.ctrlView.hidden = YES; }
+        [self airRefreshGameOverlay];
     }];
     self.controllerDisconnectCallback = [[NSNotificationCenter defaultCenter] addObserverForName:GCControllerDidDisconnectNotification object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *note) {
         GCController* controller = note.object;
         [ControllerInput unregisterControllerCallbacks:controller];
-        if (getPrefBool(@"control.hardware_hide")) { self.ctrlView.hidden = NO; }
+        if (getPrefBool(@"control.hardware_hide")) { self.ctrlView.hidden = GCController.controllers.count>0; }
+        [self airRefreshGameOverlay];
     }];
     if (GCController.controllers.count == 1) {
         [ControllerInput initKeycodeTable];
         [ControllerInput registerControllerCallbacks:GCController.controllers.firstObject];
+        if(getPrefBool(@"control.hardware_hide"))self.ctrlView.hidden=YES;
+        [self airRefreshGameOverlay];
     }
 
     [self.rootView addSubview:self.inputTextField];
@@ -1350,6 +1359,7 @@ static UIView *findSDL_uikitview(UIView *root);
 
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
+    if ([self airApplyViewportForSize:self.view.bounds.size]) [self updateSavedResolution];
     [self airFitLaunchChecklist];
     // 更新启动遮罩层渐变背景的 frame（旋转/尺寸变化时）
     if (self.launchGradientLayer && self.launchOverlayView) {
@@ -1412,12 +1422,13 @@ static UIView *findSDL_uikitview(UIView *root);
     self.mousePointerView.hidden = isGrabbing || !virtualMouseEnabled;
 
     CGFloat mouseScale = getPrefFloat(@"control.mouse_scale") / 100.0;
-    virtualMouseFrame = CGRectMake(self.view.frame.size.width / 2, self.view.frame.size.height / 2, 18.0 * mouseScale, 27 * mouseScale);
+    CGSize gameSize = self.surfaceView.superview ? self.surfaceView.superview.bounds.size : self.view.bounds.size;
+    virtualMouseFrame = CGRectMake(gameSize.width / 2, gameSize.height / 2, 18.0 * mouseScale, 27 * mouseScale);
     self.mousePointerView.frame = virtualMouseFrame;
 
     self.shouldHideControlsFromRecording = getPrefFloat(@"control.recording_hide");
     [self.ctrlView hideViewFromCapture:self.shouldHideControlsFromRecording];
-    self.ctrlView.frame = getSafeArea(self.view.frame);
+    [self airApplyViewportForSize:self.view.bounds.size];
 
     self.slideableHotbar = getPrefBool(@"control.slideable_hotbar");
     self.enableMouseGestures = getPrefBool(@"control.gesture_mouse");
@@ -1439,7 +1450,72 @@ static UIView *findSDL_uikitview(UIView *root);
     [self setNeedsUpdateOfPrefersPointerLocked];
 }
 
+- (DriftGameGeometry)airGeometryForSize:(CGSize)size {
+    UIWindow *window=self.view.window ?: UIApplication.sharedApplication.windows.firstObject;
+    UIWindowScene *scene=window.windowScene;
+    UIEdgeInsets safe=self.view.safeAreaInsets;
+    if (!self.view.window && window && fabs(window.bounds.size.width-size.width)<2) safe=window.safeAreaInsets;
+    DriftCutout camera=DriftCutoutUnknown;
+    // Reuse the launcher orientation rule: identify the physical top by
+    // converting the fixed portrait coordinate space into the live window.
+    if(scene && UIInterfaceOrientationIsLandscape(scene.interfaceOrientation) && window.screen==UIScreen.mainScreen &&
+       UIDevice.currentDevice.userInterfaceIdiom==UIUserInterfaceIdiomPhone){
+        id<UICoordinateSpace> fixed=scene.screen.fixedCoordinateSpace;
+        CGRect portrait=fixed.bounds;
+        if(CGRectGetHeight(portrait)>CGRectGetWidth(portrait) && fabs(CGRectGetHeight(portrait)-size.width)<2){
+            UIView *target=self.view.window?self.view:window;
+            CGPoint top=[fixed convertPoint:CGPointMake(CGRectGetMidX(portrait),CGRectGetMinY(portrait)) toCoordinateSpace:target];
+            CGPoint bottom=[fixed convertPoint:CGPointMake(CGRectGetMidX(portrait),CGRectGetMaxY(portrait)) toCoordinateSpace:target];
+            if(bottom.x-top.x>size.width*.75)camera=DriftCutoutLeft;
+            else if(top.x-bottom.x>size.width*.75)camera=DriftCutoutRight;
+        }
+    }
+    BOOL external=self.surfaceView.superview && self.surfaceView.superview!=self.touchView;
+    return DriftMakeGameGeometry(size.width,size.height,(DriftInsets){safe.top,safe.left,safe.bottom,safe.right},camera,self.airAdaptiveWindow,external);
+}
+
+- (DriftGameGeometry)airGameGeometry { return [self airGeometryForSize:self.view.bounds.size]; }
+- (void)airRefreshGameOverlay {
+    NSString *layout=[PLProfiles resolveKeyForCurrentProfile:@"defaultTouchCtrl"];
+    BOOL utility=[self.ctrlView.layoutDictionary[@"airLayout"] boolValue] && ![layout isEqual:@"air-controller.json"] && !self.ctrlView.hidden && !self.toggleHidden;
+    if([self.gameMenuOverlay isKindOfClass:GameMenuOverlayView.class])
+        [(GameMenuOverlayView *)self.gameMenuOverlay applyGameGeometry:[self airGameGeometry] showUtilities:utility];
+}
+
+- (UIView *)gameInputView {
+    // External display keeps the original local input mapping. On the internal
+    // display both the renderer and input are local to the same inset view.
+    return self.touchView && self.surfaceView.superview==self.touchView ? self.touchView : self.rootView;
+}
+
+- (BOOL)airApplyViewportForSize:(CGSize)size {
+    if(!self.touchView || !self.rootView || size.width<=0 || size.height<=0)return NO;
+    DriftGameGeometry g=[self airGeometryForSize:size];
+    CGRect viewport=CGRectMake(g.viewport.x,g.viewport.y,g.viewport.w,g.viewport.h);
+    BOOL changed=!CGRectEqualToRect(self.touchView.frame,viewport);
+    BOOL fitted=g.viewport.w<size.width || g.viewport.h<size.height;
+    self.rootView.backgroundColor=fitted?[UIColor colorWithRed:.035 green:.055 blue:.075 alpha:1]:UIColor.blackColor;
+    self.touchView.layer.cornerRadius=fitted?16:0;
+    self.touchView.clipsToBounds=fitted;
+    if(changed)self.touchView.frame=viewport;
+    NSString *layout=[PLProfiles resolveKeyForCurrentProfile:@"defaultTouchCtrl"];
+    CGRect preferred=[self.ctrlView.layoutDictionary[@"airLayout"] boolValue]?viewport:getSafeArea(CGRectMake(0,0,size.width,size.height));
+    CGRect controls=CGRectIntersection(preferred,viewport);
+    if(CGRectIsNull(controls)||controls.size.width<100||controls.size.height<100)controls=viewport;
+    if(!CGRectEqualToRect(self.ctrlView.frame,controls)){
+        self.ctrlView.frame=controls;
+    }
+    if(changed&&self.mousePointerView.superview==self.touchView){
+        virtualMouseFrame.origin.x=clamp(virtualMouseFrame.origin.x,0,viewport.size.width);
+        virtualMouseFrame.origin.y=clamp(virtualMouseFrame.origin.y,0,viewport.size.height);
+        self.mousePointerView.frame=virtualMouseFrame;
+    }
+    [self airRefreshGameOverlay];
+    return changed;
+}
+
 - (void)updateSavedResolution {
+    [self airApplyViewportForSize:self.view.bounds.size];
     for (UIWindowScene *scene in UIApplication.sharedApplication.connectedScenes.allObjects) {
         self.screenScale = scene.screen.scale;
         if (scene.session.role != UIWindowSceneSessionRoleApplication) {
@@ -1448,7 +1524,7 @@ static UIView *findSDL_uikitview(UIView *root);
     }
 
     if (self.surfaceView.superview != nil) {
-        self.surfaceView.frame = self.surfaceView.superview.frame;
+        self.surfaceView.frame = self.surfaceView.superview.bounds;
     }
 
     resolutionScale = getPrefFloat(@"video.resolution") / 100.0;
@@ -1562,6 +1638,7 @@ static UIView *findSDL_uikitview(UIView *root);
             button.hidden = hidden;
         }
     }
+    [self airRefreshGameOverlay];
 }
 
 - (void)updateGrabState {
@@ -2163,6 +2240,7 @@ static BOOL ame87_mcVersionRequiresTextureBuffer(NSString *mcVersionId) {
     [self.swipeableButtons removeAllObjects];
     NSString *controlFile = [PLProfiles resolveKeyForCurrentProfile:@"defaultTouchCtrl"];
     [self.ctrlView loadControlFile:controlFile];
+    [self airApplyViewportForSize:self.view.bounds.size];
 
     ControlButton *menuButton;
     for (ControlButton *button in self.ctrlView.subviews) {
@@ -2209,16 +2287,14 @@ static BOOL ame87_mcVersionRequiresTextureBuffer(NSString *mcVersionId) {
 - (void)viewWillTransitionToSize:(CGSize)size withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator
 {
     [coordinator animateAlongsideTransition:^(id<UIViewControllerTransitionCoordinatorContext>  _Nonnull context) {
-        self.rootView.bounds = CGRectMake(0, 0, size.width + 30.0, size.height);
+        self.rootView.frame = CGRectMake(0, 0, size.width + 30.0, size.height);
 
         CGRect frame = self.view.frame;
         frame.size = size;
-        self.touchView.frame = frame;
+        [self airApplyViewportForSize:size];
         self.inputTextField.frame = CGRectMake(0, -32.0, size.width, 30.0);
         [self viewWillTransitionToSize_LogView:frame];
         [self viewWillTransitionToSize_Navigation:frame];
-        self.ctrlView.frame = getSafeArea(self.view.frame);
-        [self.ctrlView.subviews makeObjectsPerformSelector:@selector(update)];
         [self updateSavedResolution];
         [GyroInput updateOrientation];
     } completion:^(id<UIViewControllerTransitionCoordinatorContext>  _Nonnull context) {
@@ -2256,6 +2332,11 @@ static BOOL ame87_mcVersionRequiresTextureBuffer(NSString *mcVersionId) {
         }
         lastVirtualMousePoint = location;
     }
+    if(!isGrabbing && !virtualMouseEnabled && event!=ACTION_MOVE_MOTION && self.surfaceView.superview==self.touchView){
+        CGSize game=self.touchView.bounds.size;
+        DriftGamePoint local=DriftGameLocalPoint((DriftRect){0,0,game.width,game.height},location.x,location.y);
+        location=CGPointMake(local.x,local.y);
+    }
     CallbackBridge_nativeSendCursorPos(event, location.x * screenScale, location.y * screenScale);
 }
 
@@ -2287,7 +2368,7 @@ static BOOL ame87_mcVersionRequiresTextureBuffer(NSString *mcVersionId) {
 
 - (void)sendTouchEvent:(UITouch *)touchEvent withUIEvent:(UIEvent *)uievent withEvent:(int)event
 {
-    CGPoint locationInView = [touchEvent locationInView:self.rootView];
+    CGPoint locationInView = [touchEvent locationInView:[self gameInputView]];
     switch (event) {
         case ACTION_DOWN:
             self.clickRange = CGRectMake(locationInView.x - 2, locationInView.y - 2, 5, 5);
@@ -2320,7 +2401,7 @@ static BOOL ame87_mcVersionRequiresTextureBuffer(NSString *mcVersionId) {
         if ([self isTouchInactive:self.primaryTouch] && event != ACTION_UP) return; 
         if (event == ACTION_MOVE && isGrabbing) {
             event = ACTION_MOVE_MOTION;
-            CGPoint prevLocationInView = [touchEvent previousLocationInView:self.rootView];
+            CGPoint prevLocationInView = [touchEvent previousLocationInView:[self gameInputView]];
             locationInView.x -= prevLocationInView.x;
             locationInView.y -= prevLocationInView.y;
         }
@@ -2501,7 +2582,7 @@ static btRawAXFunc btRawAXGet(void) {
         self.btPointerDownMask = 0;
     }
     if (isGrabbing != JNI_TRUE) {
-        CGPoint p = [touch locationInView:self.rootView];
+        CGPoint p = [touch locationInView:[self gameInputView]];
         // ★ [BT-MOUSE-DIAG] 通道2 发送前取证。
         [self btRawLogSend:@"upAbs" dx:p.x dy:p.y btn:-1];
         [self sendTouchPoint:p withEvent:ACTION_UP];
@@ -2565,7 +2646,7 @@ static btRawAXFunc btRawAXGet(void) {
     if (!self.enableMouseGestures) return NO;                   // 与鼠标手势开关保持一致
     if (!self.tapClickDownValid) return NO;                     // 没记录到按下点（兜底）
 
-    CGPoint upPoint = [sender locationInView:self.rootView];
+    CGPoint upPoint = [sender locationInView:[self gameInputView]];
     CGFloat dx = upPoint.x - self.tapClickDownPoint.x;
     CGFloat dy = upPoint.y - self.tapClickDownPoint.y;
     CGFloat moved = sqrt(dx * dx + dy * dy);                    // 抬起点与按下点的位移(pt)
@@ -2690,7 +2771,7 @@ static btRawAXFunc btRawAXGet(void) {
     }
     if (sender.state == UIGestureRecognizerStateRecognized && isGrabbing) {
         CGFloat screenScale = [[UIScreen mainScreen] scale];
-        CGPoint point = [sender locationInView:self.rootView];
+        CGPoint point = [sender locationInView:[self gameInputView]];
         int hotbarSlot = self.enableHotbarGestures ?
             callback_SurfaceViewController_touchHotbar(point.x * screenScale, point.y * screenScale) : -1;
         if (hotbarSlot != -1 && currentHotbarSlot == hotbarSlot) {
@@ -2701,7 +2782,7 @@ static btRawAXFunc btRawAXGet(void) {
 }
 
 - (void)surfaceOnHover:(UIGestureRecognizer *)sender {
-    CGPoint point = [sender locationInView:self.rootView];
+    CGPoint point = [sender locationInView:[self gameInputView]];
 
     // ★ [BT-MOUSE-DIAG] 过滤前原始取证（节流）：判定系统到底有没有派发 hover。
     self.btRawHoverCount++;
@@ -2766,7 +2847,7 @@ static btRawAXFunc btRawAXGet(void) {
     }
 
     if (!self.slideableHotbar) {
-        CGPoint location = [sender locationInView:self.rootView];
+        CGPoint location = [sender locationInView:[self gameInputView]];
         CGFloat screenScale = UIScreen.mainScreen.scale;
         currentHotbarSlot = self.enableHotbarGestures ?
             callback_SurfaceViewController_touchHotbar(location.x * screenScale, location.y * screenScale) : -1;
@@ -3433,7 +3514,7 @@ CALayer *Amethyst_SDL3RenderLayer(void) {
         if (touch.type == UITouchTypeIndirectPointer) {
             // ★ [BT-MOUSE-DIAG] 过滤前原始取证（节流）。
             {
-                CGPoint rawP = [touch locationInView:self.rootView];
+                CGPoint rawP = [touch locationInView:[self gameInputView]];
                 self.btRawTouchCount++;
                 if (self.btRawTouchCount <= 20 || self.btRawTouchCount % 20 == 0) {
                     NSLog(@"[BT-MOUSE][raw] indirectPointer #%lu: phase=began buttonMask=0x%lx loc=(%.0f,%.0f) gcMouse=%lu handle=%d grabbed=%d enable=%d",
@@ -3449,7 +3530,7 @@ CALayer *Amethyst_SDL3RenderLayer(void) {
                       isGrabbing, getPrefBool(@"control.bt_pointer_enable"), [self btPointerShouldHandle]);
             }
             if ([self btPointerShouldHandle]) {
-                CGPoint p = [touch locationInView:self.rootView];
+                CGPoint p = [touch locationInView:[self gameInputView]];
                 self.btPointerLastPoint = p;
                 if (isGrabbing != JNI_TRUE) {
                     // ★ [BT-MOUSE-DIAG] 通道2 发送前取证。
@@ -3464,7 +3545,8 @@ CALayer *Amethyst_SDL3RenderLayer(void) {
             }
             continue;
         }
-        CGPoint locationInView = [touch locationInView:self.rootView];
+        CGPoint locationInView = [touch locationInView:[self gameInputView]];
+        if ([self gameInputView]==self.touchView && !CGRectContainsPoint(self.touchView.bounds,locationInView)) continue;
         CGFloat screenScale = [[UIScreen mainScreen] scale];
         currentHotbarSlot = self.enableHotbarGestures ?
             callback_SurfaceViewController_touchHotbar(locationInView.x * screenScale, locationInView.y * screenScale) : -1;
@@ -3518,7 +3600,7 @@ CALayer *Amethyst_SDL3RenderLayer(void) {
         if (touch.type == UITouchTypeIndirectPointer) {
             // ★ [BT-MOUSE-DIAG] 过滤前原始取证（节流）。
             {
-                CGPoint rawP = [touch locationInView:self.rootView];
+                CGPoint rawP = [touch locationInView:[self gameInputView]];
                 self.btRawTouchCount++;
                 if (self.btRawTouchCount <= 20 || self.btRawTouchCount % 20 == 0) {
                     NSLog(@"[BT-MOUSE][raw] indirectPointer #%lu: phase=moved buttonMask=0x%lx loc=(%.0f,%.0f) gcMouse=%lu handle=%d down=%d grabbed=%d",
@@ -3530,7 +3612,7 @@ CALayer *Amethyst_SDL3RenderLayer(void) {
             // ★ [BT-MOUSE] 间接指针移动：按键按住时转相对位移(游戏内转视角)，
             //   否则维持旧行为(未抓取且未开虚拟鼠标时用绝对位置移动光标)。
             if ([self btPointerShouldHandle]) {
-                CGPoint p = [touch locationInView:self.rootView];
+                CGPoint p = [touch locationInView:[self gameInputView]];
                 if (self.btPointerDown) {
                     [self btPointerMoveToPoint:p grabbing:(isGrabbing == JNI_TRUE)];
                 } else if (!isGrabbing && !virtualMouseEnabled) {
@@ -3540,12 +3622,13 @@ CALayer *Amethyst_SDL3RenderLayer(void) {
                 }
                 self.btPointerLastPoint = p;
             } else if (!isGrabbing && !virtualMouseEnabled) {
-                CGPoint point = [touch locationInView:self.rootView];
+                CGPoint point = [touch locationInView:[self gameInputView]];
                 [self sendTouchPoint:point withEvent:ACTION_MOVE];
             }
             continue;
         }
         if (self.hotbarTouch != touch && [self isTouchInactive:self.primaryTouch]) {
+            if ([self gameInputView]==self.touchView && !CGRectContainsPoint(self.touchView.bounds,[touch locationInView:self.touchView])) continue;
             self.primaryTouch = touch;
             [self sendTouchEvent:touch withUIEvent:event withEvent:ACTION_DOWN];
         }
@@ -3561,7 +3644,7 @@ CALayer *Amethyst_SDL3RenderLayer(void) {
         if (touch.type == UITouchTypeIndirectPointer) {
             // ★ [BT-MOUSE-DIAG] 过滤前原始取证（节流）。
             {
-                CGPoint rawP = [touch locationInView:self.rootView];
+                CGPoint rawP = [touch locationInView:[self gameInputView]];
                 self.btRawTouchCount++;
                 if (self.btRawTouchCount <= 20 || self.btRawTouchCount % 20 == 0) {
                     NSLog(@"[BT-MOUSE][raw] indirectPointer #%lu: phase=ended buttonMask=0x%lx loc=(%.0f,%.0f) down=%d grabbed=%d",
@@ -3607,7 +3690,7 @@ CALayer *Amethyst_SDL3RenderLayer(void) {
         if (touch.type == UITouchTypeIndirectPointer) {
             // ★ [BT-MOUSE-DIAG] 过滤前原始取证（节流）。
             {
-                CGPoint rawP = [touch locationInView:self.rootView];
+                CGPoint rawP = [touch locationInView:[self gameInputView]];
                 self.btRawTouchCount++;
                 if (self.btRawTouchCount <= 20 || self.btRawTouchCount % 20 == 0) {
                     NSLog(@"[BT-MOUSE][raw] indirectPointer #%lu: phase=cancelled buttonMask=0x%lx loc=(%.0f,%.0f) down=%d grabbed=%d",

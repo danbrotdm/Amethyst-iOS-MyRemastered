@@ -55,6 +55,7 @@ jobs:
     # Artifact-only; never create releases or mutate any repository ref.
     permissions:
       contents: read
+      actions: read
 
     steps:
       - name: Select and verify Xcode 26+ on the Intel host
@@ -240,6 +241,57 @@ jobs:
             fi
           done
           echo "====================="
+
+      # Resolve downloadable JREs before the expensive native compile. If the
+      # upstream host is unreachable, use the exact known-good runtime trees
+      # from our previous verified sideload package (never its application code).
+      - name: Prepare iOS Java runtime archives
+        id: runtime_source
+        run: |
+          set -euo pipefail
+          mkdir -p depends
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          mkdir -p "$work/archives"
+          for version in 8 17 21 25; do
+            url="https://assets.angelauramc.dev/openjdk/ios-arm64/jre${version}-ios-aarch64.zip"
+            if ! curl --fail --location --silent --show-error --connect-timeout 10 --max-time 120 --retry 1 "$url" -o "$work/jre.zip"; then
+              echo "fallback=true" >> "$GITHUB_OUTPUT"
+              echo "Upstream Java $version download unavailable; using verified previous Air runtimes."
+              exit 0
+            fi
+            if ! unzip -tq "$work/jre.zip" || ! unzip -oq "$work/jre.zip" -d "$work/archives"; then
+              echo "fallback=true" >> "$GITHUB_OUTPUT"
+              echo "Upstream Java $version archive invalid; using verified previous Air runtimes."
+              exit 0
+            fi
+            rm "$work/jre.zip"
+            if ! compgen -G "$work/archives/jre${version}-*.tar.xz" >/dev/null; then
+              echo "fallback=true" >> "$GITHUB_OUTPUT"
+              echo "Upstream archive missing Java $version; using verified previous Air runtimes."
+              exit 0
+            fi
+          done
+          cp "$work"/archives/jre*.tar.xz depends/
+          echo "fallback=false" >> "$GITHUB_OUTPUT"
+
+      - name: Retrieve verified previous Air package for runtime recovery
+        if: steps.runtime_source.outputs.fallback == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: com.air-devs.air-ios.ipa
+          run-id: 52507167295
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/air-prior-jre
+
+      - name: Verify and seed previous iOS Java runtimes
+        if: steps.runtime_source.outputs.fallback == 'true'
+        run: |
+          set -euo pipefail
+          # The previous and current Makefiles were identical; prevent this
+          # fallback from silently being used with a changed runtime build recipe.
+          printf '%s  %s\n' '6350a18df94badc61fb529813596f5f724a6093b2aca2eaa0b8449764d760448' Makefile | shasum -a 256 -c -
+          python3 scripts/seed_air_verified_runtimes.py "$RUNNER_TEMP/air-prior-jre/com.air-devs.air-6.0.0-ios.ipa" depends 081d0912bf1a0ecf20aef973e5744bcf9bae616274537c96008c4037e244c710
 
       # 注意：不要在 `if:` 条件里引用 secrets / vars。
       # GitHub Actions 的表达式求值器在编译 workflow 时处理这些 context，

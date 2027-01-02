@@ -1,16 +1,16 @@
 {
-  "validated_commit": "54b20183f36ac9ca895f2ec5f997af8e831666c6",
-  "visual_run_id": 52500366665,
-  "artifact_sha256": "a9680424f6458d0fe159d75351809f12eb58550ecf3753426bbf8a8d7c320a2d",
-  "visual_result_count": 48,
-  "compact_result_count": 16,
+  "validated_commit": "80efa4ec538fb9ec80511a76c097bb9a32e075c5",
+  "visual_run_id": 53274288211,
+  "artifact_sha256": "ffaf96621a43a632026e1d87c1e56b3e1ddc93cd11040f7da1a629b3db394695",
+  "visual_result_count": 115,
+  "compact_result_count": 46,
   "devices": [
     "com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro",
     "com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation"
   ],
-  "prior_full_visual_run_id": 52431967297,
+  "prior_full_visual_run_id": 53265209333,
   "prior_full_visual_result_count": 56,
-  "prior_final_visual_run_id": 52441866997,
-  "prior_final_artifact_sha256": "b4e523b68b409a73675598ff1a2ddc6619dc486409e7cfb61d4a648b145b3a44",
+  "prior_final_visual_run_id": 52500366665,
+  "prior_final_artifact_sha256": "a9680424f6458d0fe159d75351809f12eb58550ecf3753426bbf8a8d7c320a2d",
   "macos_archive_regression": "passed"
 }

@@ -16,3 +16,9 @@ assert 'AmeFocuslessButton' in overlay and 'return nil;' in overlay, 'Keep hardw
 assert 'DriftGameQuickMenuView' in navigation and 'actionWindowMode' in navigation, 'Native quick actions and adaptive/immersive selector missing'
 assert 'actionForceClose' in navigation and 'UIAlertActionStyleDestructive' in navigation, 'Keep force-close confirmation'
 print('Gameplay menu: native quick actions, safe rail and preserved destructive confirmation')
+
+# Simulator fixture compiles Drift/*.m; the product CMake list is explicit.
+cmake=(root/'Natives/CMakeLists.txt').read_text()
+for unit in ('DriftControlsLibraryViewController.m','DriftGameQuickMenuView.m'):
+    assert f'Drift/{unit}' in cmake, f'{unit} must be linked into the actual iOS app'
+print('Gameplay native link registration passed')

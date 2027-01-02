@@ -9,6 +9,7 @@ on:
     branches-ignore:
       - 'l10n_main'
       - 'feature/drift-native-rebuild'
+      - 'feature/drift-gameplay-v4'
   workflow_dispatch:
 
 jobs:

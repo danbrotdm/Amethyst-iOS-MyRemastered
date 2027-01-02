@@ -1,7 +1,7 @@
 name: Drift isolated native package
 on:
   push:
-    branches: [feature/drift-native-rebuild]
+    branches: [feature/drift-native-rebuild, feature/drift-gameplay-v4]
     paths: [docs/drift/build-verification.json]
 permissions:
   contents: read

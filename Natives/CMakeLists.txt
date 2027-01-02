@@ -727,6 +727,8 @@ add_executable(AngelAuraAmethyst
   Drift/DriftLoaderPickerViewController.m
   DriftLiveLoader.m
   Drift/DriftTouchCanvasViewController.m
+  Drift/DriftControlsLibraryViewController.m
+  Drift/DriftGameQuickMenuView.m
   Drift/DriftAvatarCropViewController.m
 )
 

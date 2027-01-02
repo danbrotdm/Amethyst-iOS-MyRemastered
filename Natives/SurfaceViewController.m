@@ -1477,7 +1477,7 @@ static UIView *findSDL_uikitview(UIView *root);
 - (DriftGameGeometry)airGameGeometry { return [self airGeometryForSize:self.view.bounds.size]; }
 - (void)airRefreshGameOverlay {
     NSString *layout=[PLProfiles resolveKeyForCurrentProfile:@"defaultTouchCtrl"];
-    BOOL utility=[self.ctrlView.layoutDictionary[@"airLayout"] boolValue] && ![layout isEqual:@"air-controller.json"] && !self.ctrlView.hidden && !self.toggleHidden;
+    BOOL utility=[self.ctrlView.layoutDictionary[@"airLayout"] boolValue] && ![layout isEqual:@"air-controller.json"] && ![self.ctrlView.layoutDictionary[@"airControllerOnly"] boolValue] && !self.ctrlView.hidden && !self.toggleHidden;
     if([self.gameMenuOverlay isKindOfClass:GameMenuOverlayView.class])
         [(GameMenuOverlayView *)self.gameMenuOverlay applyGameGeometry:[self airGameGeometry] showUtilities:utility];
 }

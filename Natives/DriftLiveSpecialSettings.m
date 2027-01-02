@@ -226,6 +226,7 @@ static BOOL AirLayoutNode(id n,BOOL needsKeys){
 - (BOOL)airValidImportedMap:(NSDictionary *)map{
     if(!map||!AirLayoutNumber(map[@"version"],7,7)||!AirLayoutNumber(map[@"scaledAt"],1,1000))return NO;
     if(map[@"airLayout"]&&![map[@"airLayout"] isKindOfClass:NSNumber.class])return NO;
+    if(map[@"airControllerOnly"]&&![map[@"airControllerOnly"] isKindOfClass:NSNumber.class])return NO;
     NSUInteger total=0;
     for(NSString*k in @[@"mControlDataList",@"mJoystickDataList",@"mDrawerDataList"]){
         id rows=map[k];if(!rows)continue;if(![rows isKindOfClass:NSArray.class])return NO;total+=[rows count];if(total>512)return NO;

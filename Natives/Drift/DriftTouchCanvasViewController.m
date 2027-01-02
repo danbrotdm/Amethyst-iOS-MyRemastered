@@ -43,7 +43,7 @@
     self.listScroll=[UIScrollView new];self.listScroll.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;[self.inspector addSubview:self.listScroll];
     self.listStack=[UIStackView new];self.listStack.axis=UILayoutConstraintAxisVertical;self.listStack.spacing=6;self.listStack.translatesAutoresizingMaskIntoConstraints=NO;[self.listScroll addSubview:self.listStack];
     [NSLayoutConstraint activateConstraints:@[[self.listStack.topAnchor constraintEqualToAnchor:self.listScroll.contentLayoutGuide.topAnchor],[self.listStack.bottomAnchor constraintEqualToAnchor:self.listScroll.contentLayoutGuide.bottomAnchor],[self.listStack.leadingAnchor constraintEqualToAnchor:self.listScroll.contentLayoutGuide.leadingAnchor],[self.listStack.trailingAnchor constraintEqualToAnchor:self.listScroll.contentLayoutGuide.trailingAnchor],[self.listStack.widthAnchor constraintEqualToAnchor:self.listScroll.frameLayoutGuide.widthAnchor]]];
-    self.back=[self button:@"‹ Back" action:@selector(goBack)];self.add=[self button:@"+ Add" action:@selector(addMenu)];self.remove=[self button:@"Delete" action:@selector(deleteSelected)];self.undo=[self button:@"Undo" action:@selector(undoChange)];self.save=[self button:@"Save" action:@selector(saveChanges)];self.redo=[self button:@"Redo" action:@selector(redoChange)];self.properties=[self button:@"Edit" action:@selector(editProperties)];self.test=[self button:@"Test" action:@selector(toggleTestMode)];DriftStylePrimary(self.save,self.dark,NO);[self rebuild];
+    self.back=[self button:@"‹ Back" action:@selector(goBack)];self.add=[self button:@"+ Add" action:@selector(addMenu)];self.remove=[self button:@"Delete" action:@selector(deleteSelected)];self.undo=[self button:@"Undo" action:@selector(undoChange)];self.save=[self button:@"Save" action:@selector(saveChanges)];self.redo=[self button:@"Redo" action:@selector(redoChange)];self.properties=[self button:@"Edit" action:@selector(editProperties)];self.test=[self button:@"Test" action:@selector(toggleTestMode)];DriftStylePrimary(self.save,self.dark,NO);[self.save setTitleColor:DriftColor(DriftPrimaryInk,self.dark,NO) forState:UIControlStateNormal];[self.save setTitleColor:DriftColor(DriftMuted,self.dark,NO) forState:UIControlStateDisabled];[self rebuild];
 }
 - (void)viewDidLayoutSubviews{
     [super viewDidLayoutSubviews];CGFloat w=self.view.bounds.size.width,h=self.view.bounds.size.height;if(w<=0||h<=0)return;
@@ -101,7 +101,8 @@
 }
 - (void)updateStatus{
     self.dirty=![[self snapshot] isEqual:self.original];self.status.text=self.selected>=0?@"Drag selected control. Changes apply only when saved.":@"Select or drag a control. Each button keeps its configured keys.";self.remove.enabled=self.selected>=0&&!self.testMode;self.properties.enabled=self.remove.enabled;self.add.enabled=!self.testMode;self.undo.enabled=self.history.count>0&&!self.testMode;self.redo.enabled=self.future.count>0&&!self.testMode;self.save.enabled=self.dirty&&!self.testMode;if(self.testMode)self.status.text=@"Preview only · no gameplay input is sent.";
-    for(UIButton*b in @[self.remove,self.undo,self.redo,self.save,self.properties,self.add])b.alpha=b.enabled?1:.45;
+    for(UIButton*b in @[self.remove,self.undo,self.redo,self.properties,self.add])b.alpha=b.enabled?1:.45;
+    self.save.alpha=1;self.save.backgroundColor=DriftColor(self.save.enabled?DriftAccent:DriftSurface,self.dark,NO);self.save.layer.borderColor=DriftColor(self.save.enabled?DriftAccent:DriftBorder,self.dark,NO).CGColor;
     for(UIButton*row in self.listRows){BOOL selected=row.tag==self.selected;row.backgroundColor=DriftColor(selected?DriftAccent:DriftRaisedSurface,self.dark,NO);[row setTitleColor:DriftColor(selected?DriftPrimaryInk:DriftText,self.dark,NO) forState:UIControlStateNormal];row.accessibilityTraits=UIAccessibilityTraitButton|(selected?UIAccessibilityTraitSelected:0);}
 }
 - (void)selectListRow:(UIButton*)row{if(row.tag>=0&&(NSUInteger)row.tag<self.controls.count)[self selectControl:self.controls[row.tag]];}
@@ -125,7 +126,7 @@
 - (void)addControlKind:(NSString*)kind{
     if(self.testMode)return;
     NSString *group=[kind isEqual:@"Joystick"]?@"mJoystickDataList":[kind isEqual:@"Drawer"]?@"mDrawerDataList":@"mControlDataList";
-    NSMutableArray *rows=self.map[group];if(rows.count>=512)return;[self remember];if(![rows isKindOfClass:NSMutableArray.class]){rows=[NSMutableArray array];self.map[group]=rows;}
+    NSMutableArray *rows=self.map[group];if(rows.count>=512)return;[self remember];[self.map removeObjectForKey:@"airControllerOnly"];if(![rows isKindOfClass:NSMutableArray.class]){rows=[NSMutableArray array];self.map[group]=rows;}
     if([kind isEqual:@"Joystick"]){NSMutableDictionary*n=[self newNode:@"Move" key:0 width:82 height:82];n[@"airStyle"]=@YES;n[@"forwardLock"]=@NO;[rows addObject:n];}
     else if([kind isEqual:@"Drawer"]){NSMutableDictionary*n=[self newNode:@"Tools" key:0 width:48 height:48];NSMutableDictionary*child=[self newNode:@"Inventory" key:69 width:44 height:44];[rows addObject:[@{@"properties":n,@"orientation":@"UP",@"buttonProperties":[NSMutableArray arrayWithObject:child]} mutableCopy]];}
     else [rows addObject:[self newNode:@"Jump" key:32 width:54 height:46]];

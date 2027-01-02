@@ -88,6 +88,15 @@ static void WriteTestFile(NSString *name, NSString *value) {
     return config;
 }
 @end
+@interface DriftGameplayMenuFixture : UIViewController
+@property(nonatomic) DriftGameQuickMenuView *menu;
+@end
+@implementation DriftGameplayMenuFixture
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];CGRect b=self.view.bounds;CGFloat w=MIN(426,MAX(0,b.size.width-16)),h=MIN(355,MAX(0,b.size.height-16));
+    self.menu.frame=CGRectMake(8,CGRectGetMidY(b)-h/2,w,h);
+}
+@end
 @interface DriftTestScene : UIResponder<UIWindowSceneDelegate>
 @property(nonatomic,strong) UIWindow *window;
 @property(nonatomic,strong) DriftShellViewController *shell;
@@ -136,7 +145,7 @@ static void WriteTestFile(NSString *name, NSString *value) {
         for(NSUInteger i=0;i<names.count;i++){NSString*n=[NSString stringWithFormat:@"air-%@.json",names[i]];NSString*path=[NSBundle.mainBundle pathForResource:n.stringByDeletingPathExtension ofType:@"json" inDirectory:@"controlmap"];NSData*d=[NSData dataWithContentsOfFile:path];NSDictionary*m=d?[NSJSONSerialization JSONObjectWithData:d options:0 error:nil]:nil;if(m)[items addObject:@{@"name":n,@"preset":@YES,@"map":m,@"title":titles[i],@"subtitle":@"Touch layout"}];}
         [self.libraryPage applyItems:items active:@"air-minimal.json" leftHanded:NO autoHide:YES];[self.libraryPage applyControllerDeadzone:8 sensitivity:100];[self.shell registerDestination:self.libraryPage atIndex:0];
     }else if([mode isEqual:@"gameplay-menu"]){
-        UIViewController *page=[UIViewController new];UIImageView*background=[[UIImageView alloc]initWithImage:[UIImage imageNamed:@"DriftLandscape.jpg"]];background.contentMode=UIViewContentModeScaleAspectFill;background.clipsToBounds=YES;background.frame=page.view.bounds;background.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;[page.view addSubview:background];self.gameMenu=[DriftGameQuickMenuView new];self.gameMenu.frame=CGRectInset(page.view.bounds,10,10);self.gameMenu.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;[page.view addSubview:self.gameMenu];[self.gameMenu updateValues:@{@5:@"On",@4:@"Off",@10:@"Adaptive",@8:@"100%"}];[self.shell registerDestination:page atIndex:0];
+        DriftGameplayMenuFixture *page=[DriftGameplayMenuFixture new];UIImageView*background=[[UIImageView alloc]initWithImage:[UIImage imageNamed:@"DriftLandscape.jpg"]];background.contentMode=UIViewContentModeScaleAspectFill;background.clipsToBounds=YES;background.frame=page.view.bounds;background.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;[page.view addSubview:background];self.gameMenu=[DriftGameQuickMenuView new];self.gameMenu.frame=CGRectInset(page.view.bounds,10,10);page.menu=self.gameMenu;[page.view addSubview:self.gameMenu];[self.gameMenu updateValues:@{@5:@"On",@4:@"Off",@10:@"Adaptive",@8:@"100%"}];[self.shell registerDestination:page atIndex:0];
     }else if([mode isEqual:@"news"]){self.feedPage=DriftFeedFixture();[self.shell registerDestination:self.feedPage atIndex:0];}else if([mode isEqual:@"avatar-crop"]){self.avatarPage=DriftAvatarFixture();[self.shell registerDestination:self.avatarPage atIndex:0];}else if(self.showAccounts){self.accounts=DriftAccountsFixture();[self.shell registerDestination:self.accounts atIndex:0];}else if(self.showLaunch){self.launchPage=[[DriftLaunchProgressViewController alloc]initWithDark:YES];[self.launchPage applyProfile:@"Vanilla" version:@"26.4" phase:@"Checking local files" progress:.72 verified:NO jitReady:YES cancellable:YES];[self.shell registerDestination:self.launchPage atIndex:0];}else [self.shell registerDestination:vc atIndex:0];
     self.downloads=[[DriftDownloadCenterViewController alloc]initWithDark:YES];
     DriftDownloadRecord *transfer=[DriftDownloadRecord new];transfer.identifier=@"fixture-transfer";transfer.name=@"Minecraft 26.4";transfer.status=@"Downloading";transfer.detail=@"65 MB / 100 MB";transfer.progress=.65;transfer.active=YES;transfer.canPause=YES;transfer.canCancel=YES;

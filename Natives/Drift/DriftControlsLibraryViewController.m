@@ -76,7 +76,7 @@
 }
 - (UIButton *)button:(NSString *)title action:(SEL)action primary:(BOOL)primary{
     UIButton*b=[UIButton buttonWithType:UIButtonTypeSystem];[b setTitle:title forState:UIControlStateNormal];b.titleLabel.font=[UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];b.titleLabel.adjustsFontSizeToFitWidth=YES;b.titleLabel.minimumScaleFactor=.75;b.layer.cornerRadius=20;
-    if(primary)DriftStylePrimary(b,self.dark,NO);else{b.backgroundColor=DriftColor(DriftRaisedSurface,self.dark,NO);[b setTitleColor:DriftColor(DriftText,self.dark,NO) forState:UIControlStateNormal];b.layer.borderWidth=1;b.layer.borderColor=DriftColor(DriftBorder,self.dark,NO).CGColor;}
+    if(primary){DriftStylePrimary(b,self.dark,NO);[b setTitleColor:DriftColor(DriftPrimaryInk,self.dark,NO) forState:UIControlStateNormal];[b setTitleColor:DriftColor(DriftPrimaryInk,self.dark,NO) forState:UIControlStateDisabled];}else{b.backgroundColor=DriftColor(DriftRaisedSurface,self.dark,NO);[b setTitleColor:DriftColor(DriftText,self.dark,NO) forState:UIControlStateNormal];b.layer.borderWidth=1;b.layer.borderColor=DriftColor(DriftBorder,self.dark,NO).CGColor;}
     [b addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];return b;
 }
 - (void)viewDidLoad{
@@ -130,10 +130,13 @@
 }
 - (void)viewDidLayoutSubviews{
     [super viewDidLayoutSubviews];CGFloat w=self.view.bounds.size.width,h=self.view.bounds.size.height;if(w<=0||h<=0)return;
-    BOOL wide=w>=590;self.back.frame=CGRectMake(0,0,44,44);self.heading.frame=CGRectMake(52,0,wide?w*.38:w-52,44);
+    BOOL wide=w>=450;self.back.frame=CGRectMake(0,0,44,44);self.heading.frame=CGRectMake(52,0,wide?w*.38:w-52,44);
     self.subtitle.frame=CGRectMake(0,44,w,24);
     self.tabs.frame=wide?CGRectMake(w*.5,4,w*.5,34):CGRectMake(0,76,w,36);
-    CGFloat y=wide?76:120;self.scroll.frame=CGRectMake(0,y,w,MAX(0,h-y));BOOL controller=self.tabs.selectedSegmentIndex==2,personal=self.tabs.selectedSegmentIndex==1;
+    CGFloat y=wide?76:120;BOOL controller=self.tabs.selectedSegmentIndex==2,personal=self.tabs.selectedSegmentIndex==1;
+    BOOL fixedFooter=!wide&&!controller;UIView *actionsParent=fixedFooter?self.view:self.content;
+    if(self.apply.superview!=actionsParent){[actionsParent addSubview:self.edit];[actionsParent addSubview:self.apply];}
+    self.scroll.frame=CGRectMake(0,y,w,MAX(0,h-y-(fixedFooter?56:0)));
     CGFloat end=0;
     if(controller){self.controllerStatus.frame=CGRectMake(8,8,w-16,68);self.deadLabel.frame=CGRectMake(10,85,w-20,25);self.deadSlider.frame=CGRectMake(10,112,w-20,34);self.sensitivityLabel.frame=CGRectMake(10,154,w-20,25);self.sensitivitySlider.frame=CGRectMake(10,181,w-20,34);self.edit.frame=CGRectMake(0,230,w*.45,44);self.apply.frame=CGRectMake(w*.45+8,230,w*.55-8,44);end=286;}
     else if(wide){
@@ -148,12 +151,12 @@
         end=MAX(a+52,rowsEnd+(personal?100:96));
     }else{
         CGFloat ph=w/2.08;self.preview.frame=CGRectMake(0,0,w,ph);self.previewName.frame=CGRectMake(3,ph+3,w,28);self.previewDetail.frame=CGRectMake(3,ph+32,w,21);CGFloat rowY=ph+62;
-        NSUInteger cols=personal||w<330?1:2;CGFloat rw=(w-(cols-1)*8)/cols;
+        NSUInteger cols=personal||w<358?1:2;CGFloat rw=(w-(cols-1)*8)/cols;
         for(NSUInteger i=0;i<self.rows.count;i++){CGFloat width=(cols==2&&i==self.rows.count-1&&self.rows.count%2)?w:rw;self.rows[i].frame=CGRectMake((i%cols)*(rw+8),rowY+(i/cols)*53,width,47);}
         CGFloat after=rowY+ceil((double)self.rows.count/cols)*53;
         self.preferences.frame=CGRectMake(0,after,w,92);self.leftLabel.frame=CGRectMake(12,5,w-75,37);self.leftSwitch.frame=CGRectMake(w-62,7,51,31);self.hideLabel.frame=CGRectMake(12,49,w-75,36);self.hideSwitch.frame=CGRectMake(w-62,51,51,31);
         if(personal){self.extra.frame=CGRectMake(0,after,w,44);self.fileImport.frame=CGRectMake(0,after+50,(w-8)/2,44);self.fileExport.frame=CGRectMake((w+8)/2,after+50,(w-8)/2,44);}
-        after+=100;self.edit.frame=CGRectMake(0,after,w,44);self.apply.frame=CGRectMake(0,after+52,w,46);end=after+106;
+        after+=100;self.edit.frame=CGRectMake(0,MAX(0,h-48),w*.44-4,44);self.apply.frame=CGRectMake(w*.44+4,MAX(0,h-48),w*.56-4,44);end=after+6;
     }
     self.content.frame=CGRectMake(0,0,w,end);self.scroll.contentSize=self.content.bounds.size;
 }

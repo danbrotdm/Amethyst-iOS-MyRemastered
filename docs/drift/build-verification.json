@@ -1,16 +1,19 @@
 {
-  "validated_commit": "80efa4ec538fb9ec80511a76c097bb9a32e075c5",
-  "visual_run_id": 53274288211,
-  "artifact_sha256": "ffaf96621a43a632026e1d87c1e56b3e1ddc93cd11040f7da1a629b3db394695",
-  "visual_result_count": 115,
-  "compact_result_count": 46,
+  "validated_commit": "205aa8420a02ae1d0be9dd670725c5d29d6ba0c5",
+  "visual_run_id": 53291299538,
+  "artifact_sha256": "ac8c865d7972eced08499c641018006b6bcddbe19a22500191285718937ae053",
+  "visual_result_count": 15,
+  "compact_result_count": 6,
   "devices": [
     "com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro",
     "com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation"
   ],
-  "prior_full_visual_run_id": 53265209333,
-  "prior_full_visual_result_count": 56,
-  "prior_final_visual_run_id": 52500366665,
-  "prior_final_artifact_sha256": "a9680424f6458d0fe159d75351809f12eb58550ecf3753426bbf8a8d7c320a2d",
-  "macos_archive_regression": "passed"
+  "prior_full_visual_run_id": 53274288211,
+  "prior_full_visual_result_count": 115,
+  "prior_full_visual_artifact_sha256": "ffaf96621a43a632026e1d87c1e56b3e1ddc93cd11040f7da1a629b3db394695",
+  "prior_launcher_visual_run_id": 53283739323,
+  "prior_launcher_visual_result_count": 69,
+  "prior_launcher_visual_artifact_sha256": "977bbb9f3f34e66490b1fdb7a9a078ace904aee31478595758d0c82a0e9cdcfe",
+  "macos_archive_regression": "passed",
+  "scope": "gameplay control library/editor and quick-menu native fixtures; actual game scene and physical device untested"
 }
